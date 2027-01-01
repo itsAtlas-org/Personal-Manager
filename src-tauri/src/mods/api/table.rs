@@ -24,7 +24,8 @@
 //! `voice.changed`). API 1.10 adds the answer that waited for its mod (`ai.kept`),
 //! and API 1.14 who is related to whom in the address book (`people.relations`, `ui.openContact`, and the event
 //! `people.relationsChanged`). API 1.18 adds how the person walked, slept and trained (`health.read` and the event
-//! `health.changed`), and API 1.22 the trips one mod of Atlas's leaves for another (`trips.set` and `trips.read`).
+//! `health.changed`). API 1.21 adds that what a mod keeps was changed from another device (`storage.changed`), and API 1.22 the trips one mod of Atlas's leaves for
+//! another (`trips.set` and `trips.read`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -149,6 +150,8 @@ pub const ROWS: &[Row] = &[
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
     // be told the theme changed may also ask for it.
     call("theme.get", "storage", Class::Local),
+    // Where the frame stands: the mod's own tab or its own panel, which says nothing of the person.
+    since((1, 20), call("ui.where", "storage", Class::Local)),
     call("storage.get", "storage", Class::Local),
     call("storage.set", "storage", Class::Local),
     // Per-document storage is `documents.meta`'s (spec §1.5's table), not `storage`'s: it is keyed to
@@ -430,6 +433,22 @@ pub const ROWS: &[Row] = &[
         (1, 18),
         experimental_call("health.read", "health.read", Class::Read, Family::General),
     ),
+    // One document of the person's choice, whose text the mod gets.
+    since(
+        (1, 20),
+        experimental_call(
+            "ui.pickDocumentText",
+            "documents.words",
+            Class::Read,
+            Family::General,
+        ),
+    ),
+    // PM's own list of people, and the mod is told what was ticked of them. What may stand beside the permission is a
+    // list, and the calls that opens are pinned below.
+    since(
+        (1, 20),
+        experimental_call("ui.pickPeople", "people.pick", Class::Read, Family::General),
+    ),
     // When the person was away and in which town: Travel leaves it, Health puts their days beside it.
     since(
         (1, 22),
@@ -527,6 +546,20 @@ pub const ROWS: &[Row] = &[
         (1, 18),
         experimental_event("health.changed", Some("health.read"), Class::Read),
     ),
+    // The text of the document the person chose, and what they ticked about people, to the frame that asked.
+    since(
+        (1, 20),
+        experimental_event("document.text", Some("documents.words"), Class::Read),
+    ),
+    since(
+        (1, 20),
+        experimental_event("people.picked", Some("people.pick"), Class::Read),
+    ),
+    // What the mod keeps was changed from another device of the person's: it reads it again.
+    since(
+        (1, 21),
+        experimental_event("storage.changed", Some("storage"), Class::Local),
+    ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
 ];
@@ -567,8 +600,8 @@ mod tests {
     use crate::mods::api::handlers::Method;
     use crate::mods::api::permissions;
     use crate::mods::package::{
-        BESIDE_HEALTH_READ, BESIDE_PEOPLE_PLACES, BESIDE_PEOPLE_RELATIONS, HEALTH_READ,
-        PEOPLE_PLACES, PEOPLE_RELATIONS,
+        BESIDE_HEALTH_READ, BESIDE_PEOPLE_PICK, BESIDE_PEOPLE_PLACES, BESIDE_PEOPLE_RELATIONS,
+        HEALTH_READ, PEOPLE_PICK, PEOPLE_PLACES, PEOPLE_RELATIONS,
     };
     use crate::mods::policy::MOD_API_VERSION;
     use std::collections::BTreeSet;
@@ -671,6 +704,7 @@ mod tests {
                 "theme.get",
                 "ui.openMapData",
                 "ui.openPerson",
+                "ui.where",
             ]
         );
         assert_eq!(
@@ -703,6 +737,7 @@ mod tests {
                 "storage.set",
                 "theme.get",
                 "ui.openContact",
+                "ui.where",
             ]
         );
         assert_eq!(BESIDE_PEOPLE_RELATIONS, ["storage", "ui.tab"]);
@@ -732,9 +767,44 @@ mod tests {
                 "storage.set",
                 "theme.get",
                 "trips.read",
+                "ui.where",
             ]
         );
         assert_eq!(BESIDE_HEALTH_READ, ["storage", "ui.tab", "trips.read"]);
+    }
+
+    /// The same for a mod that was handed something about people. `calendar.agenda` gives and takes nothing of them.
+    /// `ai.complete` takes what the mod writes, to the model the person chose for PM and no other address; a mod that
+    /// must not say who somebody is there has to hold to that itself, and Remember has a test for it. What stands on
+    /// Focus stands in PM's own window, and opens no address without `links`.
+    #[test]
+    fn the_calls_beside_picked_people_are_these() {
+        let mut reachable: Vec<&str> = ROWS
+            .iter()
+            .filter(|r| r.kind == Kind::Call && r.removed.is_none())
+            .filter(|r| {
+                r.permission
+                    .is_none_or(|p| p == PEOPLE_PICK || BESIDE_PEOPLE_PICK.contains(&p))
+            })
+            .map(|r| r.name)
+            .collect();
+        reachable.sort_unstable();
+        assert_eq!(
+            reachable,
+            [
+                "ai.complete",
+                "ai.kept",
+                "calendar.agenda",
+                "calendar.overlay.set",
+                "focus.panel.set",
+                "storage.get",
+                "storage.set",
+                "theme.get",
+                "ui.pickDocumentText",
+                "ui.pickPeople",
+                "ui.where",
+            ]
+        );
     }
 
     /// The coverage gate (spec §1.5): every handler has a call row, every call row a handler (but a
@@ -834,7 +904,7 @@ mod tests {
     /// calls and one event, the map's three calls and one event, the three calls and two events of the
     /// people on it, the call and the event of a pick from the calendar, the four calls and the event of a
     /// list kept in one, the three calls and two events of spoken words, the three calls of a map's layers, the call and the event of a pick of bookings, the two calls and the event of one of documents, the two
-    /// calls and the event of who is related to whom, and the call and the event of the person's health, each under the family its limits are written for; every other row is
+    /// calls and the event of who is related to whom, the call and the event of the person's health, and the two picks of 1.20 with their events, each under the family its limits are written for; every other row is
     /// general, or (a call only) under one of PR C's families, the ones a call that writes the lists
     /// or waits on the outside uses.
     #[test]
@@ -878,21 +948,28 @@ mod tests {
                     | "ui.savePicture"
                     | "ui.saveFile"
                     | "health.read"
+                    | "ui.pickDocumentText"
+                    | "ui.pickPeople"
                     | "trips.set"
                     | "trips.read" => (Family::General, Kind::Call),
                     "bookings.picked"
                     | "documents.picked"
                     | "people.relationsChanged"
-                    | "health.changed" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the forty-seven"),
+                    | "health.changed"
+                    | "document.text"
+                    | "people.picked"
+                    | "storage.changed" => (Family::General, Kind::Event),
+                    other => panic!("{other} is experimental but isn't one of the fifty-two"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
                 // `ai.kept` with 1.10, a map's layers with 1.12, the picks of bookings and documents with 1.13, who
-                // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17, health with 1.18 and trips with 1.22; the
-                // others were there from the first.
+                // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17, health with 1.18,
+                // the picks of people and of a document's text with 1.20, `storage.changed` with 1.21 and trips with 1.22; the others
+                // were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
+                    ("storage.changed", _) => (1, 21),
                     ("map.showPlace", _) => (1, 4),
                     ("focus.panel.set", _) => (1, 5),
                     (_, Some("map.tiles")) => (1, 2),
@@ -905,6 +982,7 @@ mod tests {
                     (_, Some("pictures.save")) => (1, 15),
                     (_, Some("files.save")) => (1, 17),
                     (_, Some("health.read")) => (1, 18),
+                    (_, Some("people.pick" | "documents.words")) => (1, 20),
                     (_, Some("trips.share" | "trips.read")) => (1, 22),
                     _ => (1, 0),
                 };
@@ -920,7 +998,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these forty-seven, in table order (the Developer tab lists them so).
+        // Exactly these fifty-two, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -956,6 +1034,8 @@ mod tests {
                 "ui.savePicture",
                 "ui.saveFile",
                 "health.read",
+                "ui.pickDocumentText",
+                "ui.pickPeople",
                 "trips.set",
                 "trips.read",
                 "calendar.synced",
@@ -970,7 +1050,10 @@ mod tests {
                 "bookings.picked",
                 "documents.picked",
                 "people.relationsChanged",
-                "health.changed"
+                "health.changed",
+                "document.text",
+                "people.picked",
+                "storage.changed"
             ]
         );
     }

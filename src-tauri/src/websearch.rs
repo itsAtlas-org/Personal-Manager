@@ -651,6 +651,7 @@ impl Found {
                 conversation_id: None,
                 summary_only: false,
                 replaced_by: None,
+                written_by: crate::written_by::WrittenBy::NotKnown,
             })
             .collect()
     }

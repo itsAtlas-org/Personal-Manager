@@ -79,6 +79,8 @@ describe("permissionWords", () => {
       "pictures.save",
       "files.save",
       "health.read",
+      "people.pick",
+      "documents.words",
       "trips.share",
     ]);
     expect(permissionNote("constructor")).toBeNull();
@@ -100,6 +102,16 @@ describe("permissionWords", () => {
     const beside = /pub const BESIDE_HEALTH_READ: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
     const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     expect(may).toEqual(["storage", "ui.tab", "trips.read"]);
+  });
+
+  it("says more under people.pick, and only what the package check holds to", () => {
+    expect(permissionNote("people.pick")).toBe(
+      "PM shows you the list. The mod gets only the names and the things you tick there, never a phone number, an email or an address, and it has no internet access: PM refuses that to any mod that asks for this.",
+    );
+    // No internet, no links, and nothing that saves or sends; a model may stand beside it, as PM asks for that one.
+    const beside = /pub const BESIDE_PEOPLE_PICK: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
+    const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(may).toEqual(["storage", "ui.tab", "calendar.read", "ai", "documents.words"]);
   });
 
   it("says under map.tiles what a mod is told of the person's areas, and what it never is", () => {

@@ -54,6 +54,7 @@ pub mod letter;
 pub mod looking;
 pub mod outbox;
 pub mod outlook;
+pub mod own_sites;
 pub mod page;
 pub mod piles;
 pub mod provider_rules;
@@ -286,6 +287,8 @@ pub struct Runtime {
     pub pages: shown::Pages,
     /// The bookings found in the mail, on the person's press.
     pub booked: looking::Kept,
+    /// The sites the person has to do with, by their mail.
+    pub sites: own_sites::Kept,
 }
 
 /// What the Mail tab says of an account's reading.
@@ -1049,15 +1052,18 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 24] = [
+        const MAY: [&str; 26] = [
             "mail/",
             "assistant/mail_found.rs",
             "assistant/mail_found_tests.rs",
+            // The names of all of PM's tables, and who reads each. It reads none.
+            "assistant/sources_tests.rs",
             "commands/calendars.rs",
             "commands/mail.rs",
             "commands/mail_bookings.rs",
             "commands/mail_filing.rs",
             "commands/mail_google.rs",
+            "commands/mail_lookalikes.rs",
             "commands/mail_outlook.rs",
             "commands/mail_send.rs",
             "commands/mail_files.rs",

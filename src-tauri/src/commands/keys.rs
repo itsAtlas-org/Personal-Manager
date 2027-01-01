@@ -164,13 +164,14 @@ mod tests {
     }
 }
 
-/// Run the OS verification (Windows Hello, or polkit on Linux) to lift the launch lock, and to prove that it
+/// Run the OS verification (Windows Hello, Touch ID, or polkit on Linux) to lift the lock, and to prove that it
 /// works before the lock is turned on (`applock::PROVE_FIRST`). Returns
 /// `true` on success, `false` when the user cancels/fails. The HWND is read on the UI
 /// thread (it's `!Send`) and the blocking WinRT wait runs on a worker thread so the UI
 /// stays responsive while the system prompt is up.
 #[tauri::command]
 pub async fn unlock_app(state: State<'_, AppState>, window: tauri::WebviewWindow) -> Result<bool> {
+    state.autolock.settled().await;
     let raw_handle = {
         #[cfg(target_os = "windows")]
         {
@@ -194,11 +195,11 @@ pub async fn unlock_app(state: State<'_, AppState>, window: tauri::WebviewWindow
         applock::verify(raw_handle, applock::Reason::Unlock)
     })
     .await
-    .map_err(|e| Error::Other(format!("verification task failed: {e}")))??;
+    .map_err(|e| Error::Other(format!("verification task failed: {e}")))?;
+    state.autolock.was_asked(verified.is_ok());
+    let verified = verified?;
     if verified {
-        state
-            .app_unlocked
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        crate::autolock::opened(tauri::Manager::app_handle(&window));
     }
     Ok(verified)
 }

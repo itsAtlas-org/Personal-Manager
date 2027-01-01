@@ -281,6 +281,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Pictures sent inside a mail always show. Others are on the web, and fetching them can tell the sender that you opened the mail, so PM waits until you press Show pictures. Always show does it by itself for that sender from now on; the ⋯ beside the mail's buttons takes it back. In Spam they stay off. Tiny pictures that only report back are left out.",
     ),
   },
+  "mail-warnings": {
+    title: say("Look twice"),
+    body: say(
+      "An address in this mail is written so that it can be taken for another: a 1 for an l, a letter too many, or a real name in front of somebody else's. PM compares it with well-known sites and with those you have mail with, on this computer and without asking anybody. It can be wrong, and it stops nothing. If the mail wants a password or money, open the real site yourself instead of pressing the link.",
+    ),
+  },
   "nav-people": {
     title: say("People"),
     body: say(
@@ -896,6 +902,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Add documents"),
     body: say(
       "Drop files or a folder here. PM converts each to Markdown and saves it in your vault on this computer, so you can then delete the original.",
+    ),
+  },
+  "documents-whatsapp": {
+    title: say("WhatsApp chats"),
+    body: say(
+      "WhatsApp can export a chat as a file, on your phone. PM shows what is in it, and a chat you tick becomes a document under To review, with a heading for each day. Export the same chat again later and only the new messages are added, at the end. Pictures stay out, and nobody is added to People.",
     ),
   },
   "documents-rebuild": {
@@ -1557,6 +1569,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Choose which local model each job uses. The place of your Local AI row in that job's list decides when it is tried. If it's first, the next row answers when your server isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model. A background job interrupted by chat waits for your server, unless you let it use the cloud. Each line says what will happen.",
     ),
   },
+  "settings-devices": {
+    title: say("Devices"),
+    body: say(
+      "Link PM on your phone with this computer. Link a phone shows a code: scan it in PM on the phone, and check that both show the same six digits. Then tasks, projects and the Pinboard are the same on both within seconds, wherever the two are online, and your phone’s health data comes here. Mail and calendars are not sent, and passwords never are. What changed while the two were apart is told when they next meet; if both changed the same thing, the later change stays and the other one is kept under Changed on both. Remove ends a link at once, and the phone deletes what it has from this computer. PM for Android is still being tested and can’t be downloaded yet.",
+    ),
+  },
   "settings-power": {
     title: say("Power"),
     body: say(
@@ -1620,7 +1638,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-voice-aloud": {
     title: say("PM’s voice"),
     body: say(
-      "Who reads the assistant's answers aloud when you talk with it. On this computer a voice you download speaks, and nothing leaves. OpenRouter and ElevenLabs sound more like a person: then each sentence PM says to you goes to them, which can hold anything PM knows, and is charged to your key. Hear it plays two sentences in the voice you chose. Here you also set how fast it speaks, how long it waits when you pause, and whether you can interrupt it by speaking, which needs headphones. Kept on this computer only.",
+      "Who reads the assistant's answers aloud when you talk with it. On this computer a voice you download speaks, and nothing leaves. OpenRouter and ElevenLabs sound more like a person: then each sentence PM says to you goes to them, which can hold anything PM knows, and is charged to your key. Hear it plays a few sentences in the voice you chose. Here you also set how fast it speaks, how long it waits when you pause, and whether you can interrupt it by speaking, which needs headphones. Kept on this computer only.",
+    ),
+  },
+  "settings-voice-aloud-voices": {
+    title: say("Choosing a voice"),
+    body: say(
+      "The voices of the company that reads the answers. You can narrow them down by the kind of voice, its age, its accent, how it sounds, what it is made for and its language. The play button lets you hear one. ElevenLabs keeps a recording of most of its voices, which costs nothing. Any other voice says a few sentences of PM's own, charged to your key like an answer. ElevenLabs' library holds voices that people share: Use adds one to your account there, where it stays when you choose another.",
     ),
   },
   "settings-voice-aloud-here": {
@@ -1734,7 +1758,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-app-lock": {
     title: say("App lock"),
     body: say(
-      "Checks that it's you before PM opens: with Windows Hello, or on Linux in your desktop's own password window, which takes your fingerprint or face too if your system does. Not on a Mac yet. Off until you turn it on, and it takes effect next time you open PM. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
+      "Checks that it's you before PM opens: with Windows Hello, with Touch ID or your password on a Mac, or on Linux in your desktop's own password window, which takes your fingerprint or face too if your system does. Off until you turn it on. Then PM also locks itself when nobody has used it for a while and when your computer sleeps or locks, and “Lock PM” in the search and the tray menu locks it at once. What you were doing stays as it was. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
     ),
   },
   "settings-connected-apps": {
@@ -2149,9 +2173,9 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "focus-talk": {
-    title: say("Talk"),
+    title: say("Live talk"),
     body: say(
-      "Speak with the assistant and hear it answer. Press Talk and say what you would type: PM notices when you have finished, answers aloud, and listens again. In a loud room, press Done when you have finished. Before it changes anything it says what, and you say yes or no, or press the button. Stop makes it quiet, Pause closes the microphone, and “Goodbye” or End talk finishes. The microphone is open only while this bar says so, and closes when you leave the page or hide the window. Needs the Voice mod and the assistant. Whose voice it is, and where your words go, is in Settings under Voice.",
+      "Speak with the assistant and hear it answer. Press this and say what you would type: PM notices when you have finished, answers aloud, and listens again. In a loud room, press Done when you have finished. Before it changes anything it says what, and you say yes or no, or press the button. Stop makes it quiet, Pause closes the microphone, and “Goodbye” or End talk finishes. The microphone is open only while this bar says so, and closes when you leave the page or hide the window. Needs the Voice mod and the assistant. Whose voice it is, and where your words go, is in Settings under Voice.",
     ),
   },
   "focus-box-input": {

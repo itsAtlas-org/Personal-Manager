@@ -10,7 +10,7 @@
 //! **Always**, but for small talk: how much PM holds of each allowed kind, what this chat isn't allowed to
 //! see and what PM can't read at all, so that "what can you see?" has a right answer. And of the allowed
 //! kinds a very short standing picture (the next seven days, what is due or late, the projects that are
-//! going on). **Besides that** only what fits: a part the question asks after, what belongs to a project it
+//! going on). Which kinds there are, and where each may be used, is the list in [`super::sources`]. **Besides that** only what fits: a part the question asks after, what belongs to a project it
 //! names, the people it names, and the lines that hold its words.
 //!
 //! In a project's own chat everything is that project's. Nothing of another project, no Pinboard note and
@@ -37,6 +37,7 @@ use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
 use super::gather::{self, count, is_inbox, Fresh, Mode, Reading};
 use super::question::{fold, is_named, is_written_as_a_name, Listing, Question, Span};
+use super::sources::{self, Look, Place};
 use super::{health_found, mail_found, mod_data, trip_days};
 use crate::briefing;
 use crate::calendar::{self, AgendaEvent, Attendee, CalendarEvent};
@@ -100,6 +101,14 @@ pub struct Ask<'a> {
 }
 
 impl Ask<'_> {
+    fn place(&self) -> Place {
+        match (self.scope, self.reader) {
+            (Some(_), _) => Place::ProjectChat,
+            (None, Reader::Chat) => Place::Chat,
+            (None, Reader::Assistant) => Place::Focus,
+        }
+    }
+
     /// The message as it is to be read, with the one before it where it leans on that. And whether it does.
     fn question(&self, today: NaiveDate) -> (Question, bool) {
         let question = Question::read(self.typed, today);
@@ -172,6 +181,7 @@ pub fn needs(conn: &Connection, ask: &Ask<'_>) -> Result<Vec<Area>> {
 
 /// What was found, before it is cut to size. It holds contact values, so it has no `Debug`.
 pub struct Found {
+    place: Place,
     opening: String,
     sections: Vec<Gathered>,
     most: i64,
@@ -207,7 +217,8 @@ impl Found {
     /// The text for the model, in at most `room` tokens (`None`: the model has plenty).
     pub fn text(&self, room: Option<i64>) -> String {
         let most = room.map_or(self.most, |room| room.min(self.most));
-        bundle::what_changed(&self.opening, &self.sections, Room::of(most)).text
+        let sections = sources::only(self.place, self.sections.clone());
+        bundle::what_changed(&self.opening, &sections, Room::of(most)).text
     }
 
     /// The same for the assistant, with `more` sections of its own beside it and an id before each thing, so
@@ -215,6 +226,7 @@ impl Found {
     pub fn cited(&self, more: Vec<Gathered>, more_tokens: i64, room: Room) -> Part {
         let mut sections = self.sections.clone();
         sections.extend(more);
+        let mut sections = sources::only(self.place, sections);
         cite::number(&mut sections);
         let most = Room::of(self.most + more_tokens);
         bundle::what_changed(&self.opening, &sections, room.min(most))
@@ -437,6 +449,11 @@ impl Picker<'_> {
         self.ask.access.allows(area)
     }
 
+    /// Whether the list of sources has `kind` for where this was typed, and the person allows it there.
+    fn reads(&self, kind: Kind) -> bool {
+        sources::may_read(kind, self.ask.place(), self.ask.access)
+    }
+
     fn asks(&self, kind: Kind) -> bool {
         self.question.everything || self.question.asks(kind)
     }
@@ -445,26 +462,32 @@ impl Picker<'_> {
         let mut sections = Vec::new();
         let mut all_tasks = Vec::new();
         let mut guests = Vec::new();
-        if self.may(Area::Work) {
+        if self.reads(Kind::Flags) {
             sections.push(self.flags()?);
         }
-        if self.may(Area::Calendar) {
+        if self.reads(Kind::Calendar) {
             let (events, invited) = self.calendar()?;
             sections.push(events);
             guests = invited;
         }
-        if self.may(Area::Work) {
+        if self.reads(Kind::Tasks) {
             all_tasks = tasks::list(self.conn, self.ask.scope, &self.reading.today)?;
             sections.push(self.tasks(&all_tasks));
+        }
+        if self.reads(Kind::Milestones) {
             sections.push(self.milestones()?);
+        }
+        if self.reads(Kind::Projects) {
             sections.push(self.projects()?);
         }
-        if self.may(Area::Files) {
+        if self.reads(Kind::Chats) {
             sections.push(self.chats()?);
+        }
+        if self.reads(Kind::Documents) {
             sections.push(self.documents()?);
         }
         let mut known = Vec::new();
-        if self.may(Area::People) {
+        if self.reads(Kind::People) {
             let people = self.people(&guests)?;
             let items = people.iter().flat_map(|p| &p.items);
             known = items
@@ -473,14 +496,16 @@ impl Picker<'_> {
                 .collect();
             sections.push(people);
         }
-        if self.may(Area::Notes) && self.ask.scope.is_none() {
+        if self.reads(Kind::Pinboard) {
             sections.push(self.pinboard()?);
+        }
+        if self.reads(Kind::Mods) {
             sections.push(self.mods()?);
         }
-        if self.may(Area::Mail) && self.ask.scope.is_none() {
+        if self.reads(Kind::Mail) {
             sections.push(self.mail(&known)?);
         }
-        if self.may(Area::Health) && self.question.asks(Kind::Health) {
+        if self.reads(Kind::Health) && self.question.asks(Kind::Health) {
             sections.push(Some(self.health()?));
         }
         let counted = self.those_days(&all_tasks);
@@ -500,6 +525,7 @@ impl Picker<'_> {
             (false, false) => ASKED_TOKENS,
         };
         Ok(Found {
+            place: self.ask.place(),
             opening: self.opening(&all_tasks, &counted)?,
             sections: sections.into_iter().flatten().collect(),
             most,
@@ -527,8 +553,8 @@ impl Picker<'_> {
         let not: Vec<&str> = Area::ALL
             .into_iter()
             .filter(|a| !self.may(*a))
-            // A project's chat never has these.
-            .filter(|a| self.ask.scope.is_none() || !matches!(a, Area::Notes | Area::Mail))
+            // A project's chat never has some of them.
+            .filter(|a| sources::has_any(*a, self.ask.place()))
             // For the assistant mail is a yes per account, and not one of its switches.
             .filter(|a| self.ask.reader == Reader::Chat || *a != Area::Mail)
             .map(Area::says)
@@ -747,104 +773,14 @@ impl Picker<'_> {
 
     /// How much there is of each kind the chat may see, in numbers alone: nobody's words.
     fn holds(&self, all_tasks: &[Task]) -> Result<Vec<String>> {
-        let of = |n: usize, what: &str| count(i64::try_from(n).unwrap_or(i64::MAX), what);
-        let scope = self.ask.scope;
-        let mut parts = Vec::new();
-        if self.may(Area::Calendar) {
-            parts.push(match scope {
-                Some(_) => "the meetings linked to it".into(),
-                None => {
-                    let ahead = self.number(
-                        "SELECT count(*) FROM calendar_events WHERE substr(start, 1, 10) >= ?1 \
-                           AND calendar_id NOT IN (SELECT id FROM calendars WHERE quiet = 1)",
-                        [&self.reading.today],
-                    )?;
-                    format!(
-                        "the calendar, past and to come ({} from today on)",
-                        count(ahead, "event")
-                    )
-                }
-            });
-        }
-        if self.may(Area::Work) {
-            let open = all_tasks
-                .iter()
-                .filter(|t| t.status != tasks::STATUS_DONE)
-                .filter(|t| scope.is_some() || !t.project_archived)
-                .count();
-            parts.push(of(open, "open task"));
-            if scope.is_none() {
-                parts.push(of(self.overviews.len(), "project"));
-            }
-            let milestones: usize = self.overviews.iter().map(|p| p.milestones.len()).sum();
-            parts.push(of(milestones, "milestone"));
-        }
-        if self.may(Area::Files) {
-            let (files, elsewhere, chats) = self.conn.query_row(
-                "SELECT (SELECT count(*) FROM documents d WHERE d.source_type <> 'chat' \
-                           AND d.importance IS NOT 'archive' AND (?1 IS NULL OR d.project = ?1)), \
-                        (SELECT count(*) FROM documents d WHERE d.source_type = 'index_only' \
-                           AND d.importance IS NOT 'archive' AND (?1 IS NULL OR d.project = ?1)), \
-                        (SELECT count(*) FROM conversations c WHERE ?1 IS NULL OR c.project = ?1)",
-                [scope],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get::<_, i64>(2)?,
-                    ))
-                },
-            )?;
-            let mut files = count(files, "file");
-            if elsewhere > 0 {
-                files.push_str(&format!(
-                    " ({elsewhere} of them in connected drives and folders)"
-                ));
-            }
-            parts.extend([files, count(chats, "chat")]);
-        }
-        if self.may(Area::People) {
-            parts.push(count(
-                crate::people::for_assistant::how_many(self.conn)?,
-                "contact",
-            ));
-        }
-        if self.may(Area::Notes) && scope.is_none() {
-            let board = gather::pinboard(self.conn)?;
-            parts.push(of(board.items.len(), "Pinboard note"));
-            let mods = mod_data::names(self.conn)?.len();
-            if mods > 0 {
-                parts.push(format!("what {} keep", of(mods, "other mod")));
-            }
-        }
-        if self.may(Area::Mail) && scope.is_none() {
-            let mail = mail_found::holds(self.conn)?;
-            if !mail.addresses.is_empty() {
-                parts.push(format!(
-                    "the mail of {} ({})",
-                    mail.addresses.join(" and "),
-                    count(mail.mails, "mail")
-                ));
-            }
-            let at_google = google_live::searched(self.conn, Live::Gmail)?;
-            if !at_google.is_empty() {
-                parts.push(format!(
-                    "the Gmail of {}, searched at Google for a message that needs it",
-                    at_google.join(" and ")
-                ));
-            }
-        }
-        if self.may(Area::Health) {
-            parts.push("the health figures of the user's watch, apps and files".into());
-        }
-        if self.may(Area::Learned) {
-            parts.push("what PM has learned about how the user likes things".into());
-        }
-        Ok(parts)
-    }
-
-    fn number(&self, sql: &str, values: impl rusqlite::Params) -> Result<i64> {
-        Ok(self.conn.query_row(sql, values, |r| r.get(0))?)
+        let look = Look {
+            conn: self.conn,
+            scope: self.ask.scope,
+            today: &self.reading.today,
+            tasks: all_tasks,
+            projects: &self.overviews,
+        };
+        sources::sum_up(&look, self.ask.place(), self.ask.access)
     }
 
     /// Keep of `all` what fits the message: the lines with its words first, then the rest where the
@@ -1425,6 +1361,11 @@ impl Picker<'_> {
         all.items.retain(of_named);
         Ok(self.keep(all, true, |_| false))
     }
+}
+
+/// How many contacts there are, for the list of sources, which may not name the address book itself (I-40).
+pub(super) fn contacts(conn: &Connection) -> Result<i64> {
+    crate::people::for_assistant::how_many(conn)
 }
 
 fn is_done(task: &Item) -> bool {

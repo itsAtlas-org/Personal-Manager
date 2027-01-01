@@ -34,8 +34,11 @@ use super::store;
 /// 1.16 what a mod has already, so that PM's list doesn't offer it again (`have` on `ui.pickBookings`),
 /// 1.17 a file of the mod's own data, saved where the person says (`ui.saveFile`),
 /// 1.18 how the person walked, slept and trained (`health.read` and `health.changed`), 1.19 a question that only a
-/// model on this computer may answer (`only` on `ai.complete`), 1.22 the trips that one mod of Atlas's leaves for
-/// another (`trips.set` and `trips.read`).
+/// model on this computer may answer (`only` on `ai.complete`), 1.20 what the person ticks about people
+/// (`ui.pickPeople` and `people.picked`), the text of one document they choose (`ui.pickDocumentText` and
+/// `document.text`) and a line on Focus that is there for a while only (`from` and `until` on `focus.panel.set`),
+/// 1.21 word that what the mod keeps was changed from another device (`storage.changed`), 1.22 the
+/// trips that one mod of Atlas's leaves for another (`trips.set` and `trips.read`).
 pub const MOD_API_VERSION: (u16, u16) = (1, 22);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.
@@ -520,7 +523,7 @@ pub fn may_pass_on_people(old: &str, answered: &BTreeSet<&str>, new: &Manifest) 
             .as_array()
             .is_some_and(|p| p.iter().any(|p| p["id"] == about))
     };
-    package::ABOUT_PEOPLE.iter().any(|(about, _)| {
+    package::ABOUT_PEOPLE.iter().any(|(about, ..)| {
         let beside = package::not_beside_people(
             about,
             new.permissions.iter().map(|p| p.id.as_str()),
