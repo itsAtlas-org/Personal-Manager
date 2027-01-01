@@ -30,8 +30,9 @@ worse than none.
 
 A filter decides what retrieval is *allowed* to return (project scope, chat exclusion). A score
 adjustment — recency decay, importance, reranking — may only change the order of what survived
-the filter. Recency decay is deliberately floored so that even an infinitely stale document keeps
-half its fused score: a stale document that is the only match for a rare term still surfaces.
+the filter. Recency decay is floored so high that it is worth less than one place in a ranked list:
+age settles a tie, and a stale document that matches better always stays above a fresh one that
+matches worse. An old version of a document keeps half its fused score, so it is found too.
 
 **Why.** A boost with no floor is a filter wearing a disguise. It removes documents from the
 answer without ever appearing in the filter list, so the "why wasn't this cited?" question has no
@@ -44,7 +45,7 @@ visible and explainable, not in the scoring pass.
 A message that is small talk and nothing more (a whole-message match, `retrieval::is_small_talk`)
 sends no files while the confidence gate is on: that is a rule about the message, not a score.
 
-An answer leaves out the same question asked before in another chat (`Filters::drop_echoes`, #392). It
+An answer leaves out the same question asked before in another chat (`Filters::echoes_of`, #392). It
 is a filter, so it is in `Filters`, and the Retrieval-explain panel applies it too.
 
 A document the user marked as replaced by a newer one (`versions.rs`, #1452) is a score, never a filter.
@@ -588,7 +589,7 @@ third option, and "it works in testing" means the test corpus had no index-only 
 
 Retrieval does both. `retrieval::load_chunks` shows the document's summary and marks the chunk
 `summary_only`, and a document is judged by its summary once (`one_summary_each`). For an answer,
-`connector_text` then reads the best one or two at their source and puts the matching passages in the
+`connector_text` then reads the best few (`DOCS_READ`) at their source and puts the matching passages in the
 summary's place (#1451). It writes nothing, and when it can't read a file the summary stands.
 
 ---
