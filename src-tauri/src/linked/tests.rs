@@ -871,6 +871,63 @@ fn a_laptop_that_does_not_want_health_gets_none() {
     assert!(laptop.list(WALKED).is_empty() && laptop.list(SLEPT).is_empty());
 }
 
+/// What `from` says of the voice it knows, if it says anything, and whether `to` listens to that.
+fn voice_goes(from: &mut Side, to: &mut Side, home: &std::path::Path) -> Option<bool> {
+    let message = from.talk.as_mut().unwrap().voice(home).unwrap()?;
+    let talk = to.talk.as_mut().unwrap();
+    let heard = talk.hear(&to.conn, &message, &mut no_names).unwrap();
+    Some(heard.voice.is_some_and(|(_, name)| name == from.name))
+}
+
+#[test]
+fn a_voice_goes_over_only_where_both_want_it() {
+    crate::secrets::pretend_keychain();
+    let home = tempfile::tempdir().unwrap();
+    crate::voice_profile::keep(home.path(), &voice::tests::read(0, 5)).unwrap();
+    let (mut a, mut b) = two();
+    let wants = |side: &Side, on| crate::db::set_bool(&side.conn, voice::SHARES, on).unwrap();
+    meet(&mut a, &mut b, usize::MAX);
+    assert_eq!(
+        voice_goes(&mut a, &mut b, home.path()),
+        None,
+        "off at first"
+    );
+    wants(&a, true);
+    meet(&mut a, &mut b, usize::MAX);
+    assert_eq!(
+        voice_goes(&mut a, &mut b, home.path()),
+        None,
+        "not on there"
+    );
+    wants(&b, true);
+    meet(&mut a, &mut b, usize::MAX);
+    assert_eq!(voice_goes(&mut a, &mut b, home.path()), Some(true));
+    assert_eq!(
+        voice_goes(&mut a, &mut b, home.path()),
+        None,
+        "once is enough"
+    );
+
+    // It was turned off there, and this side hasn't heard of that yet.
+    meet(&mut a, &mut b, usize::MAX);
+    wants(&b, false);
+    assert!(!b.talk.as_mut().unwrap().more(&b.conn).unwrap().is_empty());
+    assert_eq!(voice_goes(&mut a, &mut b, home.path()), Some(false));
+}
+
+/// The next phone is asked anew whether it's to know the voice.
+#[test]
+fn with_the_last_link_the_wish_for_one_voice_goes() {
+    let side = Side::new("Laptop");
+    side.run("INSERT INTO link_peers(link, peer, name, paired_at) VALUES ('two', '{}', '', '')");
+    crate::db::set_bool(&side.conn, voice::SHARES, true).unwrap();
+    let on = || crate::db::get_bool(&side.conn, voice::SHARES, false).unwrap();
+    keep::forget(&side.conn, "two").unwrap();
+    assert!(on());
+    keep::forget(&side.conn, "one").unwrap();
+    assert!(!on());
+}
+
 #[test]
 fn what_makes_no_sense_changes_nothing_and_the_rest_arrives() {
     let (mut a, mut b) = two();

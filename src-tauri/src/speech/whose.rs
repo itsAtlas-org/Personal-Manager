@@ -18,11 +18,13 @@ use std::time::{Duration, Instant};
 use pm_voiceprint::{Ear, Print, Profile, SENTENCES};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use super::catalogue::{self, OnDisk};
 use super::dictation::Listener;
 use super::pauses::Pauses;
 use super::{Heard, Trouble, SAMPLE_RATE};
+use crate::voice_profile;
 
 /// The file of the model that is in `models` (`Speech::own_voice_dir`).
 pub fn model(models: &Path) -> Result<PathBuf, Trouble> {
@@ -57,22 +59,82 @@ fn cant(why: impl std::fmt::Display) -> Trouble {
     )
 }
 
+/// As the model takes it, and wiped when it goes.
+fn samples(sound: &[i16]) -> Zeroizing<Vec<f32>> {
+    let samples = sound.iter().map(|s| f32::from(*s) / 32_768.0);
+    Zeroizing::new(samples.collect())
+}
+
 /// Who speaks in `sound`, and for how many seconds.
-fn voice(ear: &Ear, sound: &[i16]) -> Result<Option<(Print, f32)>, Trouble> {
-    let sound: Vec<f32> = sound.iter().map(|s| f32::from(*s) / 32_768.0).collect();
-    ear.voice(&sound).map_err(cant)
+fn voice(ear: &Ear, sound: &[f32]) -> Result<Option<(Print, f32)>, Trouble> {
+    ear.voice(sound).map_err(cant)
 }
 
 /// Says whether somebody else is heard in a sound, clearly enough to say so.
 pub type Judge = Box<dyn FnMut(&[i16]) -> Result<bool, Trouble> + Send>;
 
-pub fn judge(ear: Ear, profile: Profile) -> Judge {
+/// With `keep`, PM also learns from what was surely the user alone, which is kept with it.
+pub fn judge(ear: Ear, mut profile: Profile, keep: Option<Keep>) -> Judge {
     Box::new(move |sound| {
-        let Some((print, seconds)) = voice(&ear, sound)? else {
+        let sound = samples(sound);
+        let Some((print, seconds)) = voice(&ear, &sound)? else {
             return Ok(false);
         };
         // Too short to tell is the user's: who else presses the microphone and says one word?
-        Ok(profile.is_somebody_else(&print, seconds) == Some(true))
+        let other = profile.is_somebody_else(&print, seconds) == Some(true);
+        if let Some(keep) = keep.as_ref().filter(|_| !other) {
+            learn(&ear, &mut profile, &sound, (&print, seconds), keep);
+        }
+        Ok(other)
+    })
+}
+
+// ---- Learning more of it, on ordinary days ------------------------------------------------------------
+
+/// Adds something that was said to what PM keeps of the voice: on which day, and for how many seconds.
+pub type Keep = Box<dyn Fn(Print, f32, u32) + Send>;
+
+/// Days since 1970.
+pub(crate) fn today() -> u32 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |since| (since.as_secs() / 86_400) as u32)
+}
+
+/// Learn from `sound`, in which `voice` speaks for so many seconds, if it is surely the user and nobody else
+/// (`pm_voiceprint::Profile::learn`). That is at most a few times a day. When it can't be found out, PM learns
+/// nothing, and nobody has to know.
+pub(crate) fn learn(
+    ear: &Ear,
+    mine: &mut Profile,
+    sound: &[f32],
+    (voice, seconds): (&Print, f32),
+    keep: &Keep,
+) {
+    let day = today();
+    if !mine.would_learn(voice, seconds, day, voice_profile::HERE) {
+        return;
+    }
+    let alone = ear
+        .stretches(sound)
+        .all(|stretch| stretch.is_ok_and(|stretch| mine.goes_on_in(&stretch)));
+    if alone && mine.learn(voice, seconds, day, voice_profile::HERE) {
+        keep(voice.clone(), seconds, day);
+    }
+}
+
+/// Into `data_dir`, while PM goes on listening: the keychain can take its time.
+pub(crate) fn keep_in(data_dir: &Path) -> Keep {
+    let data_dir = data_dir.to_owned();
+    Box::new(move |voice, seconds, day| {
+        let data_dir = data_dir.clone();
+        std::thread::spawn(move || {
+            let learned = voice_profile::change(&data_dir, |mine| {
+                mine.learn(&voice, seconds, day, voice_profile::HERE)
+            });
+            if let Err(e) = learned {
+                eprintln!("[speech] PM couldn't keep what it learned: {e}");
+            }
+        });
     })
 }
 
@@ -260,7 +322,8 @@ impl Learning {
             }
             // Whoever reads them once more begins anew, and is asked who they are.
             *until = Instant::now();
-            match Profile::of(std::mem::take(prints)) {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            match Profile::of(std::mem::take(prints), now.map_or(0, |n| n.as_secs())) {
                 Some(profile) => keep(profile).map(|()| Read::Learned),
                 None => Ok(Read::Mixed),
             }
@@ -321,7 +384,8 @@ impl<K: FnOnce(Profile) -> Result<(), Trouble> + Send> Listener for Sentence<K> 
 
     fn finish(&mut self) -> Result<Heard, Trouble> {
         if let Some(keep) = self.keep.take() {
-            self.learning.heard(voice(&self.ear, &self.sound), keep);
+            let sound = samples(&self.sound);
+            self.learning.heard(voice(&self.ear, &sound), keep);
         }
         Ok(Heard::default())
     }

@@ -2648,12 +2648,22 @@ model read mail for anything else changes this entry on purpose, in the same pul
     unreadable `voice.json` leaves the check on while there is a voice to check against. Nothing turns it off but the
     person: with the speech engine and its models removed in Storage, PM listens to nobody. With the app lock on PM
     asks first whether it is them, also before it learns a voice or forgets one (`identity::What::Voice`).
-  - *It learns from one person, once.* Six sentences that sound like one voice, within five minutes of that question,
+  - *It learns from one person.* Six sentences that sound like one voice, within five minutes of that question,
     each on a press of its own, in the window that asked. Locking PM or leaving that window ends it.
+  - *What it learns later can't lead to somebody else* (`voiceprint/src/profile.rs`). With "Keep learning", which the
+    person can turn off, it learns from what is said into a text box or a talk: at most three things a day, three
+    seconds or longer, the newest thirty of each kind of device. Each is clearly like the six sentences themselves,
+    whatever was learned in between, with nobody else in any part of it (`whose::learn`). Together they never count
+    more than the sentences. A press on "That was me" teaches nothing.
   - *What is kept is numbers, never sound*, and never of anybody else: those of a passage are wiped once it is
-    judged. They are one file on this computer, encrypted with a key that only the keychain has, a new one for each
+    judged. They are one file on this device, encrypted with a key that only the keychain has, a new one for each
     learning (`voice_profile.rs`). Forgetting deletes the key first. They are in no backup, export, log or error, and
-    no page, mod, app or company gets them. Nothing is learned from what the person says later.
+    no page, mod, app or company gets them.
+  - *The one way out is to another device of the person's* (`linked/voice.rs`, I-56), once they asked for "One voice for
+    both" on each of the two. A device that knows no voice takes the other one's, what both learned since the same
+    sentences is put together, and sentences read anew on one are only offered on the other. It turns "Leave out what
+    others say" on for nobody. Forgetting the voice turns this off there first, so that it doesn't come back, and a
+    phone that is removed on the computer forgets it.
   - *A meeting isn't checked.* It writes down everybody, and its speakers are told apart as above.
 - **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
 - **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
@@ -2666,7 +2676,7 @@ the program that has it. A voice in a room is heard by everybody in it too.
 `openai_speech.rs`, `elevenlabs_speech.rs`,
 `speech/aloud.rs`, `speech/choice.rs`, `speech/loudspeaker.rs`, `speech/reader.rs`, `speech/online_voice.rs`, `lib/talk/`, `components/talk/`,
 `speech/recorder.rs`, `speech/tape.rs`, `speech/speakers.rs`, `speech/spread.rs`, `sidecar/pm_speakers.py`, `lib/speakers.ts`,
-`speech/whose.rs`, `voice_profile.rs`, `commands/own_voice.rs`, `voiceprint/`, `components/settings/VoiceOwn.tsx`,
+`speech/whose.rs`, `voice_profile.rs`, `linked/voice.rs`, `commands/own_voice.rs`, `voiceprint/`, `components/settings/VoiceOwn.tsx`,
 `people/at_meeting.rs`, `pill.rs`, `PillRoot.tsx`, `lib/meetingPill.ts`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
 Whatever comes to listen for another reason, sends sound to another service, or keeps anything about a voice,
@@ -2801,8 +2811,9 @@ the main one. Each works alone for as long as it likes, and both are the same ag
   anybody as a deletion. A computer never deletes because a phone says so.
 - **Straight from one to the other.** What is sent is encrypted for the other device's key alone. Without a direct way
   nothing is sent, unless the person allowed a relay, which then passes on what it can't read.
-- **Only what `marks::KINDS` and the Pinboard hold, and the health figures of I-51.** No password, no key, no mail, no
-  calendar, no file, no chat and no spend. A new kind is a decision of its own, and changes this entry.
+- **Only what `marks::KINDS` and the Pinboard hold, the health figures of I-51, and what PM knows of the person's voice,
+  if they asked for that on both devices (I-48).** No password, no key, no mail, no calendar, no file, no chat and no
+  spend. A new kind is a decision of its own, and changes this entry.
 - **Field by field, the latest change wins** (`linked/take.rs`), and both pick the same one. Where both changed
   something that somebody wrote and neither knew, the one that lost is kept for 90 days (`sync_clashes`), and a note's
   words as a second note beside it.

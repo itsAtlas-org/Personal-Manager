@@ -25,7 +25,7 @@ const VERSION: u8 = 1;
 const ALG_XCHACHA20POLY1305: u8 = 1;
 const NONCE_LEN: usize = 24;
 /// magic(8) + version(1) + alg(1) + nonce(24).
-const HEADER_LEN: usize = MAGIC.len() + 1 + 1 + NONCE_LEN;
+pub(crate) const HEADER_LEN: usize = MAGIC.len() + 1 + 1 + NONCE_LEN;
 
 /// Whether these bytes are a PM-encrypted Markdown container (by magic prefix). Used
 /// on read so a folder part-way through migration (some plaintext, some ciphertext)

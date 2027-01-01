@@ -8,12 +8,14 @@
 //!   new key, and forgetting the voice deletes the key first: whatever a disk or a copy of it still holds
 //!   can't be opened then.
 //! - It is in no backup and no export, no log and no error says anything of it, and no page, no mod, no app
-//!   and no company gets it.
+//!   and no company gets it. The one way out is to another device of the user's that is linked with this one, and
+//!   only once they have asked for that on both (`linked/voice.rs`).
 //! - It is read from the disk each time PM listens, and wiped from the memory after that.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
-use pm_voiceprint::Profile;
+use pm_voiceprint::{On, Profile};
 use zeroize::Zeroizing;
 
 use crate::error::{Error, Result};
@@ -24,6 +26,21 @@ use crate::{secrets, wipe};
 
 /// In the data folder.
 pub const FILENAME: &str = "voice-profile";
+
+/// What is learned on this device is learned with its microphones.
+pub const HERE: On = if cfg!(mobile) {
+    On::Phone
+} else {
+    On::Computer
+};
+
+/// Whoever changes what is kept reads it first. Two at once, and one of them would bring back what the other has
+/// just forgotten.
+static CHANGES: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    CHANGES.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn path(data_dir: &Path) -> PathBuf {
     data_dir.join(FILENAME)
@@ -47,21 +64,57 @@ pub fn load(data_dir: &Path) -> Result<Profile> {
     open(&sealed, &key).ok_or_else(unreadable)
 }
 
+/// How many things PM has learned from since the sentences. The length of the file says it, so nothing has to be
+/// opened for it.
+pub fn learned(data_dir: &Path) -> usize {
+    let length = std::fs::metadata(path(data_dir)).map_or(0, |file| file.len());
+    Profile::learned_in(usize::try_from(length).unwrap_or(0).saturating_sub(SEALED))
+}
+
+/// Changes with each [`keep`].
+pub fn stamp(data_dir: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path(data_dir)).ok()?.modified().ok()
+}
+
+/// Change what is kept, if there is anything. `how` says whether it did.
+pub fn change(data_dir: &Path, how: impl FnOnce(&mut Profile) -> bool) -> Result<bool> {
+    let _alone = alone();
+    if !is_here(data_dir) {
+        return Ok(false);
+    }
+    let mut profile = load(data_dir)?;
+    if !how(&mut profile) {
+        return Ok(false);
+    }
+    put(data_dir, &profile)?;
+    Ok(true)
+}
+
 /// Keep `profile` in place of the one before.
 pub fn keep(data_dir: &Path, profile: &Profile) -> Result<()> {
+    let _alone = alone();
+    put(data_dir, profile)
+}
+
+fn put(data_dir: &Path, profile: &Profile) -> Result<()> {
     let mut key = Zeroizing::new([0_u8; 32]);
     getrandom::fill(&mut *key).map_err(|e| Error::Other(format!("rng failure: {e}")))?;
     let sealed = seal(profile, &key)?;
     secrets::set_voice_profile_key(&Zeroizing::new(hex::encode(*key)))?;
     write_atomic(&path(data_dir), &sealed).map_err(|e| {
         // The one before can't be opened any more.
-        let _ = forget(data_dir);
+        let _ = delete(data_dir);
         e.into()
     })
 }
 
 /// Delete what PM knows of the voice. An error when PM can't tell that it is gone.
 pub fn forget(data_dir: &Path) -> Result<()> {
+    let _alone = alone();
+    delete(data_dir)
+}
+
+fn delete(data_dir: &Path) -> Result<()> {
     let key = secrets::clear_voice_profile_key();
     if !wipe::remove_retrying(&path(data_dir)) {
         return Err(Error::Other(
@@ -70,6 +123,9 @@ pub fn forget(data_dir: &Path) -> Result<()> {
     }
     key
 }
+
+/// So many bytes longer than what it holds is what [`seal`] makes of it.
+const SEALED: usize = crypto::HEADER_LEN + 16;
 
 /// Numbers of one model mean nothing to another one, so the model is part of what has to fit.
 fn seal(profile: &Profile, key: &[u8; 32]) -> Result<Vec<u8>> {
@@ -93,14 +149,15 @@ mod tests {
     use super::*;
     use pm_voiceprint::{Print, NUMBERS, SENTENCES};
 
+    fn print(way: usize) -> Print {
+        let mut numbers = [0.0; NUMBERS];
+        numbers[0] = 1.0;
+        numbers[1 + way] = 0.25;
+        Print::new(numbers).unwrap()
+    }
+
     fn profile() -> Profile {
-        let print = |way| {
-            let mut numbers = [0.0; NUMBERS];
-            numbers[0] = 1.0;
-            numbers[1 + way] = 0.25;
-            Print::new(numbers).unwrap()
-        };
-        Profile::of((0..SENTENCES).map(print).collect()).unwrap()
+        Profile::of((0..SENTENCES).map(print).collect(), 0).unwrap()
     }
 
     #[test]
@@ -136,7 +193,13 @@ mod tests {
         assert!(load(home).is_ok());
         std::fs::write(path(home), first).unwrap();
         assert!(load(home).is_err());
+        // What PM learns later is added to it.
+        assert_eq!(learned(home), 0);
+        assert!(change(home, |mine| mine.learn(&print(9), 5.0, 1, HERE)).unwrap());
+        assert_eq!((learned(home), load(home).unwrap().learned()), (1, 1));
+        assert!(!change(home, |_| false).unwrap());
         forget(home).unwrap();
+        assert!(!change(home, |_| panic!("there is nothing to change")).unwrap());
         assert!(!is_here(home) && secrets::get_voice_profile_key().unwrap().is_none());
         // There is nothing left to forget, which is fine.
         forget(home).unwrap();

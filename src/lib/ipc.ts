@@ -3612,6 +3612,8 @@ export const readSentence = (onEvent: (event: DictationEvent) => void) => {
 export const sentenceRead = () => invoke<SentenceRead | null>("sentence_read");
 /** Leave out what others say. Turning it off asks first whether it's the user. */
 export const setOnlyMyVoice = (on: boolean) => invoke<VoiceStatus>("set_only_my_voice", { on });
+/** Go on learning it from what the user says, or stop that. */
+export const setVoiceLearning = (on: boolean) => invoke<VoiceStatus>("set_voice_learning", { on });
 /** Delete what PM has learned. Asks first whether it's the user. */
 export const forgetMyVoice = () => invoke<VoiceStatus>("forget_my_voice");
 
@@ -4498,6 +4500,10 @@ export const linkedSettings = (p: { name?: string; relay?: boolean; takesHealth?
     relay: p.relay ?? null,
     takesHealth: p.takesHealth ?? null,
   });
+/** Know the same voice on this device and the others, or stop that. */
+export const linkedSharesVoice = (on: boolean) => invoke<void>("linked_shares_voice", { on });
+/** The sentences were read anew on another device: know that voice here too, or keep the one there is. */
+export const linkedVoiceOffered = (take: boolean) => invoke<void>("linked_voice_offered", { take });
 /** The person read that a device ended the link. */
 export const linkedEndedRead = () => invoke<void>("linked_ended_read");
 /** What two devices changed before they met, and which version stayed. */

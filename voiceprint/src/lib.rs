@@ -4,11 +4,13 @@
 //! Whether a voice is the one this device has learned. README.md says how, and how well.
 
 pub mod ear;
+pub mod later;
 pub mod profile;
 pub mod sound;
 pub mod speech;
 
 pub use ear::{Broken, Ear, Print, NUMBERS};
+pub use later::On;
 pub use profile::{Profile, SENTENCES};
 pub use speech::Speech;
 

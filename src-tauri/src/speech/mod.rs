@@ -169,6 +169,8 @@ struct Settings {
     tidy: bool,
     /// Whether what another voice says is left out, once PM knows the user's ([`whose`]).
     only_me: bool,
+    /// PM knows the user's voice from the sentences alone, and learns nothing from what they say later.
+    only_sentences: bool,
     pill: PillChoice,
     /// How PM speaks to the user.
     aloud: AloudChoice,
@@ -298,6 +300,9 @@ pub struct Status {
     own_voice: WeightsView,
     knows_voice: bool,
     only_me: bool,
+    /// Whether PM goes on learning it, and how much it has learned since the sentences.
+    learns: bool,
+    learned: usize,
     /// The ones that read aloud, and how the user wants that done.
     voices: Vec<VoiceView>,
     aloud: AloudView,
@@ -520,6 +525,15 @@ impl Speech {
         self.change_settings(|s| s.only_me = on)
     }
 
+    /// Whether PM goes on learning the user's voice from what they say ([`whose::learn`]).
+    pub fn learns(&self) -> bool {
+        !self.settings().only_sentences
+    }
+
+    pub fn choose_learns(&self, on: bool) -> Result<(), Trouble> {
+        self.change_settings(|s| s.only_sentences = !on)
+    }
+
     /// The chosen language as companies name it, in two or three letters, or `None` for whichever they hear.
     /// Norwegian is `no` to them: not each of them knows its two written forms apart.
     pub fn cloud_language(&self) -> Option<String> {
@@ -557,6 +571,8 @@ impl Speech {
             ),
             knows_voice: crate::voice_profile::is_here(&self.0.data_dir),
             only_me: self.only_me(),
+            learns: self.learns(),
+            learned: crate::voice_profile::learned(&self.0.data_dir),
             voices: catalogue::voices()
                 .iter()
                 .map(|v| VoiceView {

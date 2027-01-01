@@ -20,6 +20,10 @@ pub const NUMBERS: usize = 192;
 /// More speech than this says no more about a voice, and takes longer.
 const ENOUGH: usize = 30 * SAMPLE_RATE;
 
+/// One stretch of [`Ear::stretches`], and from how much later the next one is.
+const STRETCH: usize = 2 * SAMPLE_RATE;
+const STEP: usize = STRETCH / 2;
+
 /// A voice in numbers. Two of the same person point the same way, whatever was said.
 ///
 /// Nobody can hear them, but a voice can be imitated from them, so they are treated like a recording: wiped
@@ -35,8 +39,26 @@ impl Print {
             numbers.zeroize();
             return None;
         }
-        numbers.iter_mut().for_each(|n| *n /= length);
+        // One that was kept stays what it was, to the last bit: two devices ask whether theirs are the same.
+        if (length - 1.0).abs() > 1e-5 {
+            numbers.iter_mut().for_each(|n| *n /= length);
+        }
         Some(Self(numbers))
+    }
+
+    /// As it is kept. `bytes` has room for it: a list that grows leaves copies behind.
+    pub(crate) fn write(&self, bytes: &mut Vec<u8>) {
+        for number in &self.0 {
+            bytes.extend_from_slice(&number.to_le_bytes());
+        }
+    }
+
+    pub(crate) fn read(bytes: &[u8; NUMBERS * 4]) -> Option<Self> {
+        let mut numbers = Zeroizing::new([0.0; NUMBERS]);
+        for (number, bytes) in numbers.iter_mut().zip(bytes.as_chunks().0) {
+            *number = f32::from_le_bytes(*bytes);
+        }
+        Self::new(*numbers)
     }
 
     pub fn numbers(&self) -> &[f32; NUMBERS] {
@@ -50,9 +72,16 @@ impl Print {
 
     /// What `all` have in common.
     pub fn middle<'a>(all: impl IntoIterator<Item = &'a Self>) -> Option<Self> {
+        Self::weighed(all.into_iter().map(|one| (one, 1.0)))
+    }
+
+    /// The same, when one says more than another.
+    pub(crate) fn weighed<'a>(all: impl IntoIterator<Item = (&'a Self, f32)>) -> Option<Self> {
         let mut sum = [0.0; NUMBERS];
-        for one in all {
-            sum.iter_mut().zip(&one.0).for_each(|(sum, n)| *sum += n);
+        for (one, weight) in all {
+            sum.iter_mut()
+                .zip(&one.0)
+                .for_each(|(sum, n)| *sum += n * weight);
         }
         Self::new(sum)
     }
@@ -95,6 +124,16 @@ impl Ear {
         Ok(self.print(&words)?.map(|print| (print, speech.seconds())))
     }
 
+    /// The voice in each stretch of a recording, one after the other, for whoever has to know that nobody else
+    /// speaks anywhere in it. Each is two seconds of speech and half of it is in the next one too, so a few
+    /// words of somebody else are most of at least one. None for a recording that is no longer than a stretch:
+    /// that is all in [`Self::voice`].
+    pub fn stretches(&self, recording: &[f32]) -> impl Iterator<Item = Result<Print, Broken>> + '_ {
+        let words = Zeroizing::new(Speech::find(recording).joined(recording));
+        stretches(words.len())
+            .filter_map(move |from| self.print(&words[from..from + STRETCH]).transpose())
+    }
+
     /// What the model makes of a sound that is speech from its beginning to its end. `None` when there is too
     /// little of it.
     pub fn print(&self, sound: &[f32]) -> Result<Option<Print>, Broken> {
@@ -114,5 +153,30 @@ impl Ear {
         let print = <[f32; NUMBERS]>::try_from(&numbers[..]).map(Print::new);
         numbers.zeroize();
         print.map_err(|_| Broken(format!("it gave {} numbers", numbers.len())))
+    }
+}
+
+/// Where the stretches begin in so much speech. The last one ends where the speech does.
+fn stretches(speech: usize) -> impl Iterator<Item = usize> {
+    let last = speech.checked_sub(STRETCH).filter(|last| *last > 0);
+    last.into_iter()
+        .flat_map(|last| (0..last).step_by(STEP).chain([last]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stretches_leave_nothing_out() {
+        let of = |seconds: f32| {
+            let from = stretches((seconds * SAMPLE_RATE as f32) as usize);
+            from.map(|at| at as f32 / SAMPLE_RATE as f32)
+                .collect::<Vec<_>>()
+        };
+        assert!(of(0.0).is_empty() && of(1.5).is_empty() && of(2.0).is_empty());
+        assert_eq!(of(2.5), [0.0, 0.5]);
+        assert_eq!(of(4.0), [0.0, 1.0, 2.0]);
+        assert_eq!(of(5.5), [0.0, 1.0, 2.0, 3.0, 3.5]);
     }
 }

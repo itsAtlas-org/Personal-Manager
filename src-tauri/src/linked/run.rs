@@ -20,9 +20,10 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, Notify};
 
 use super::keep::{self, Kept};
-use super::leave;
 use super::talk::{LastWord, Talk};
+use super::{leave, voice};
 use crate::error::{Error, Result};
+use crate::speech::Speech;
 use crate::AppState;
 
 /// Something about a link changed: who shows them asks again ([`views`]).
@@ -710,19 +711,27 @@ impl Task {
         let changed = aside(move || {
             let state = app.state::<AppState>();
             let mut written = false;
+            let mut shared = false;
             let done = with(&app, Some(epoch), |conn| {
                 let name = name_of(conn, &id)?;
+                shared = crate::db::get_bool(conn, voice::SHARES, false)?;
                 let changed = leave::give_back(conn, &id, &mut |tx| {
                     written = true;
                     write_names(&state, tx)
                 })?;
                 crate::db::set_setting(conn, keep::ENDED, &name)?;
+                // Another computer that is still linked shares it too.
+                shared &= keep::rows(conn)?.is_empty();
                 Ok(changed)
             });
             if done.is_err() && written {
                 state.sync_entity_rules();
             }
-            Ok(done?.1)
+            let changed = done?.1;
+            if shared {
+                voice::forget(&app)?;
+            }
+            Ok(changed)
         })
         .await?;
         super::announce(&self.app, changed);
@@ -809,7 +818,15 @@ impl Task {
                 // The file is ahead of the store, which is as it was.
                 state.sync_entity_rules();
             }
-            Ok((talk, heard?.1))
+            let mut heard = heard?.1;
+            if let Some((voice, name)) = heard.voice.take() {
+                // The link is for more than this.
+                heard.joined |= voice::heard(&app, &voice, &name).unwrap_or_else(|e| {
+                    eprintln!("[link] the voice: {e}");
+                    false
+                });
+            }
+            Ok((talk, heard))
         })
         .await?;
         self.talk = Some(talk);
@@ -828,7 +845,8 @@ impl Task {
         };
         let (app, epoch) = (self.app.clone(), self.epoch);
         let (talk, more) = aside(move || {
-            let (_, more) = with(&app, Some(epoch), |conn| talk.more(conn))?;
+            let (_, mut more) = with(&app, Some(epoch), |conn| talk.more(conn))?;
+            more.extend(talk.voice(app.state::<Speech>().data_dir())?);
             Ok((talk, more))
         })
         .await?;

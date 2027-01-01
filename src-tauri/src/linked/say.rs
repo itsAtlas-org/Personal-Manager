@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::health::{Have, TheMonth, Want};
+use super::voice::TheVoice;
 
 /// Goes up when an older device can no longer follow.
 pub(super) const VERSION: u32 = 1;
@@ -28,6 +29,12 @@ pub(super) enum Say {
     Have(Have),
     Want(Want),
     Month(TheMonth),
+    /// Whether the speaker wants to know the same voice as the other device.
+    SharesVoice {
+        on: bool,
+    },
+    /// What it knows of the person's voice. Only to a device that wants it.
+    Voice(TheVoice),
     /// The person ended the link on the speaker's device. With `give_back`, the other one deletes what the two
     /// had in common ([`super::leave`]) and says so.
     Bye {

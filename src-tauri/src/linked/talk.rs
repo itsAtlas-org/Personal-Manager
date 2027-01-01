@@ -10,13 +10,14 @@
 //! says what arrived ([`Hello::had`]).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::cards;
 use super::say::{Again, Hello, Part, Say, Thing, Took, Upto, PART, VERSION};
 use super::take::{self, Changed};
-use super::{health, keep, store, tell};
+use super::{health, keep, store, tell, voice};
 use crate::error::{Error, Result};
 use crate::marks::{self, CARD};
 
@@ -43,6 +44,7 @@ pub(crate) struct Talk {
     /// Whether this is the phone that reads Health Connect. Another device takes it from there.
     reads_health: bool,
     health: health::Said,
+    voice: voice::Said,
     /// New devices that were named on this connection.
     named: BTreeSet<String>,
 }
@@ -66,6 +68,8 @@ pub(crate) struct Heard {
     pub changed: Changed,
     /// It named a device that was linked with it since.
     pub joined: bool,
+    /// What it knows of the person's voice, and its name.
+    pub voice: Option<(voice::TheVoice, String)>,
 }
 
 impl Talk {
@@ -131,6 +135,7 @@ impl Talk {
             asked: BTreeMap::new(),
             reads_health,
             health: health::Said::default(),
+            voice: voice::Said::default(),
             named: BTreeSet::new(),
         };
         Ok((talk, bytes(&hello)?))
@@ -202,6 +207,11 @@ impl Talk {
             Say::Month(month) => {
                 heard.changed.health = self.takes_health(&tx)? && health::take(&tx, month, now())?;
             }
+            Say::SharesVoice { on } => self.voice.hears(on),
+            Say::Voice(voice) => {
+                let other = self.other.as_ref().filter(|_| self.voice.is_on());
+                heard.voice = other.map(|other| (voice, other.name.clone()));
+            }
             Say::Joined { name } => {
                 if let Some(other) = &self.other {
                     let joined = keep::Joined {
@@ -234,6 +244,7 @@ impl Talk {
             all.extend(health::have(conn, &mut self.health)?.map(Say::Have));
         }
         if self.other.is_some() {
+            all.extend(self.voice.wish(conn)?);
             for name in keep::news(conn, &self.link)? {
                 if self.named.insert(name.clone()) {
                     all.push(Say::Joined { name });
@@ -241,6 +252,12 @@ impl Talk {
             }
         }
         all.iter().map(bytes).collect()
+    }
+
+    /// What this device knows of the person's voice, if the other one wants it and hasn't got it. Not with the
+    /// store in hand.
+    pub fn voice(&mut self, data_dir: &Path) -> Result<Option<Vec<u8>>> {
+        self.voice.news(data_dir).as_ref().map(bytes).transpose()
     }
 
     fn takes_health(&self, conn: &Connection) -> Result<bool> {

@@ -146,7 +146,12 @@ mod tests {
         let files: [(&str, &[&str]); 10] = [
             (
                 include_str!("commands/linked.rs"),
-                &["linked_invite", "linked_join"],
+                &[
+                    "linked_invite",
+                    "linked_join",
+                    "linked_shares_voice",
+                    "linked_voice_offered",
+                ],
             ),
             (
                 include_str!("commands/export.rs"),

@@ -564,6 +564,9 @@ export interface VoiceStatus {
   ownVoice: VoiceWeights;
   knowsVoice: boolean;
   onlyMe: boolean;
+  /** Whether PM goes on learning it from what the user says, and from how many things it has. */
+  learns: boolean;
+  learned: number;
   language: string;
   /** Who turns speech into words. */
   by: VoiceBy;
@@ -2395,6 +2398,10 @@ export interface LinkedDevices {
   name: string;
   relay: boolean;
   takes_health: boolean;
+  /** Whether this device and the others know the same voice of the person's. Each has to want it. */
+  shares_voice: boolean;
+  /** The device where the sentences for that were read anew, until the person has decided. */
+  voice_offered: string | null;
   /** What a device was called that ended the link itself. */
   ended: string | null;
   /** Devices that another one of the person's was linked with. */
