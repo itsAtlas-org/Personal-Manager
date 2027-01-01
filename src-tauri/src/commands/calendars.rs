@@ -1179,6 +1179,7 @@ pub fn clear_google_client(app: AppHandle, state: State<'_, AppState>) -> Result
     contacts_accounts::clear_all(&conn)?;
     // The mail: each mailbox's sign-in before its row, and PM's copy of it goes with the row.
     super::mail_google::forget_all(&conn)?;
+    super::health::forget_all(&conn)?;
     calendar_editing::clear_all(&conn)?;
     calendar::clear_account_settings(&conn)?;
     drive::forget_all_accounts(&conn)?;

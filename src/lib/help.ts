@@ -407,6 +407,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Reads a Google account's mail into the Mail tab. PM only reads it until you turn on filing, sending or rules, or everything at once: then it moves a mail to a label when you press it in the Mail tab, and sends what you press Send on. Delete puts a mail in Gmail's bin, and PM never deletes any for good. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
     ),
   },
+  "settings-google-health": {
+    title: "Google Health",
+    body: say(
+      "Reads a Google account's steps, distance, active minutes, energy, workouts, sleep, weight and resting heart rate, all the years there are. That covers a Fitbit, a Pixel Watch and what was in Google Fit, and what other watches and apps put into Health Connect on your phone, once the Google Health app there reads it. PM never reads routes, heart traces, cycles or symptoms, and changes nothing. It is kept encrypted on this computer and in your backups. Google's Health API must be on in your Cloud project. Reconnect means Google signed PM out; what is here is kept. Remove takes all PM read from this account away; nothing changes at Google.",
+    ),
+  },
   "settings-outlook-mail": {
     title: say("Outlook Mail"),
     body: say(

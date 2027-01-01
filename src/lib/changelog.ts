@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.419.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Google Health can be linked in Settings: your steps, sleep and workouts, with Fitbit and Google Fit, read-only and encrypted on your computer.",
+    ],
+  },
+  {
     version: "3.418.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -233,6 +233,16 @@ delete or forward mail; a stolen sign-in could. To take filing or rules back, re
 database and in no backup or export. Removing the account deletes the copy and the sign-in, and takes PM's access
 back at Google when nothing else in PM uses that account.
 
+**Google Health.** Linking a Google account's health data asks Google for three permissions, all of them
+read-only: activity (steps, distance, energy, workouts), sleep, and health metrics (weight, heart rate). PM works
+with the ones you tick, and never asks for routes, heart traces, cycles or symptoms. It is not part of "Link
+everything at once". The sign-in is its own keychain entry, `google_oauth_token_health::<email>`, never the
+database, a backup or a log. What PM reads is in the encrypted database and in your encrypted backups, is given to
+nobody, and no AI model sees it. PM's use of information received from Google Health follows the
+[Google Health API policy](https://developers.google.com/health/policy), its Limited Use requirements included:
+it is used only to show it to you. Removing the account deletes what PM read and the sign-in, and takes PM's access
+back at Google when nothing else in PM uses that account.
+
 **Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
 mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay
 signed in). When you press **Turn on sending** it asks for `Mail.Send` too (see Sending mail below), and
