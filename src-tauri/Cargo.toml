@@ -267,6 +267,8 @@ windows = { version = "0.61", features = [
     "Win32_System_RemoteDesktop",
     "Win32_System_SystemServices",
     "Win32_UI_Shell",
+    # The safety check asks whether a drive is encrypted (src/guard/disk/windows.rs). Likewise.
+    "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-future = "0.2"

@@ -1743,6 +1743,12 @@ export const HELP: Record<string, HelpEntry> = {
       "While this is on, the areas PM can explain are coloured: hover one to see an explanation like this one. The ? at the top right of the window turns it on and off too.",
     ),
   },
+  "settings-safety": {
+    title: say("Safety check"),
+    body: say(
+      "Looks at a few things that people often leave open: whether this computer's disk is encrypted, whether PM locks, how old your last backup is, and apps, linked devices and keys that haven't been used for a while. It also lists the accounts PM is signed in to. It looks when you open this page, changes nothing and sends nothing. 'That's fine for me' keeps a point quiet until something about it changes. It says what it saw, never that you are safe.",
+    ),
+  },
   "settings-app-lock": {
     title: say("App lock"),
     body: say(

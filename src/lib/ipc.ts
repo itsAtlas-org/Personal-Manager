@@ -331,6 +331,8 @@ import type {
   PeopleImportOptions,
   PeopleImportPreview,
   PeopleImportResult,
+  SafetyCheckResult,
+  SafetyLine,
   SnapchatChatDone,
   SnapchatPick,
   SnapchatPreview,
@@ -858,6 +860,13 @@ export const setUpAppLock = () => invoke<boolean>("set_up_app_lock");
 /** Turn the app-lock on/off. Enabling is rejected by the backend when unavailable, and while
  *  `prove_first` holds. */
 export const setAppLock = (enabled: boolean) => invoke<void>("set_app_lock", { enabled });
+
+/** What stands open on this computer and in PM's own settings (`guard::checkup`). Takes a moment. */
+export const safetyCheck = () => invoke<SafetyCheckResult>("safety_check");
+
+/** "That's fine for me" to a line of it, or taking that back. */
+export const safetyAnswer = (mark: SafetyLine["mark"], fine: boolean) =>
+  invoke<void>("safety_answer", { mark, fine });
 
 /** When PM locks itself: after so many minutes without input (0 is never), and with the computer. */
 export const setAppLockRules = (rules: AppLockRules) =>

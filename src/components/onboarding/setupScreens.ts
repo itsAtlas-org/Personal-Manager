@@ -283,6 +283,7 @@ export const NOT_ASKED: Record<string, string> = {
   "sec-power-more": "a list",
   "sec-devices-both": "a list",
   "sec-localai-lifecycle": "a detail",
+  "sec-data-safety": "a list",
   "sec-data-remove": "a tool",
   "sec-data-license": "information",
   "sec-backup-save": "a tool",

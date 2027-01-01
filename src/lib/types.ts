@@ -652,6 +652,52 @@ export interface AppLockStatus {
   rules: AppLockRules;
 }
 
+/** One thing the safety check looked at (`guard::checkup::Line`). */
+export interface SafetyLine {
+  topic: "disk" | "lock" | "backup" | "apps" | "devices" | "keys" | "developer";
+  state: "good" | "look" | "unknown";
+  why:
+    | "disk_closed"
+    | "disk_closing"
+    | "disk_paused"
+    | "disk_open"
+    | "disk_open_files_closed"
+    | "disk_unknown"
+    | "lock_on"
+    | "lock_off"
+    | "lock_never"
+    | "lock_unavailable"
+    | "backup_recent"
+    | "backup_old"
+    | "backup_never"
+    | "apps_used"
+    | "apps_unused"
+    | "devices_met"
+    | "devices_unmet"
+    | "keys_unused"
+    | "developer_on";
+  /** The apps, devices or companies it is about. */
+  names: string[];
+  /** How long ago the last backup was. */
+  days: number | null;
+  /** The person said that it's fine for them. */
+  answered: boolean;
+  /** Goes back with an answer as it came (`safetyAnswer`). */
+  mark: { why: string; of: string[] };
+}
+
+/** An account PM is signed in to. */
+export interface SafetySignIn {
+  provider: string;
+  account: string;
+  services: string[];
+}
+
+export interface SafetyCheckResult {
+  lines: SafetyLine[];
+  sign_ins: SafetySignIn[];
+}
+
 /** When PM locks itself while it runs (`autolock::Rules`). */
 export interface AppLockRules {
   /** Minutes without input, or 0 for never. */

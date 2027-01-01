@@ -96,7 +96,15 @@ export function SettingsPage({
     case "devices":
       return <DevicesSettings />;
     case "data":
-      return <DataSecuritySettings />;
+      return (
+        <DataSecuritySettings
+          onGo={
+            inSetup
+              ? undefined
+              : (to, place) => (to === tab && place ? onLocate?.(place) : onTab(to, place))
+          }
+        />
+      );
     case "backup":
       return <BackupSettings />;
     case "storage":

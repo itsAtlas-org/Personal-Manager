@@ -124,6 +124,7 @@ mod google_live;
 mod google_refusal;
 // Best-effort hardware scan (#296): RAM/CPU/disk via sysinfo, GPU/VRAM hand-rolled per-OS. Every
 // probe nulls its field on failure rather than erroring.
+mod guard;
 mod hardware;
 mod health;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
@@ -2920,6 +2921,8 @@ pub fn run() {
             settings::get_pref,
             settings::set_pref,
             settings::app_lock_status,
+            commands::safety_check,
+            commands::safety_answer,
             settings::set_app_lock,
             autolock::set_app_lock_rules,
             autolock::lock_app,

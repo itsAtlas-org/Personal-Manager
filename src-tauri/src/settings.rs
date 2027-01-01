@@ -1213,9 +1213,14 @@ pub fn app_locked_for_mods(state: &AppState) -> Result<bool> {
     Ok(enabled && applock::should_lock(enabled, applock::available_remembered(), verified))
 }
 
+/// Whether the app lock is switched on, working here or not.
+pub(crate) fn app_lock_wanted(conn: &Connection) -> Result<bool> {
+    db::get_bool(conn, APP_LOCK_ENABLED_KEY, false)
+}
+
 /// Whether the lock is on and works here, locked or not.
 pub fn app_lock_on(state: &AppState) -> Result<bool> {
-    let enabled = db::get_bool(&*state.conn()?, APP_LOCK_ENABLED_KEY, false)?;
+    let enabled = app_lock_wanted(&*state.conn()?)?;
     Ok(enabled && applock::available_remembered())
 }
 
