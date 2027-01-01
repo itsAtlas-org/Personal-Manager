@@ -51,6 +51,10 @@ export const NO_WRAPPER_EXPECTED = new Set([
   // Only on a phone, and asked by the phone's own page: phone/try/engine.test.mjs checks its requests.
   "linked_join",
   "phone",
+  "phone_board",
+  "phone_card",
+  "phone_card_gone",
+  "phone_card_back",
   "phone_health",
   "phone_health_forget",
   "phone_health_read",

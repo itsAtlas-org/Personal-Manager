@@ -166,6 +166,7 @@ const PARTS = {
     check("its styles are let through", /^true 0px/.test(dressed), dressed);
     for (const [name, args] of [
       ["phone_kept"],
+      ["phone_board"],
       ["calendar_overview"],
       ["mail_overview"],
       ["mail_lists"],
@@ -350,6 +351,12 @@ const PARTS = {
       "the note is there after a new start",
       (await page(`document.querySelector("#base").innerText`)).includes("buy milk"),
     );
+    const board = await call("phone_board");
+    check(
+      "and is a card of the Pinboard",
+      /"kind":"note"[^}]*buy milk|buy milk[^}]*"kind":"note"/.test(board),
+      board.slice(0, 300),
+    );
     // A held card is carried to another place, and the board stands still meanwhile.
     for (const n of ["Pier 4", "Paint"]) {
       await press("!newnote", 1500);
@@ -401,10 +408,11 @@ const PARTS = {
     if (!(await S("notes.length"))) {
       await press("!newnote");
       await page(`window.pm.S.notes[0].txt = "Pier 4"`);
-      const [key, value] = JSON.parse(
-        await page(`JSON.stringify(["note." + window.pm.S.notes[0].id, window.pm.S.notes[0]])`),
-      );
-      await call("phone_keep", { key, value: JSON.stringify(value) });
+      await call("phone_card", {
+        id: await S("notes[0].id"),
+        card: { kind: "note", text: "Pier 4" },
+        own: null,
+      });
       await press("Notes");
     }
     const id = await page(`JSON.stringify(window.pm.S.notes[0].id)`);
@@ -492,6 +500,9 @@ const PARTS = {
     sh("input keyevent 66");
     await wait(3000);
     check("PM asks by itself, and the PIN opens it", (await S("scr")) !== "Unlock", await S("scr"));
+    // Straight from PM the list shows the running app itself, not the picture Android keeps of it.
+    sh("input keyevent HOME");
+    await wait(2000);
     sh("input keyevent KEYCODE_APP_SWITCH");
     await wait(2500);
     picture("open-apps");

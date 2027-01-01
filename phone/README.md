@@ -12,6 +12,12 @@ It lives on the branch `phone-app`.
 | `../src-tauri/src/phone/` | What the engine does differently on a phone |
 | `try/` | The checks |
 
+## The Pinboard
+
+The board is the computer's: one value in the place the Pinboard mod keeps it (`src-tauri/src/phone/board.rs`).
+The page shows it card by card (`ui/cards.js`) and sends only what was changed on a card, so what it has no
+name for stays. What only this phone knows of a card is a row beside it and never goes over a link.
+
 ## The battery saver
 
 A switch in the menu (`S.on.saver`): nothing on the page moves, the phone doesn't tremble, and PM looks for

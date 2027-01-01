@@ -7,6 +7,7 @@
 
 import { call, on, phone, why, zone } from "./engine.js";
 import { folderEnd } from "./folders.js";
+import { differ, noteOf, own, says, take } from "./cards.js";
 import {
   TODAY,
   dayOf,
@@ -103,27 +104,47 @@ export function remember() {
 }
 
 export async function recall() {
-  const notes = [];
   for (const [key, value] of await call("phone_kept")) {
     try {
       const it = JSON.parse(value);
-      if (key === "ui") {
-        for (const k of Object.keys(KEPT)) {
-          if (it[k] === undefined) continue;
-          const plain = KEPT[k] && typeof KEPT[k] === "object" && !Array.isArray(KEPT[k]);
-          S[k] = plain ? { ...KEPT[k], ...it[k] } : it[k];
-        }
-      } else notes.push(it);
+      if (key !== "ui") continue;
+      for (const k of Object.keys(KEPT)) {
+        if (it[k] === undefined) continue;
+        const plain = KEPT[k] && typeof KEPT[k] === "object" && !Array.isArray(KEPT[k]);
+        S[k] = plain ? { ...KEPT[k], ...it[k] } : it[k];
+      }
     } catch {
       // A row that can't be read is left alone, never overwritten.
     }
   }
+  await loadBoard();
+}
+
+/** The Pinboard as the engine has it, with what was changed here a moment ago. */
+export async function loadBoard() {
+  const cards = await tell(() => call("phone_board"));
+  const here = new Map(S.notes.map((n) => [n.id, n]));
+  const notes = cards.map((c) => {
+    const n = here.get(c.id);
+    here.delete(c.id);
+    return n ? take(n, c) : noteOf(c);
+  });
+  // One that was made here while the engine was asked. Any other was deleted on the other device.
+  for (const n of here.values()) if (!n.said || n.was) notes.push(n);
   S.notes = notes.sort(byPlace);
+  if (!notes.some((n) => n.k === "dates" && n.project)) return;
+  const all = await call("list_all_milestones").catch(() => []);
+  for (const n of notes)
+    if (n.k === "dates" && n.project)
+      n.dates = all
+        .filter((m) => m.project_name === n.project)
+        .map((m) => [m.due_date, m.label])
+        .sort(([a], [b]) => ((a ?? "9") < (b ?? "9") ? -1 : 1));
 }
 
 /** Where a note stands: where it was put by hand, else by when it was changed last, the newest first. */
 const place = (n) => n.pos ?? n.at;
-export const byPlace = (a, b) => place(b) - place(a);
+export const byPlace = (a, b) => place(b) - place(a) || (a.spot ?? 0) - (b.spot ?? 0);
 /** Put `n` between two others of the board, `over` and `below`; either may be missing at an end. */
 export function putBetween(n, over, below) {
   n.pos =
@@ -138,25 +159,47 @@ export function putBetween(n, over, below) {
 }
 
 const noteTimers = new Map();
+/** What the engine is told of the board goes one after the other, in the order it was done. */
+let told = Promise.resolve();
+const tell = (what) => (told = told.then(what, what));
 /** Keep a note. While somebody types, that is once in half a second. `same`: its words didn't change. */
 export function keepNote(n, now = false, same = false) {
-  if (!same) n.at = Date.now();
+  if (!same) {
+    n.at = Date.now();
+    delete n.then;
+  }
   clearTimeout(noteTimers.get(n.id));
   const write = () => {
     noteTimers.delete(n.id);
-    if (S.notes.includes(n))
-      call("phone_keep", { key: `note.${n.id}`, value: JSON.stringify(n) }).catch((e) =>
-        app.say(why(e), { icon: "x" }),
-      );
+    if (S.notes.includes(n)) tell(() => tellNote(n)).catch((e) => app.say(why(e), { icon: "x" }));
   };
   if (now) write();
   else noteTimers.set(n.id, setTimeout(write, 500));
+}
+/** Only what changed since the last time, so that what changed on the other device isn't overwritten. */
+async function tellNote(n) {
+  const said = says(n),
+    mine = JSON.stringify(own(n));
+  if (n.was) {
+    await call("phone_card_back", { id: n.id, was: n.was });
+    delete n.was;
+  }
+  let card = differ(said, n.said);
+  if (!n.said) card = { ...card, kind: n.k === "folder" ? "folder" : "note" };
+  if (!card && mine === n.mine) return;
+  await call("phone_card", { id: n.id, card, own: mine === n.mine ? null : JSON.parse(mine) });
+  Object.assign(n, { said, mine });
 }
 export const noteById = (id) => S.notes.find((n) => n.id === id);
 export const dropNote = (n) => {
   clearTimeout(noteTimers.get(n.id));
   noteTimers.delete(n.id);
-  return call("phone_keep", { key: `note.${n.id}`, value: null });
+  return tell(async () => {
+    // For "Undo": the whole card, also what this page has no name for.
+    n.was = (await call("phone_card_gone", { id: n.id })) ?? undefined;
+    delete n.mine;
+    if (!n.was) delete n.said;
+  });
 };
 
 // --- accounts -------------------------------------------------------------------------------------
@@ -434,7 +477,12 @@ export function remindAll() {
     console.warn(why(e)),
   );
 }
-export const noteName = (n) => n.h || n.txt || n.items?.[0]?.[0] || "A note";
+export const noteName = (n) =>
+  n.h ||
+  (n.k === "tasks" ? n.project || "All tasks" : n.k === "dates" ? n.project || "Dates" : "") ||
+  n.txt ||
+  n.items?.[0]?.[0] ||
+  "A note";
 
 // --- mail -----------------------------------------------------------------------------------------
 
@@ -620,7 +668,13 @@ export async function loadTasks() {
   const all = await call("list_tasks", { project: null });
   S.tasks = all
     .filter((t) => t.status !== "done" && !t.parked && !t.project_archived)
-    .map((t) => ({ id: t.id, t: t.title, due: dueOf(t), day: t.effective_deadline ?? t.do_start }));
+    .map((t) => ({
+      id: t.id,
+      t: t.title,
+      due: dueOf(t),
+      day: t.effective_deadline ?? t.do_start,
+      project: t.project_name ?? undefined,
+    }));
 }
 function dueOf(t) {
   const by = t.effective_deadline ?? t.deadline;
@@ -719,6 +773,12 @@ export async function start(first) {
     reloadEvents(true);
   });
   await on("calendar://write-outcome", () => reloadEvents());
+  // The other device's changes, and nothing of what was done here.
+  await on("phone://board", () => loadBoard().then(() => app.draw()));
+  await on("tasks://changed", () => {
+    // One that was just ticked here stays for a moment, and the list is read after that (`tickTask`).
+    if (!S.tasks.some((x) => x.done)) loadTasks().then(() => app.draw());
+  });
   await reloadAll();
   lookAgain();
 }

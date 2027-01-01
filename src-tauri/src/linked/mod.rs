@@ -12,14 +12,14 @@
 //! [`keep`] holds which devices are linked, and [`run`] the connections: the `pm-link` crate (`link/`) finds
 //! the other device and carries what is said.
 
-mod cards;
+pub(crate) mod cards;
 pub(crate) mod differ;
 mod health;
 pub(crate) mod keep;
 mod leave;
 pub(crate) mod run;
 mod say;
-mod store;
+pub(crate) mod store;
 mod take;
 mod talk;
 mod tell;
@@ -45,6 +45,9 @@ fn announce(app: &tauri::AppHandle, changed: Changed) {
     }
     if changed.board {
         events::app_storage_changed(app, crate::marks::BOARD.0);
+        // A phone's page shows the board itself.
+        #[cfg(mobile)]
+        let _ = tauri::Emitter::emit(app, crate::phone::board::CHANGED, ());
     }
     if changed.health {
         crate::health::reading::announce(app);

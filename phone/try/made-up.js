@@ -7,6 +7,7 @@
 (() => {
   const start = window.madeUp ?? {};
   const kept = new Map(Object.entries(start.kept ?? {}));
+  const board = new Map((start.cards ?? []).map((x) => [x.id, x]));
   const heard = new Map();
   const asked = (window.asked = []);
   const later = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -292,6 +293,26 @@
     phone_health: () => health ?? { held: null, days: [], sessions: [] },
     phone_health_forget: () => void (health = null),
     phone_keep: ({ key, value }) => void (value === null ? kept.delete(key) : kept.set(key, value)),
+    phone_board: () => [...board.values()].map((x) => structuredClone(x)),
+    phone_card: ({ id, card, own }) => {
+      const x = board.get(id) ?? { id, in: null, card: {}, at: null, own: null };
+      for (const [k, v] of Object.entries(card ?? {}))
+        if (k === "in") x.in = v;
+        else if (v === null) delete x.card[k];
+        else x.card[k] = v;
+      if (card) x.at = new Date().toISOString();
+      if (own) x.own = own;
+      board.set(id, x);
+    },
+    phone_card_gone: ({ id }) => {
+      const was = board.get(id);
+      board.delete(id);
+      for (const x of board.values()) if (x.in === id) x.in = null;
+      return was ? { ...was.card, in: was.in } : null;
+    },
+    phone_card_back: ({ id, was: { in: held, ...card } }) =>
+      void board.set(id, { id, in: held, card, at: new Date().toISOString(), own: null }),
+    list_all_milestones: () => start.milestones ?? [],
     phone_mail: ({ id }) => (id === "1f" ? 2 : null),
     follow_time_zone: () => ({ outcome: "unchanged" }),
     mail_overview: () =>
@@ -665,6 +686,8 @@
   });
 
   window.kept = (key) => kept.get(key);
+  /** The board as the engine has it. A change put in here comes from the laptop: say `phone://board` after it. */
+  window.board = board;
   const tell = (window.tell = (name, payload) => {
     for (const f of heard.get(name) ?? []) f({ event: name, payload });
   });

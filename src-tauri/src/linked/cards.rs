@@ -27,7 +27,7 @@ pub(super) fn is_light(field: &str) -> bool {
 /// The property that holds a project's name.
 const PROJECT_IN: &str = "project";
 
-pub(super) struct Board {
+pub(crate) struct Board {
     root: Value,
     changed: bool,
 }
@@ -353,6 +353,43 @@ impl Board {
                 self.put_in(held_by.as_deref(), card);
             }
         }
+    }
+
+    /// Every card with what it lies in and its own properties, one that holds others before them. Cards in a
+    /// card are not in its properties.
+    #[cfg_attr(not(any(mobile, test)), allow(dead_code))]
+    pub fn cards(&self) -> Vec<(Option<String>, String, Value)> {
+        let mut found = Vec::new();
+        let on_board = self.root["widgets"].as_array().into_iter().flatten();
+        let mut look: Vec<(Option<String>, &Value)> = on_board.rev().map(|c| (None, c)).collect();
+        while let Some((held_by, card)) = look.pop() {
+            let (Some(id), Some(it)) = (id_of(card), card.as_object()) else {
+                continue;
+            };
+            let mut own = it.clone();
+            own.remove("id");
+            own.remove(HOLDS[0]);
+            found.push((held_by, id.to_owned(), Value::Object(own)));
+            let inside = it.get(HOLDS[0]).and_then(Value::as_array);
+            let inside = inside.into_iter().flatten().rev();
+            look.extend(inside.map(|c| (Some(id.to_owned()), c)));
+        }
+        found
+    }
+
+    /// The ids of the cards that lie in this one, in their order.
+    #[cfg_attr(not(any(mobile, test)), allow(dead_code))]
+    pub fn cards_in(&self, id: &str) -> Vec<String> {
+        let inside = self.get(id).and_then(|(_, it)| it.get(HOLDS[0]));
+        let inside = inside.and_then(Value::as_array).into_iter().flatten();
+        inside.filter_map(id_of).map(str::to_owned).collect()
+    }
+
+    /// A free place on the board for a card that lies in another one, as large as it was.
+    #[cfg_attr(not(any(mobile, test)), allow(dead_code))]
+    pub fn place_for(&self, id: &str) -> Value {
+        let rect = self.get(id).and_then(|(_, it)| it.get("rect"));
+        self.free(size(rect, "w"), size(rect, "h"))
     }
 
     /// The ids of everything in a card.

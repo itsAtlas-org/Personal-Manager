@@ -15,7 +15,7 @@ use crate::error::{Error, Result};
 use crate::marks::{self, Kind, NEXT};
 
 /// A thing's fields as they are sent. `None` is a card's property that isn't there.
-pub(super) type Fields = BTreeMap<String, Option<Value>>;
+pub(crate) type Fields = BTreeMap<String, Option<Value>>;
 
 #[derive(Clone, Debug)]
 pub(super) struct Mark {

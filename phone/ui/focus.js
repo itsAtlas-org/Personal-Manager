@@ -11,6 +11,10 @@ import { marginLine } from "./mail.js";
 import { until } from "./calendar.js";
 import { S, app, eventsOn, mailsIn, loadTasks } from "./store.js";
 
+/** A task with its box. */
+export const taskRow = ({ t }, x) =>
+  `<label data-key="t${esc(x.id)}" style="min-height: 44px; display: flex; align-items: center; gap: 12px; cursor: pointer"><input class="ck" type="checkbox" data-task="${esc(x.id)}"${x.done ? " checked" : ""}><span style="flex: 1; min-width: 0; font-size: 16px; font-weight: 500; overflow-wrap: anywhere${x.done ? "; opacity: 0.72; text-decoration: line-through" : ""}">${esc(x.t)}</span><span style="flex: none; font-size: 13px; color: ${/late$/.test(x.due) ? t.st_due : t.ink3}">${esc(x.due)}</span></label>`;
+
 V.Focus = (L, S) => {
   const t = L.t,
     b = L.b;
@@ -128,8 +132,6 @@ V.Focus = (L, S) => {
             )
           : ""),
     );
-  const task = (x) =>
-    `<label data-key="t${esc(x.id)}" style="min-height: 44px; display: flex; align-items: center; gap: 12px; cursor: pointer"><input class="ck" type="checkbox" data-task="${esc(x.id)}"${x.done ? " checked" : ""}><span style="flex: 1; min-width: 0; font-size: 16px; font-weight: 500; overflow-wrap: anywhere${x.done ? "; opacity: 0.72; text-decoration: line-through" : ""}">${esc(x.t)}</span><span style="flex: none; font-size: 13px; color: ${/late$/.test(x.due) ? t.st_due : t.ink3}">${esc(x.due)}</span></label>`;
   const wait = mailsIn("you").slice(0, 4),
     tasks = [...S.tasks].sort((a, b) =>
       (a.day ?? "9") < (b.day ?? "9") ? -1 : (a.day ?? "9") > (b.day ?? "9") ? 1 : 0,
@@ -145,7 +147,7 @@ V.Focus = (L, S) => {
   const two = pd(
     sec("Tasks", "Task", ic("plus", 17, 2.2) + "Task") +
       (tasks.length
-        ? near.map(task).join("") +
+        ? near.map((x) => taskRow(L, x)).join("") +
           (tasks.length > near.length
             ? act(
                 L,

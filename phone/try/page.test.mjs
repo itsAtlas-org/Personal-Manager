@@ -3,6 +3,7 @@
 
 // Goes through the page in a browser, with the engine of made-up.js: `npm run test:page`, with Chrome, or with another one
 // that CHROMIUM names.
+import { own, says } from "../ui/cards.js";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { after, before, describe, it } from "node:test";
@@ -32,6 +33,17 @@ after(async () => {
 });
 
 const PIXEL = { width: 448, height: 920 };
+/** A note as the engine has it: a card of the Pinboard. `card` holds what the page has no name for. */
+const asCard = ({ card, ...n }) => {
+  const { in: held, ...rest } = Object.fromEntries(Object.entries(says(n)).filter((x) => x[1]));
+  return {
+    id: n.id,
+    in: held ?? null,
+    card: { kind: n.k === "folder" ? "folder" : "note", ...rest, ...card },
+    at: new Date(n.at ?? Date.now()).toISOString(),
+    own: own(n),
+  };
+};
 /** A page that is set up, with what `ui` says kept on the phone. Fails the test on any error in it. */
 async function open(t, { ui = {}, size = PIXEL, made = {}, notes = [], calm = false } = {}) {
   const context = await browser.newContext({
@@ -50,8 +62,8 @@ async function open(t, { ui = {}, size = PIXEL, made = {}, notes = [], calm = fa
     assert.deepEqual(wrong, []);
   });
   const kept = ui ? { ui: JSON.stringify({ ready: 1, hint: 1, ...ui }) } : {};
-  for (const n of notes) kept[`note.${n.id}`] = JSON.stringify({ at: Date.now(), ...n });
-  await page.addInitScript(`window.madeUp = ${JSON.stringify({ kept, ...made })}`);
+  const cards = notes.map(asCard);
+  await page.addInitScript(`window.madeUp = ${JSON.stringify({ kept, cards, ...made })}`);
   await page.addInitScript({ path: at("made-up.js") });
   await page.goto(url);
   await page.waitForFunction(() => window.pm?.S.scr && document.querySelector("#base > *"));
@@ -397,13 +409,8 @@ describe("the page", { concurrency: 4 }, () => {
     });
     await p.tap('[aria-label="Done, keep it"]');
     await p.waitForSelector("text=Kept on the Pinboard");
-    const note = await p.evaluate(() =>
-      JSON.parse(
-        window.asked.findLast((x) => x[0] === "phone_keep" && x[1].key.startsWith("note."))[1]
-          .value,
-      ),
-    );
-    assert.match(note.txt, /^Buy brass cleats and ask Ben about paint\.?$/i);
+    const { card } = (await p.asked("phone_card")).at(-1);
+    assert.match(card.text, /^Buy brass cleats and ask Ben about paint\.?$/i);
     // And again, straight after.
     await p.press("Speak:board");
     assert.match(await p.locator("#sp-w").innerText(), /Say it/);
@@ -428,6 +435,73 @@ describe("the page", { concurrency: 4 }, () => {
       ["Bread", 0],
       ["Butter", 0],
     ]);
+  });
+
+  it("shows the laptop's cards, and changes only what was changed here", async (t) => {
+    const at = Date.now() - 60000;
+    const notes = [
+      { id: "n1", k: "text", txt: "# Boat\n**Paint** it\n[x] Sand\n| a | b |\n|---|---|", at },
+      { id: "n2", k: "list", items: [["Milk", 1]], c: "sage", at: at - 1 },
+      { id: "n3", card: { kind: "tasklist", project: "Boat" }, k: "text", txt: "", at: at - 2 },
+      { id: "n4", card: { kind: "timeline", project: "Boat" }, k: "text", txt: "", at: at - 3 },
+      {
+        id: "n5",
+        card: { kind: "timeline", title: "Trips", items: [{ date: "2031-05-02", label: "Oslo" }] },
+        k: "text",
+        txt: "",
+        at: at - 4,
+      },
+    ];
+    const made = {
+      milestones: [{ project_name: "Boat", due_date: "2031-06-03", label: "Launch" }],
+    };
+    const p = await open(t, { notes, made });
+    await p.press("Notes");
+    const card = (id) => p.locator(`[data-card][data-key="${id}"]`);
+    assert.match(await card("n1").innerText(), /^Boat\s+Paint it\s+Sand\s+a · b/);
+    assert.match(await card("n3").innerText(), /^Boat\s+No tasks/);
+    assert.match(await card("n4").innerText(), /3 Jun 2031\s+Launch/);
+    assert.match(await card("n5").innerText(), /^Trips\s[\s\S]*Oslo/);
+
+    // The laptop names a note while its words are changed here: both stay.
+    await p.press("Note:n1");
+    await p.fill("[data-in='note.txt']", "Paint it blue");
+    await p.S(() => {
+      const x = window.board.get("n1");
+      x.card.title = "From the laptop";
+      window.board.set("n6", {
+        id: "n6",
+        in: null,
+        card: { kind: "note", text: "New" },
+        at: "2031-01-01T00:00:00Z",
+        own: null,
+      });
+      window.board.delete("n2");
+      window.tell("phone://board");
+    });
+    await p.waitForTimeout(800);
+    assert.deepEqual(await p.asked("phone_card"), [
+      { id: "n1", card: { text: "Paint it blue" }, own: null },
+    ]);
+    assert.deepEqual(
+      await p.S(() => window.pm.S.notes.map((n) => [n.id, n.h ?? n.txt ?? ""]).slice(0, 2)),
+      [
+        ["n6", "New"],
+        ["n1", "From the laptop"],
+      ],
+    );
+    assert.equal(await p.S(() => window.board.has("n2")), false);
+
+    // Deleted and taken back, a card is the whole card again.
+    await p.press("!notedel:n3");
+    await p.waitForTimeout(100);
+    assert.equal(await p.S(() => window.board.has("n3")), false);
+    await p.tap("#toast >> text=Undo");
+    await p.waitForTimeout(100);
+    assert.deepEqual(await p.S(() => window.board.get("n3").card), {
+      kind: "tasklist",
+      project: "Boat",
+    });
   });
 
   it("carries a button of the bar to another place", async (t) => {
@@ -501,9 +575,10 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.S(() => window.pm.S.scr), "Notes");
     assert.equal(await p.locator(".throw").count(), 0);
     // Its time stays, because its words didn't change, and the place is kept.
-    const kept = await p.S(() => JSON.parse(window.kept("note.n0")));
-    assert.equal(kept.at, notes[0].at);
-    assert.ok(kept.pos < notes[4].at);
+    const [moved, ...more] = await p.asked("phone_card");
+    assert.deepEqual([moved.id, moved.card, more], ["n0", null, []]);
+    assert.ok(moved.own.pos < notes[4].at);
+    assert.equal(await p.S(() => window.pm.S.notes.at(-1).at), notes[0].at);
     const two = await middle(p, '[data-card][data-key="n1"]');
     await p.finger(line(two, [224, 880], 10), { hold: 480 });
     assert.match(await said(p), /Note deleted/);

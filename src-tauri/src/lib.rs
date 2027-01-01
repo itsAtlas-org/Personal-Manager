@@ -3661,6 +3661,14 @@ fn start(context: tauri::Context) {
             #[cfg(mobile)]
             phone::ask::phone,
             #[cfg(mobile)]
+            phone::board::phone_board,
+            #[cfg(mobile)]
+            phone::board::phone_card,
+            #[cfg(mobile)]
+            phone::board::phone_card_gone,
+            #[cfg(mobile)]
+            phone::board::phone_card_back,
+            #[cfg(mobile)]
             phone::kept::phone_keep,
             #[cfg(mobile)]
             phone::kept::phone_kept,

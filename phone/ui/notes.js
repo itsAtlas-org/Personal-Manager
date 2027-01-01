@@ -24,11 +24,25 @@ import {
   mic,
   field,
 } from "./parts.js";
-import { TODAY, mondayOf, wd, label, hm, stamp, moment, dayOf, hourOf } from "./days.js";
+import {
+  TODAY,
+  dayOf,
+  fromIso,
+  hm,
+  hourOf,
+  label,
+  moment,
+  mondayOf,
+  short as dayMonth,
+  stamp,
+  wd,
+  year,
+} from "./days.js";
 import { phone, why } from "./engine.js";
 import { marginLine, keepDraft } from "./mail.js";
 import { newEvent } from "./calendar.js";
-import { addTask } from "./focus.js";
+import { addTask, taskRow } from "./focus.js";
+import { lines } from "./cards.js";
 import { listener, sentence } from "./words.js";
 import { guess } from "./read.js";
 import { S, app, byPlace, keepNote, dropNote, noteName, remindAll } from "./store.js";
@@ -37,7 +51,24 @@ import { WAVE, heardLevel } from "./wave.js";
 const N1 = (id) => S.notes.find((n) => n.id === id);
 const fresh = () => S.notes.filter((n) => n.fresh);
 const inside = (id) => S.notes.filter((n) => n.in === id);
-const words = (n) => (n.k === "list" ? n.items.map((x) => x[0]).join(", ") : (n.txt ?? ""));
+/** A card that is a look at something else: a project's tasks or dates. Its words aren't written here. */
+const shows = (n) => n.k === "dates" || n.k === "tasks" || n.k === "other";
+const tasksOf = (n) => S.tasks.filter((x) => !n.project || x.project === n.project);
+const dated = ([iso, what]) => {
+  const n = iso ? fromIso(iso) : TODAY;
+  return [iso ? dayMonth(n) + (year(n) === year(TODAY) ? "" : ` ${year(n)}`) : "", what];
+};
+/** Five of them for a card, from the next one on. */
+const soon = (dates) => {
+  const next = dates.findIndex(([iso]) => iso && fromIso(iso) >= TODAY);
+  return dates.slice(Math.max(0, Math.min(next < 0 ? 1e9 : next, dates.length - 5)));
+};
+const words = (n) =>
+  n.k === "list"
+    ? n.items.map((x) => x[0]).join(", ")
+    : n.k === "dates"
+      ? n.dates.map((x) => dated(x).filter(Boolean).join(" ")).join("\n")
+      : (n.txt ?? "");
 export const noteWords = (n) => [n.h, words(n)].filter(Boolean).join("\n");
 const mid = (i) =>
   d(
@@ -80,7 +111,35 @@ const noteText = (L, n) =>
         .map(([s, o]) => box(L, o, esc(s)))
         .join("") +
       (n.items.length > 5 ? d("font-size: 13px; opacity: 0.8", `${n.items.length - 5} more`) : "")
-    : esc(short(n.txt ?? "")).replace(/\n/g, "<br>");
+    : n.k === "tasks"
+      ? more(
+          tasksOf(n).map((x) => box(L, x.done, esc(x.t))),
+          "No tasks",
+        )
+      : n.k === "dates"
+        ? more(
+            soon(n.dates).map((x) => {
+              const [day, what] = dated(x);
+              return d(
+                "display: flex; gap: 8px",
+                sp(`flex: none; font-family: ${L.t.num}; opacity: 0.8`, day) +
+                  sp("min-width: 0; overflow-wrap: anywhere", esc(what)),
+              );
+            }),
+            "No dates",
+          )
+        : lines(short(n.txt ?? ""))
+            .map(([sign, s]) =>
+              sign === "box" || sign === "done"
+                ? box(L, sign === "done", esc(s))
+                : d(`min-height: 1.38em${sign === "head" ? "; font-weight: 700" : ""}`, esc(s)),
+            )
+            .join("");
+/** The first five of them, and how many more there are. */
+const more = (all, none) =>
+  all.slice(0, 5).join("") +
+    (all.length > 5 ? d("font-size: 13px; opacity: 0.8", `${all.length - 5} more`) : "") ||
+  sp("opacity: 0.7", none);
 const noteCard = (L, n) => {
   const t = L.t,
     dk = L.mode === "dark",
@@ -112,21 +171,22 @@ const noteCard = (L, n) => {
     (b === "daybook" ? tape(t.hot) : b === "margin" ? tape(rgba("#8a8f9c", 0.55)) : "") +
       d(
         "display: flex; flex-direction: column; gap: 6px",
-        (n.h || f
+        (n.h || f || shows(n)
           ? d(
               `display: flex; align-items: center; gap: 8px; font-family: ${t.head}; font-weight: ${b === "front" || b === "plain" ? 500 : b === "poster" ? 800 : 700}; font-size: ${b === "front" ? 19 : 16.5}px; line-height: 1.2`,
-              (f ? ic("folder", 22) : "") + esc(n.h || "A folder"),
+              (f ? ic("folder", 22) : "") + esc(f ? n.h || "A folder" : n.h || noteName(n)),
             )
           : "") +
           (f
             ? ""
             : d(
                 `display: flex; flex-direction: column; gap: 5px; font-size: ${n.h ? 14.5 : 15}px; line-height: 1.38`,
-                noteText(L, n) || (n.h ? "" : sp("opacity: 0.7", "Empty")),
+                (n.k === "text" && !n.txt ? "" : noteText(L, n)) ||
+                  (n.h ? "" : sp("opacity: 0.7", "Empty")),
               )) +
           d(
             `display: flex; align-items: center; justify-content: space-between; margin-top: 1px; font-size: 12px; opacity: 0.86; font-family: ${t.num}`,
-            (f ? `${c} note${c === 1 ? "" : "s"}` : stamp(n.at)) +
+            (f ? `${c} note${c === 1 ? "" : "s"}` : shows(n) ? "" : stamp(n.at)) +
               sp(
                 "display: flex; gap: 5px",
                 (n.rem > Date.now() ? ic("bell", 15, 2) : "") + (n.mic ? ic("mic", 15, 2) : ""),
@@ -149,9 +209,11 @@ const board = (L, ns) => {
       70 +
       (n.k === "list"
         ? Math.min(5, n.items.length) * 26
-        : n.k === "folder"
-          ? 0
-          : Math.ceil(short(n.txt ?? "").length / 22) * 23) +
+        : shows(n)
+          ? Math.min(5, (n.dates ?? tasksOf(n)).length || 1) * 26
+          : n.k === "folder"
+            ? 0
+            : Math.ceil(short(n.txt ?? "").length / 22) * 23) +
       (n.h ? 20 : 0);
   }
   return d(
@@ -235,7 +297,7 @@ V.Note = (L, S) => {
     );
   const it = (n.items ?? []).map((x, i) => [x, i]);
   const done = it.filter(([x]) => x[1]);
-  const T = `<label><span style="${HID}">Title</span><input id="nh" data-in="note.h" autocapitalize="sentences" placeholder="Title" value="${esc(n.h ?? "")}" style="width: 100%; border: 0; background: none; outline: none; padding: 0; margin: 0 0 6px; ${L.h1}; font-size: 26px"></label>`;
+  const T = `<label><span style="${HID}">Title</span><input id="nh" data-in="note.h" autocapitalize="sentences" placeholder="${shows(n) ? esc(noteName({ ...n, h: "" })) : "Title"}" value="${esc(n.h ?? "")}" style="width: 100%; border: 0; background: none; outline: none; padding: 0; margin: 0 0 6px; ${L.h1}; font-size: 26px"></label>`;
   const say =
     n.rem > Date.now()
       ? d(
@@ -247,7 +309,7 @@ V.Note = (L, S) => {
     "flex: none; display: flex; align-items: center; padding: 0 10px 0 8px",
     ib(L, "back", "left", "Back to the Pinboard", { z: 26 }) +
       d("flex: 1") +
-      (n.k === "folder" ? "" : ib(L, "!sharenote", "share", "Share")) +
+      (n.k === "folder" || shows(n) ? "" : ib(L, "!sharenote", "share", "Share")) +
       ib(L, "NoteMore", "more", "More"),
   );
   if (n.k === "folder")
@@ -259,6 +321,41 @@ V.Note = (L, S) => {
           L,
           "justify-content: flex-end",
           btn(L, "!newnote:" + n.id, "New note here", { i: "plus", h: 48 }),
+        ),
+    );
+  if (shows(n))
+    return full(
+      L,
+      topbar +
+        scr(
+          "padding: 2px 16px 14px",
+          T +
+            (n.k === "tasks"
+              ? tasksOf(n)
+                  .map((x) => taskRow(L, x))
+                  .join("") || p(`color: ${t.ink3}`, "No tasks are left here.")
+              : n.dates
+                ? n.dates
+                    .map((x) => {
+                      const [day, what] = dated(x);
+                      return d(
+                        "min-height: 44px; display: flex; align-items: center; gap: 14px; font-size: 16px",
+                        sp(
+                          `flex: none; min-width: 64px; font-family: ${t.num}; color: ${t.ink3}`,
+                          day,
+                        ) + sp("flex: 1; min-width: 0; overflow-wrap: anywhere", esc(what)),
+                      );
+                    })
+                    .join("") || p(`color: ${t.ink3}`, "No dates are here yet.")
+                : "") +
+            (n.k === "tasks"
+              ? ""
+              : p(
+                  `margin-top: 18px; font-size: 14px; color: ${t.ink3}`,
+                  n.k === "dates"
+                    ? "PM on your computer changes these dates."
+                    : "PM on your computer shows this card.",
+                )),
         ),
     );
   return full(
@@ -325,11 +422,14 @@ M.NoteMore = (L, S) => {
             )
             .join(""),
         ) +
-        (n.in && N1(n.in)
-          ? r("folder", "Take it out of " + esc(N1(n.in).h || "its folder"), "!infolder:")
-          : r("folder", "Put it in a folder", "Folders")) +
-        r("cal", "Make it an event", "!noteev") +
-        r("check", "Make it a task", "!notetask")) +
+        (n.k === "tasks"
+          ? ""
+          : n.in && N1(n.in)
+            ? r("folder", "Take it out of " + esc(N1(n.in).h || "its folder"), "!infolder:")
+            : r("folder", "Put it in a folder", "Folders")) +
+        (shows(n)
+          ? ""
+          : r("cal", "Make it an event", "!noteev") + r("check", "Make it a task", "!notetask"))) +
       r("trash", folder ? "Delete the folder, keep its notes" : "Delete", "!notedel"),
   ];
 };
@@ -402,7 +502,7 @@ const focusOn = (id) =>
 /** An empty note isn't kept. */
 export function leaveNote(id) {
   const n = N1(id);
-  if (n && n.k !== "folder" && !noteWords(n).trim()) {
+  if (n && (n.k === "text" || n.k === "list") && !noteWords(n).trim()) {
     S.notes = S.notes.filter((x) => x !== n);
     dropNote(n).catch(() => {});
   }
@@ -539,7 +639,7 @@ Object.assign(DO, {
     const mine = n.k === "folder" ? inside(n.id) : [];
     for (const x of mine) {
       delete x.in;
-      keepNote(x);
+      keepNote(x, true, true);
     }
     const back = removed([n]);
     app.say(n.k === "folder" ? "Folder deleted" : "Note deleted", {
@@ -548,7 +648,7 @@ Object.assign(DO, {
       then() {
         for (const x of mine) {
           x.in = n.id;
-          keepNote(x);
+          keepNote(x, false, true);
         }
         back();
       },
