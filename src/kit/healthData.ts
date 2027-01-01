@@ -130,6 +130,8 @@ export interface HealthAnswer {
   sessions: (SleepSession | WorkoutSession)[];
   /** Newest first. Since 1.24: an older PM's answer has none. */
   moods: MoodEntry[];
+  /** What the person calls each step, the word they use most first. Of everything PM has, not only of these days. */
+  moodNames: { step: MoodStep; name: string }[];
 }
 
 /** PM answered, but not in the shape above. Its text repeats nothing of the answer. */
@@ -229,6 +231,13 @@ function readMood(raw: unknown): MoodEntry[] {
   ];
 }
 
+function readMoodName(raw: unknown): HealthAnswer["moodNames"][number] {
+  const step = isRecord(raw) ? MOOD_STEPS.find((s) => s === raw.step) : undefined;
+  if (!isRecord(raw) || step === undefined || typeof raw.name !== "string")
+    throw new HealthAnswerError();
+  return { step, name: raw.name };
+}
+
 /** `health.read`'s answer. */
 export function readHealthAnswer(value: unknown): HealthAnswer {
   if (
@@ -237,7 +246,8 @@ export function readHealthAnswer(value: unknown): HealthAnswer {
     (value.last !== null && !isDay(value.last)) ||
     !Array.isArray(value.days) ||
     !Array.isArray(value.sessions) ||
-    (value.moods !== undefined && !Array.isArray(value.moods))
+    (value.moods !== undefined && !Array.isArray(value.moods)) ||
+    (value.moodNames !== undefined && !Array.isArray(value.moodNames))
   ) {
     throw new HealthAnswerError();
   }
@@ -248,5 +258,6 @@ export function readHealthAnswer(value: unknown): HealthAnswer {
     days: value.days.map(readDay),
     sessions: value.sessions.map(readSession),
     moods: (value.moods ?? []).flatMap(readMood),
+    moodNames: (value.moodNames ?? []).map(readMoodName),
   };
 }
