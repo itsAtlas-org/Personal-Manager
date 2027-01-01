@@ -758,6 +758,29 @@ pub fn path_of(
     })
 }
 
+/// Every event file PM has of a calendar whose UID is one `wanted` takes: its version and its text.
+pub fn kept_objects(
+    conn: &Connection,
+    calendar_id: &str,
+    wanted: impl Fn(&str) -> bool,
+) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT uid, etag, data FROM icloud_calendar_objects \
+          WHERE calendar_id = ?1 AND uid IS NOT NULL AND data IS NOT NULL",
+    )?;
+    let mut rows = stmt.query(params![calendar_id])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        if !wanted(&row.get::<_, String>(0)?) {
+            continue;
+        }
+        if let Some(text) = calendar_history::unpack(&row.get::<_, Vec<u8>>(2)?) {
+            out.push((row.get(1)?, text));
+        }
+    }
+    Ok(out)
+}
+
 /// What a change PM just made left at `path`: the object as iCloud holds it now, or `None` for one PM
 /// deleted. Into the copy at once, with the event's rows at every date, so that nothing written from
 /// the copy before the next pass puts the old version back. Nothing for a calendar with no copy.

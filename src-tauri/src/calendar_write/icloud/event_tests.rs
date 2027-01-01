@@ -484,7 +484,7 @@ fn a_new_event_is_a_whole_file_named_by_pm() {
         "recurrence": ["RRULE:FREQ=WEEKLY;COUNT=3"],
         "reminders": {"useDefault": false, "overrides": [{"method": "popup", "minutes": 0}]},
     }));
-    let text = reader().create(&sent, now()).unwrap();
+    let text = reader().create(&sent, None, now()).unwrap();
     let made = Object::read(&text, "v1").unwrap();
     assert_eq!(made.uid, id);
     assert_eq!(made.file.parts("VTIMEZONE").count(), 1);
@@ -543,4 +543,109 @@ fn an_occurrence_in_the_hour_the_clocks_skip_is_left_alone() {
         reader().remove(&object, place, now()).err(),
         Some(Refusal::SkippedHour)
     );
+}
+
+/// A new end leaves each occurrence changed or removed on its own where it was, while it is still one
+/// of the series' occurrences; any other new rule would leave it tied to a start that is gone.
+#[test]
+fn a_series_ends_earlier_around_its_own_changes_or_not_at_all() {
+    let events = weekly_with_changes();
+    let ends = |rule: &str| change(&events, Which::Whole, json!({ "recurrence": [rule] }));
+    for rule in [
+        "RRULE:FREQ=WEEKLY;UNTIL=20261026T090000Z",
+        "RRULE:UNTIL=20261102T090000Z;FREQ=WEEKLY",
+        "RRULE:FREQ=WEEKLY;COUNT=4",
+    ] {
+        let after = ends(rule).unwrap_or_else(|why| panic!("{rule}: {why}"));
+        assert_eq!(line(&after, 0, "RRULE").as_deref(), Some(rule));
+        let changed = reader().changed(&after);
+        let before = reader().changed(&object(&events));
+        assert_eq!(changed.len(), before.len());
+        assert_eq!(changed[0]["summary"], "Planning");
+    }
+    for rule in [
+        // Past the one removed, short of the one changed.
+        "RRULE:FREQ=WEEKLY;UNTIL=20261025T090000Z",
+        "RRULE:FREQ=WEEKLY;COUNT=3",
+        "RRULE:FREQ=WEEKLY;INTERVAL=2",
+        "RRULE:FREQ=DAILY",
+    ] {
+        assert_eq!(ends(rule).err(), Some(Refusal::OwnChanges), "{rule}");
+    }
+    let moved = json!({
+        "recurrence": ["RRULE:FREQ=WEEKLY;COUNT=4"],
+        "start": {"dateTime": "2026-10-05T10:00:00+01:00", "timeZone": "Europe/London"},
+        "end": {"dateTime": "2026-10-05T10:30:00+01:00", "timeZone": "Europe/London"},
+    });
+    let moved = change(&events, Which::Whole, moved);
+    assert_eq!(moved.err(), Some(Refusal::OwnChanges));
+}
+
+/// The rest of a series cut in two is the series' own event with what is different: what Apple keeps
+/// in it and PM doesn't read goes along, and so do the times as they were written.
+#[test]
+fn the_rest_of_a_series_keeps_what_apple_wrote() {
+    let id = "0123456789abcdef0123456789abcdef";
+    let series = object(&event(&format!(
+        "{WEEKLY}X-APPLE-STRUCTURED-LOCATION;X-TITLE=Room 1:geo:1,2\nX-ODD;P=1:kept\n\
+         BEGIN:VALARM\nACTION:AUDIO\nTRIGGER:-PT15M\nX-TONE:bell\nEND:VALARM\n"
+    )));
+    let whole = reader().read(&series, Which::Whole).unwrap();
+    let mut rest = body(json!({
+        "id": id,
+        "summary": "Stand-up, short",
+        "start": {"dateTime": "2026-10-19T09:00:00+01:00", "timeZone": "Europe/London"},
+        "end": {"dateTime": "2026-10-19T09:30:00+01:00", "timeZone": "Europe/London"},
+        "recurrence": ["RRULE:FREQ=WEEKLY"],
+        "extendedProperties": {"private": {
+            "pmSplitOf": "U-1", "pmSplitAt": "2026-10-19T08:00:00Z", "pmSplitPlan": "digest",
+        }},
+    }));
+    for key in ["location", "transparency", "reminders"] {
+        rest.insert(key.into(), whole[key].clone());
+    }
+    let made = |rest: &Map<String, Value>| {
+        let text = reader().create(rest, Some(&series), now()).unwrap();
+        Object::read(&text, "v1").unwrap()
+    };
+    let part = made(&rest);
+    assert_eq!(part.uid, id);
+    let read = reader().read(&part, Which::Whole).unwrap();
+    for key in [
+        "summary",
+        "start",
+        "end",
+        "recurrence",
+        "location",
+        "reminders",
+        "extendedProperties",
+    ] {
+        assert_eq!(read[key], rest[key], "{key}");
+    }
+    for kept in ["X-APPLE-STRUCTURED-LOCATION", "X-ODD"] {
+        assert!(line(&part, 0, kept).is_some(), "{kept}");
+    }
+    assert!(part.text.contains("X-TONE:bell"));
+    assert!(line(&part, 0, "RECURRENCE-ID").is_none() && line(&part, 0, "EXDATE").is_none());
+    // Another place has another pin.
+    rest.insert("location".into(), json!("Room 2"));
+    assert!(line(&made(&rest), 0, "X-APPLE-STRUCTURED-LOCATION").is_none());
+
+    // A series with no zone goes on with none, at its own time and at no other.
+    let floating = object(&event(
+        "SUMMARY:Stretch\nDTSTART:20261005T070000\nDTEND:20261005T071000\nRRULE:FREQ=WEEKLY\n",
+    ));
+    let starts = |hour: &str| {
+        let rest = body(json!({
+            "id": id,
+            "summary": "Stretch",
+            "start": {"dateTime": format!("2026-10-19T{hour}:00:00+01:00"), "timeZone": "Europe/London"},
+            "end": {"dateTime": format!("2026-10-19T{hour}:10:00+01:00"), "timeZone": "Europe/London"},
+            "recurrence": ["RRULE:FREQ=WEEKLY"],
+        }));
+        let text = reader().create(&rest, Some(&floating), now()).unwrap();
+        line(&Object::read(&text, "v1").unwrap(), 0, "DTSTART").unwrap()
+    };
+    assert_eq!(starts("07"), "DTSTART:20261019T070000");
+    assert_eq!(starts("08"), "DTSTART;TZID=Europe/London:20261019T080000");
 }

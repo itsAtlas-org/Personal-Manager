@@ -66,7 +66,20 @@ const THIRD: &str = "2026-10-19T08:00:00Z";
 
 /// PM linked to an iCloud account whose Home calendar holds `files`, synced.
 async fn host_with(files: &[(&str, String)]) -> (Server, Arc<TestHost>) {
+    host_of(Server::usual(), files).await
+}
+
+/// The same with a second calendar, Work, with nothing on it.
+async fn host_with_work(files: &[(&str, String)]) -> (Server, Arc<TestHost>) {
     let server = Server::usual();
+    server.add_calendar("work", "Work", &["VEVENT"]);
+    let (server, host) = host_of(server, files).await;
+    sync_of(&server, &host, "work").await;
+    server.take_log();
+    (server, host)
+}
+
+async fn host_of(server: Server, files: &[(&str, String)]) -> (Server, Arc<TestHost>) {
     for (uid, text) in files {
         server.put("home", &format!("{uid}.ics"), text);
     }
@@ -93,21 +106,27 @@ impl calendar_icloud::Db for Store<'_> {
 
 /// What a sync would make of the calendar now: the copy, then every row from it.
 async fn sync(server: &Server, host: &TestHost) {
+    sync_of(server, host, "home").await;
+    let rows = copied(host);
+    host.with_conn(|conn| calendar::replace_events(conn, CAL, &rows, true).map(|_| ()))
+        .unwrap();
+}
+
+/// PM's copy of one calendar, brought up to date.
+async fn sync_of(server: &Server, host: &TestHost, calendar: &str) {
     let account = host
         .with_conn(|conn| calendar_icloud::load_account(conn, "icloudcal:alex@example.org"))
         .unwrap()
         .unwrap();
-    let url = account.collection_url("home").unwrap();
+    let url = account.collection_url(calendar).unwrap();
     let mirror = Mirror {
         addresses: &account.addresses,
         tz: HERE,
         until: "2027-06-01T00:00:00Z".parse().unwrap(),
     };
-    let passed = calendar_icloud::sync(&Store(host), &server.client(), CAL, &url, &mirror).await;
+    let id = format!("icloudcal:{ME}:{calendar}");
+    let passed = calendar_icloud::sync(&Store(host), &server.client(), &id, &url, &mirror).await;
     assert!(passed.is_ok());
-    let rows = copied(host);
-    host.with_conn(|conn| calendar::replace_events(conn, CAL, &rows, true).map(|_| ()))
-        .unwrap();
 }
 
 /// The rows PM's copy of the calendar makes.
@@ -722,12 +741,113 @@ fn series_starts(host: &TestHost) -> Vec<(String, String)> {
 }
 
 #[tokio::test]
-async fn a_repeating_event_offers_one_or_all_and_never_from_here_on() {
+async fn a_repeating_event_offers_one_all_or_from_here_on() {
     let (server, host) = host_with(&[(SERIES, weekly())]).await;
-    let [this, following, all] = scopes(&server, &host, &occurrence(SECOND), titled("Daily")).await;
-    assert!(offered(&this) && offered(&all), "{this:?} {all:?}");
-    assert!(refused(&following).contains("iCloud"), "{following:?}");
+    for row in scopes(&server, &host, &occurrence(SECOND), titled("Daily")).await {
+        assert!(offered(&row), "{row:?}");
+    }
+    let [_, following, _] = scopes(&server, &host, &occurrence(FIRST), titled("Daily")).await;
+    assert!(matches!(following, ScopeRow::AsAll { .. }), "{following:?}");
     assert!(changes(&server).is_empty());
+}
+
+/// "This and following" is two files: the new one first, so a failure never loses an occurrence.
+#[tokio::test]
+async fn from_here_on_is_a_second_series() {
+    let (server, host) = host_with(&[(SERIES, weekly())]).await;
+    let late = EventPatchDraft {
+        summary: Some("Late stand-up".into()),
+        ..at("2026-10-19", "11:00", "11:30")
+    };
+    done(&save_scope(&server, &host, &occurrence(THIRD), late, Scope::Following).await);
+    let sent = changes(&server);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[1], ("PUT".into(), format!("{SERIES}.ics")));
+    let (_, file) = &sent[0];
+    let part = server.text("home", file).unwrap();
+    assert!(part.contains(&format!("X-PM-SPLIT-OF:{SERIES}\r\n")));
+    let was = |start: &str| (start.to_string(), "Stand-up".to_string());
+    let now = |start: &str| (start.to_string(), "Late stand-up".to_string());
+    assert_eq!(
+        series_starts(&host),
+        [
+            was(FIRST),
+            was(SECOND),
+            now("2026-10-19T10:00:00Z"),
+            now("2026-10-26T11:00:00Z"),
+            now("2026-11-02T11:00:00Z"),
+        ]
+    );
+    as_synced(&server, &host).await;
+    // The new part is a series like any other, cut again or changed whole.
+    let uid = file.strip_suffix(".ics").unwrap();
+    let next = format!("{uid}:2026-10-26T11:00:00Z");
+    done(&save_scope(&server, &host, &next, titled("Sync"), Scope::Following).await);
+    assert_eq!(
+        series_starts(&host)[2..],
+        [
+            now("2026-10-19T10:00:00Z"),
+            ("2026-10-26T11:00:00Z".into(), "Sync".into()),
+            ("2026-11-02T11:00:00Z".into(), "Sync".into()),
+        ]
+    );
+    as_synced(&server, &host).await;
+}
+
+/// The first series still ends where it did when iCloud won't have its new end: the new part goes again.
+#[tokio::test]
+async fn a_cut_icloud_wont_finish_leaves_one_series() {
+    let (server, host) = host_with(&[(SERIES, weekly())]).await;
+    server.knob(|k| {
+        k.down = None;
+        k.read_only.clear();
+    });
+    let (session, open) = opened(&server, &host, &occurrence(THIRD)).await;
+    // The new part is made, its original's new end refused.
+    server.knob(|k| k.faults = [Fault::MadeThen(201), Fault::Refuse(403)].into());
+    let draft = normalised(titled("Late"), &open);
+    let (wire, target) = (wire(&server, &host), on(&host, &occurrence(THIRD)));
+    let ctx = series_ctx(&wire, &host, &target);
+    let outcome = save_series(&ctx, &session, open, draft, Scope::Following, None, None).await;
+    assert!(
+        !matches!(outcome, WriteOutcome::Saved { .. }),
+        "{outcome:?}"
+    );
+    sync(&server, &host).await;
+    let starts = series_starts(&host);
+    assert_eq!(starts.len(), 5, "{starts:?}");
+    assert!(starts.iter().all(|(_, title)| title == "Stand-up"));
+}
+
+/// Changes of their own before the cut stay where they are; one from there on rules it out.
+#[tokio::test]
+async fn a_cut_goes_after_the_occurrences_changed_on_their_own() {
+    for remove in [false, true] {
+        let (server, host) = host_with(&[(SERIES, weekly())]).await;
+        let second = occurrence(SECOND);
+        done(&match remove {
+            true => delete_scope(&server, &host, &second, Scope::This).await,
+            false => save_scope(&server, &host, &second, titled("Retro"), Scope::This).await,
+        });
+        for from in [FIRST, SECOND] {
+            if from == SECOND && remove {
+                continue;
+            }
+            let [_, following, _] =
+                scopes(&server, &host, &occurrence(from), titled("Daily")).await;
+            // From the first on is all of them, which a new title is offered for.
+            assert_eq!(offered(&following), from == FIRST, "{following:?}");
+        }
+        let third = occurrence(THIRD);
+        done(&save_scope(&server, &host, &third, titled("Daily"), Scope::Following).await);
+        let titles: Vec<String> = series_starts(&host).into_iter().map(|(_, t)| t).collect();
+        let before: &[&str] = match remove {
+            true => &["Stand-up"],
+            false => &["Stand-up", "Retro"],
+        };
+        assert_eq!(titles, [before, &["Daily"; 3]].concat());
+        as_synced(&server, &host).await;
+    }
 }
 
 #[tokio::test]
@@ -840,12 +960,178 @@ async fn one_occurrence_or_the_whole_series_is_deleted() {
     assert!(row(&host, &occurrence(SECOND)).is_none());
     assert_eq!(copied(&host).len(), 4);
     as_synced(&server, &host).await;
-    let from_here = delete_scope(&server, &host, &occurrence(THIRD), Scope::Following).await;
-    assert!(why(from_here).contains("iCloud"));
+    done(&delete_scope(&server, &host, &occurrence(THIRD), Scope::Following).await);
+    assert_eq!(changes(&server), one("PUT", SERIES));
+    assert_eq!(series_starts(&host).len(), 1);
+    as_synced(&server, &host).await;
+    server.take_log();
     done(&delete_scope(&server, &host, &occurrence(FIRST), Scope::All).await);
     assert_eq!(changes(&server), one("DELETE", SERIES));
     assert!(copied(&host).is_empty());
     assert!(row(&host, &occurrence(FIRST)).is_none());
+}
+
+// --- another calendar ---
+
+const WORK: &str = "icloudcal:alex@example.org:work";
+
+fn work(host: &TestHost) -> CalendarTarget {
+    host.with_conn(|conn| resolve_calendar(conn, WORK, "gone"))
+        .unwrap()
+        .unwrap()
+}
+
+/// The titles on one calendar of PM's.
+fn titles_on(host: &TestHost, calendar: &str) -> Vec<String> {
+    host.with_conn(|conn| {
+        let mut titles: Vec<String> = calendar::list_all_events(conn)?
+            .into_iter()
+            .filter(|row| row.calendar_id == calendar)
+            .map(|row| row.summary)
+            .collect();
+        titles.sort();
+        Ok(titles)
+    })
+    .unwrap()
+}
+
+async fn put_on_work(server: &Server, host: &TestHost, draft: EventPatchDraft) -> WriteOutcome {
+    let opened = opened(server, host, LUNCH).await;
+    put_opened_on_work(server, host, &opened, draft).await
+}
+
+async fn put_opened_on_work(
+    server: &Server,
+    host: &TestHost,
+    (session, open): &(String, EditSession),
+    draft: EventPatchDraft,
+) -> WriteOutcome {
+    let draft = normalised(draft, open);
+    save_and_transfer(
+        &wire(server, host),
+        host,
+        session,
+        open,
+        &draft,
+        EditingStatus::On,
+        &GuestAnswer::default(),
+        &work(host),
+    )
+    .await
+}
+
+fn verbs(server: &Server) -> Vec<String> {
+    let log = server.take_log().into_iter().map(|(method, ..)| method);
+    log.filter(|m| !matches!(m.as_str(), "GET" | "REPORT" | "PROPFIND"))
+        .collect()
+}
+
+/// The file goes as it is, in one step, with a change made in the same save before it.
+#[tokio::test]
+async fn an_event_goes_to_another_calendar_whole() {
+    let (server, host) = host_with_work(&[(LUNCH, lunch())]).await;
+    let EditLoad::Ready { permissions, .. } = try_open(&server, &host, LUNCH).await else {
+        panic!("it opens")
+    };
+    assert!(permissions.calendar);
+    let outcome = put_on_work(&server, &host, EventPatchDraft::default()).await;
+    assert!(
+        matches!(&outcome, WriteOutcome::Saved { calendar: Some(on), warnings, .. }
+            if on == WORK && warnings.is_empty()),
+        "{outcome:?}"
+    );
+    assert_eq!(verbs(&server), ["MOVE"]);
+    assert_eq!(server.text("home", "LUNCH-1.ics"), None);
+    assert_eq!(server.text("work", "LUNCH-1.ics").unwrap(), lunch());
+    assert!(titles_on(&host, CAL).is_empty());
+    assert_eq!(titles_on(&host, WORK), ["Lunch"]);
+    // PM's copies agree already.
+    sync(&server, &host).await;
+    sync_of(&server, &host, "work").await;
+    assert!(copied(&host).is_empty());
+
+    let (server, host) = host_with_work(&[(LUNCH, lunch())]).await;
+    let outcome = put_on_work(&server, &host, titled("Long lunch")).await;
+    assert!(matches!(outcome, WriteOutcome::Saved { .. }), "{outcome:?}");
+    assert_eq!(verbs(&server), ["PUT", "MOVE"]);
+    assert_eq!(titles_on(&host, WORK), ["Long lunch"]);
+
+    // Somebody else gave it another time while the editor was open: the title is saved, and the event
+    // stays until the person has seen that time.
+    let (server, host) = host_with_work(&[(LUNCH, lunch())]).await;
+    let opened = opened(&server, &host, LUNCH).await;
+    let later = lunch().replace("20261012T1", "20261013T1");
+    server.put("home", &format!("{LUNCH}.ics"), &later);
+    let outcome = put_opened_on_work(&server, &host, &opened, titled("Long lunch")).await;
+    assert!(
+        !matches!(outcome, WriteOutcome::Saved { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(verbs(&server), ["PUT"]);
+    assert!(titles_on(&host, WORK).is_empty());
+}
+
+/// Refused, it is where it was; an answer that never came is looked for, and nothing goes twice.
+#[tokio::test]
+async fn a_move_icloud_doesnt_make_leaves_the_event() {
+    for status in [403, 405, 412, 501] {
+        let (server, host) = host_with_work(&[(LUNCH, lunch())]).await;
+        server.knob(|k| k.faults = [Fault::Refuse(status)].into());
+        let outcome = put_on_work(&server, &host, EventPatchDraft::default()).await;
+        assert!(
+            !matches!(outcome, WriteOutcome::Saved { .. }),
+            "{status}: {outcome:?}"
+        );
+        assert_eq!(verbs(&server), ["MOVE"]);
+        assert_eq!(server.text("home", "LUNCH-1.ics").unwrap(), lunch());
+        assert_eq!(titles_on(&host, CAL), ["Lunch"]);
+        assert!(titles_on(&host, WORK).is_empty());
+    }
+    for lost in [SILENT, 500] {
+        let (server, host) = host_with_work(&[(LUNCH, lunch())]).await;
+        server.knob(|k| k.faults = [Fault::MadeThen(lost)].into());
+        let outcome = put_on_work(&server, &host, EventPatchDraft::default()).await;
+        assert!(
+            matches!(outcome, WriteOutcome::Saved { .. }),
+            "{lost}: {outcome:?}"
+        );
+        assert_eq!(verbs(&server), ["MOVE"]);
+        assert!(titles_on(&host, CAL).is_empty());
+        assert_eq!(titles_on(&host, WORK), ["Lunch"]);
+    }
+}
+
+#[tokio::test]
+async fn a_series_goes_to_another_calendar_with_its_changes() {
+    let (server, host) = host_with_work(&[(SERIES, weekly())]).await;
+    let second = occurrence(SECOND);
+    done(&save_scope(&server, &host, &second, titled("Retro"), Scope::This).await);
+    server.take_log();
+    let (session, open) = opened(&server, &host, &occurrence(FIRST)).await;
+    let (wire, target, work) = (
+        wire(&server, &host),
+        on(&host, &occurrence(FIRST)),
+        work(&host),
+    );
+    let ctx = SeriesWrite {
+        dest: Some(&work),
+        ..series_ctx(&wire, &host, &target)
+    };
+    let draft = normalised(
+        EventPatchDraft {
+            calendar: Some(WORK.into()),
+            ..Default::default()
+        },
+        &open,
+    );
+    let outcome = save_series(&ctx, &session, open, draft, Scope::All, None, None).await;
+    assert!(matches!(outcome, WriteOutcome::Saved { .. }), "{outcome:?}");
+    assert_eq!(verbs(&server), ["MOVE"]);
+    assert!(titles_on(&host, CAL).is_empty());
+    assert_eq!(
+        titles_on(&host, WORK),
+        ["Retro", "Stand-up", "Stand-up", "Stand-up", "Stand-up"]
+    );
 }
 
 // --- whose event it is ---

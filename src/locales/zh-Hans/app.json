@@ -4434,7 +4434,7 @@
   "PM can't add guests to iCloud events yet.": "PM 目前还无法向 iCloud 活动添加受邀者。",
   "PM can't add that.": "PM 无法添加它。",
   "PM can't allow that combination of permissions.": "PM 不能允许该权限组合。",
-  "PM can't change an iCloud event's colour, visibility, guests, video call or calendar.": "PM 无法更改 iCloud 活动的颜色、可见性、受邀者、视频通话或日历。",
+  "PM can't change an iCloud event's colour, visibility, guests or video call.": "PM 无法更改 iCloud 活动的颜色、可见性、受邀者或视频通话。",
   "PM can't change focus time, out of office, working locations or other special Google events.": "PM 无法更改专注时间、外出、工作地点或其他特殊 Google 活动。",
   "PM can't change the list {name} in {provider} without losing something of it, so what you do to that label stays in PM.": "PM 无法在不丢失内容的情况下更改 {provider} 中的列表 {name}，因此你对该标签的操作保留在 PM 中。",
   "PM can't change this part without a connection.": "没有网络连接时，PM 无法更改这一部分。",

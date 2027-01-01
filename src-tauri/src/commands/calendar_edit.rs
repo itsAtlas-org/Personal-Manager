@@ -788,6 +788,19 @@ fn rebase_sent(base: &mut Value, saved: &Value, sent: &serde_json::Map<String, V
     let Some(base) = base.as_object_mut() else {
         return;
     };
+    // An iCloud or Outlook copy carries the row it makes, which has to show what was sent too. Where
+    // something else the person saw moved meanwhile, the old row stays: they haven't seen that.
+    let as_seen = ["summary", "start", "end", "location"]
+        .iter()
+        .all(|key| sent.contains_key(*key) || base.get(*key) == saved.get(*key));
+    for key in [
+        crate::calendar_icloud::ORIGINAL,
+        crate::outlook_calendar::ORIGINAL,
+    ] {
+        if let Some(row) = saved.get(key).filter(|_| as_seen) {
+            base.insert(key.to_string(), row.clone());
+        }
+    }
     for key in sent.keys() {
         match saved.get(key) {
             Some(value) => {
@@ -6159,12 +6172,11 @@ fn plan_scope(
     })
 }
 
-/// Why `scope` isn't one PM offers on an Outlook or iCloud event, though it is on Google's. "This and following"
-/// is two writes that lean on what the service keeps for PM on each part, which an iCloud file has no
-/// place for; from the first occurrence it is every occurrence, and goes as that. What becomes of
-/// occurrences changed or removed on their own when a series' time or repeat changes (its end, where
-/// it is cut in two, included) isn't documented for Outlook, and in an iCloud file each is tied to the
-/// start it had: so then neither does.
+/// Why `scope` isn't one PM offers on an Outlook or iCloud event, though it is on Google's. What becomes of
+/// occurrences changed or removed on their own when a series' time or repeat changes isn't documented for
+/// Outlook, so there any of them rules that out, a cut in two included, which ends the series earlier. In an
+/// iCloud file each is tied to the start it had: a cut leaves those before it alone, and every other new time
+/// or repeat would lose them.
 fn service_refuses(planning: &Planning, scope: Scope) -> Option<SeriesRefusal> {
     let provider = provider_of(planning.series.master_fresh.json());
     let own_changes = match provider {
@@ -6177,9 +6189,6 @@ fn service_refuses(planning: &Planning, scope: Scope) -> Option<SeriesRefusal> {
         Scope::Following => !is_first(&planning.series.master, &planning.instance),
         Scope::All => false,
     };
-    if cuts && provider == Provider::Icloud {
-        return Some(SeriesRefusal::FollowingOnIcloud);
-    }
     let meets = || call::call_of(planning.series.master_fresh.json()).is_some();
     if cuts && !planning.change.delete && meets() {
         return Some(SeriesRefusal::MeetingOnOutlook);
@@ -6190,10 +6199,16 @@ fn service_refuses(planning: &Planning, scope: Scope) -> Option<SeriesRefusal> {
     }
     let exceptions = &planning.series.exceptions;
     // The listing holds the series itself too.
-    let own = exceptions
-        .items
-        .iter()
-        .any(|item| item.get("recurringEventId").is_some());
+    let cut = (cuts && provider == Provider::Icloud)
+        .then(|| original_of(planning.instance.json()))
+        .flatten();
+    let zone = planning.series.master.start.zone();
+    let own = exceptions.items.iter().any(|item| {
+        let before = |cut: Point| {
+            original_of(item).is_some_and(|at| at.cmp_in(&cut, zone) == std::cmp::Ordering::Less)
+        };
+        item.get("recurringEventId").is_some() && !cut.is_some_and(before)
+    });
     if own {
         Some(own_changes)
     } else if !exceptions.complete {
@@ -10236,7 +10251,7 @@ fn read_only_message(reason: ReadOnlyReason) -> &'static str {
              Change it in Apple's Calendar."
         }
         ReadOnlyReason::NotOnIcloud => {
-            "PM can't change an iCloud event's colour, visibility, guests, video call or calendar."
+            "PM can't change an iCloud event's colour, visibility, guests or video call."
         }
         ReadOnlyReason::NoConnection => "PM can't change this part without a connection.",
     }
@@ -23156,7 +23171,6 @@ mod tests {
                 SeriesRefusal::DeletedDayUnread(day),
                 SeriesRefusal::OwnChangesOnOutlook,
                 SeriesRefusal::MeetingOnOutlook,
-                SeriesRefusal::FollowingOnIcloud,
                 SeriesRefusal::OwnChangesOnIcloud,
                 SeriesRefusal::OwnChangesUnread,
                 // The guest refusals, which rows show now events with guests can change (C12).

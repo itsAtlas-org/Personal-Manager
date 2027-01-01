@@ -575,7 +575,7 @@ pub enum ReadOnlyReason {
     MeetingText,
     /// An iCloud event with someone else on it: PM can't say whether Apple would email them.
     GuestsOnIcloud,
-    /// An iCloud event's colour, visibility, guests, video call or calendar, left out of the editor as
+    /// An iCloud event's colour, visibility, guests or video call, left out of the editor as
     /// [`Self::NotOnOutlook`]'s are.
     NotOnIcloud,
     /// The service can't be reached, and PM's own copy of the event doesn't hold this part, or changing

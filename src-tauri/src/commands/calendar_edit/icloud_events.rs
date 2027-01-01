@@ -13,6 +13,8 @@
 //!   ([`calendar_icloud::keep_saved`]), so that no sync shows the old event again.
 //! - Each write to a file makes a new version of every occurrence in it. A command that goes on to
 //!   another occurrence was planned on the version before its own write, so those are followed.
+//! - An event goes to another calendar of the account as it is, by a MOVE iCloud makes whole or not at
+//!   all, and only where no file of its name is.
 //! - An event with guests is never changed ([`Refusal::Guests`]): whether Apple would email them isn't
 //!   known.
 //!
@@ -39,7 +41,9 @@ use crate::calendar_write::icloud::event::{as_sent, Object, Reader, Which};
 use crate::calendar_write::icloud::Refusal;
 use crate::calendar_write::plan::RequestPlan;
 use crate::calendar_write::series::run::Unsent;
-use crate::dav::client::{Client, DavError, Read, ReqwestTransport, Transport, Version, Write};
+use crate::dav::client::{
+    Client, DavError, Read, ReqwestTransport, Transport, Version, Write, Written,
+};
 use crate::dav::unread::same_etag;
 use crate::dav::{href, items};
 use crate::error::{Error, Result};
@@ -61,6 +65,12 @@ struct Place {
     reader: Reader,
 }
 
+impl Place {
+    fn name(&self, uid: &str) -> Name {
+        (self.reader.calendar_id.clone(), uid.to_string())
+    }
+}
+
 /// A file as iCloud gave it, and where it is.
 #[derive(Clone)]
 struct Held {
@@ -70,15 +80,20 @@ struct Held {
     object: Object,
 }
 
+/// An event by its calendar and UID.
+type Name = (String, String);
+
 /// What one command has learned, for its next request.
 #[derive(Default)]
 struct Memory {
-    /// The files read, by UID.
-    files: HashMap<String, Held>,
+    /// The files read.
+    files: HashMap<Name, Held>,
     /// The version each write of this command replaced, to the one it made.
     mine: HashMap<String, String>,
-    /// The UIDs of the events it deleted, which PM's copy no longer has a path for.
-    deleted: HashSet<String>,
+    /// The events it deleted or moved away, which PM's copy no longer has a path for.
+    deleted: HashSet<Name>,
+    /// The name of each event's file, by UID: on another calendar it is under the same one.
+    called: HashMap<String, String>,
 }
 
 pub(super) struct IcloudWire<'a, H, T> {
@@ -120,9 +135,8 @@ impl<H: Host, T: Transport> Wire for IcloudWire<'_, H, T> {
         let answered = match (plan.method, asked) {
             (Method::Get, Asked::Event(id)) => self.get_event(&place, &id).await,
             (Method::Get, Asked::Stored { ical, page: None }) => self.stored(&place, &ical).await,
-            (Method::Get, Asked::Parts { .. } | Asked::OfAMod) => {
-                Ok(done(json!({ "items": [] }), None))
-            }
+            (Method::Get, Asked::Parts { of, page: None }) => self.parts(&place, &of),
+            (Method::Get, Asked::OfAMod) => Ok(done(json!({ "items": [] }), None)),
             (
                 Method::Get,
                 Asked::Instances {
@@ -135,6 +149,7 @@ impl<H: Host, T: Transport> Wire for IcloudWire<'_, H, T> {
             (Method::Patch, Asked::Event(id)) => self.change(&place, &id, plan).await,
             (Method::Delete, Asked::Event(id)) => self.delete(&place, &id, plan).await,
             (Method::Insert, Asked::New) => self.create(&place, plan).await,
+            (Method::Transfer, Asked::Move { id, to }) => self.transfer(&place, &id, &to).await,
             // PM never hands out a second page here.
             (Method::Get, _) => Ok(unread()),
             _ => Ok(refused(Refusal::GoogleOnly)),
@@ -221,20 +236,28 @@ impl<'a, H: Host, T: Transport> IcloudWire<'a, H, T> {
             self.store(|conn| calendar_icloud::path_of(conn, &place.reader.calendar_id, uid))?;
         match known {
             Ok(path) => Ok(path),
-            Err(_) if is_pm_id(uid) => Ok(new_path(place, uid)),
-            Err(why) => Err(Box::new(held_back(why))),
+            Err(why) => match self.memory(|m| m.called.get(uid).cloned()) {
+                // Looked for where this command may have put it, or is about to.
+                Some(name) => Ok(file_path(place, &name)),
+                None if is_pm_id(uid) => Ok(new_path(place, uid)),
+                None => Err(Box::new(held_back(why))),
+            },
         }
     }
 
     /// iCloud's file for the event `uid` now, remembered for this command.
     async fn fetch(&self, place: &Place, uid: &str) -> std::result::Result<Held, Early> {
-        if self.memory(|m| m.deleted.contains(uid)) {
+        let name = place.name(uid);
+        if self.memory(|m| m.deleted.contains(&name)) {
             return Err(gone());
         }
         let path = self.path_of(place, uid)?;
         // Only ever a file of this calendar.
         if items::items_in(&place.collection, std::slice::from_ref(&path)).is_empty() {
             return Err(Box::new(local(NOT_FOUND)));
+        }
+        if let Some((_, called)) = path.rsplit_once('/') {
+            self.memory(|m| m.called.insert(uid.to_string(), called.to_string()));
         }
         let forms = std::iter::once(path.clone()).chain(href::at_sign_form(&path));
         for form in forms {
@@ -261,16 +284,16 @@ impl<'a, H: Host, T: Transport> IcloudWire<'a, H, T> {
                 return Err(Box::new(held_back(UNREADABLE)));
             };
             let held = Held { url, path, object };
-            self.memory(|m| m.files.insert(uid.to_string(), held.clone()));
+            self.memory(|m| m.files.insert(name, held.clone()));
             return Ok(held);
         }
-        self.memory(|m| m.files.remove(uid));
+        self.memory(|m| m.files.remove(&name));
         Err(gone())
     }
 
     /// The file this command read last, or iCloud's now.
     async fn file(&self, place: &Place, uid: &str) -> std::result::Result<Held, Early> {
-        match self.memory(|m| m.files.get(uid).cloned()) {
+        match self.memory(|m| m.files.get(&place.name(uid)).cloned()) {
             Some(held) => Ok(held),
             None => self.fetch(place, uid).await,
         }
@@ -295,6 +318,24 @@ impl<'a, H: Host, T: Transport> IcloudWire<'a, H, T> {
             .collect();
         items.extend(place.reader.changed(&held.object));
         Ok(done(listing(items, None), None))
+    }
+
+    /// The parts PM cut off the series `of`, from PM's copy of the calendar: what PM makes is in it at
+    /// once.
+    fn parts(&self, place: &Place, of: &str) -> std::result::Result<Sent, Early> {
+        let held = self.store(|conn| {
+            calendar_icloud::kept_objects(conn, &place.reader.calendar_id, is_pm_id)
+        })?;
+        let parts: Vec<Value> = held
+            .iter()
+            .filter_map(|(etag, text)| Object::read(text, etag))
+            .filter_map(|object| place.reader.read(&object, Which::Whole))
+            .filter(|event| {
+                let note = event.pointer("/extendedProperties/private/pmSplitOf");
+                note.and_then(Value::as_str) == Some(of)
+            })
+            .collect();
+        Ok(done(listing(parts, None), None))
     }
 
     /// The occurrences in a window, worked out from the file; without one, all of a series that ends.
@@ -437,14 +478,49 @@ impl<'a, H: Host, T: Transport> IcloudWire<'a, H, T> {
                 let version = version_of(held)?;
                 self.write(Write::Delete { version: &version }, &held.url)
                     .await?;
-                self.memory(|m| {
-                    m.files.remove(&held.object.uid);
-                    m.deleted.insert(held.object.uid.clone());
-                });
-                self.keep(place, &held.path, None);
+                self.took_away(place, held);
             }
         }
         Ok(())
+    }
+
+    /// The event is off this calendar.
+    fn took_away(&self, place: &Place, held: &Held) {
+        let name = place.name(&held.object.uid);
+        self.memory(|m| {
+            m.files.remove(&name);
+            m.deleted.insert(name);
+        });
+        self.keep(place, &held.path, None);
+    }
+
+    /// Put the event on the account's calendar `to`, a series with every occurrence of it.
+    async fn transfer(
+        &self,
+        place: &Place,
+        uid: &str,
+        to: &str,
+    ) -> std::result::Result<Sent, Early> {
+        let there = self.place(to)?;
+        let held = self.file(place, uid).await?;
+        if place.reader.has_guests(&held.object) {
+            return Err(Box::new(refused(Refusal::Guests)));
+        }
+        let name = held.path.rsplit_once('/').map(|(_, name)| name);
+        let url = name.and_then(|name| href::url_on(&there.collection, &file_path(&there, name)));
+        let Some(url) = url else {
+            return Ok(local(NOT_FOUND));
+        };
+        let over = version_of(&held)?;
+        self.accepted(
+            self.client()?
+                .move_icloud_event(&held.url, &url, &over)
+                .await,
+        )?;
+        self.took_away(place, &held);
+        self.memory(|m| m.deleted.remove(&there.name(uid)));
+        let now = self.read_back(&there, uid, None, None).await;
+        Ok(saved(&there, now.as_ref(), Which::Whole, &Map::new()))
     }
 
     async fn create(&self, place: &Place, plan: &RequestPlan) -> std::result::Result<Sent, Early> {
@@ -453,9 +529,19 @@ impl<'a, H: Host, T: Transport> IcloudWire<'a, H, T> {
         let (Some(body), Some(uid)) = (body, uid.filter(|id| is_pm_id(id))) else {
             return Ok(refused(Refusal::GoogleOnly));
         };
+        // The rest of a series cut in two starts as the series' own file.
+        let of = plan
+            .body
+            .as_ref()
+            .and_then(|b| b.pointer("/extendedProperties/private/pmSplitOf"))
+            .and_then(Value::as_str);
+        let series = match of {
+            Some(of) => Some(self.file(place, of).await?),
+            None => None,
+        };
         let text = place
             .reader
-            .create(body, Utc::now())
+            .create(body, series.as_ref().map(|held| &held.object), Utc::now())
             .map_err(|why| Box::new(refused(why)))?;
         let path = new_path(place, uid);
         let Some(url) = href::url_on(&place.collection, &path) else {
@@ -487,7 +573,15 @@ impl<'a, H: Host, T: Transport> IcloudWire<'a, H, T> {
         change: Write<'_>,
         url: &Url,
     ) -> std::result::Result<Option<Version>, Early> {
-        match self.client()?.save_to_icloud_calendar(change, url).await {
+        self.accepted(self.client()?.save_to_icloud_calendar(change, url).await)
+    }
+
+    /// `Ok` only for a change iCloud took.
+    fn accepted(
+        &self,
+        told: std::result::Result<Written, DavError>,
+    ) -> std::result::Result<Option<Version>, Early> {
+        match told {
             Ok(told) if told.accepted() => Ok(told.version),
             Ok(told) => Err(Box::new(Ok(status_reply(told.status, true)))),
             Err(e) => Err(match e {
@@ -513,7 +607,7 @@ impl<'a, H: Host, T: Transport> IcloudWire<'a, H, T> {
         made: Option<Version>,
     ) -> Option<Object> {
         let Ok(held) = self.fetch(place, uid).await else {
-            self.memory(|m| m.files.remove(uid));
+            self.memory(|m| m.files.remove(&place.name(uid)));
             return None;
         };
         // Followed only while the file is still the one this command wrote.
@@ -565,10 +659,11 @@ fn which_of(id: &str) -> (&str, Which<'_>) {
 
 /// Where PM puts a new event: a file named by its id.
 fn new_path(place: &Place, uid: &str) -> String {
-    format!(
-        "{}/{uid}.ics",
-        place.collection.path().trim_end_matches('/')
-    )
+    file_path(place, &format!("{uid}.ics"))
+}
+
+fn file_path(place: &Place, name: &str) -> String {
+    format!("{}/{name}", place.collection.path().trim_end_matches('/'))
 }
 
 fn version_of(held: &Held) -> std::result::Result<Version, Early> {

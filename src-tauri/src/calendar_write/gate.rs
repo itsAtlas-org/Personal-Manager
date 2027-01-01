@@ -230,14 +230,13 @@ fn others_outlook(facts: &EditFacts) -> bool {
     facts.provider == Some(Provider::Outlook) && facts.access_role == Some("writer")
 }
 
-/// What an iCloud event has no place for, or PM leaves alone: a colour, who can see it, a video call,
-/// guests, and another calendar. (An event that has guests never gets here, [`access_reason`].)
+/// What an iCloud event has no place for, or PM leaves alone: a colour, who can see it, a video call and
+/// guests. (An event that has guests never gets here, [`access_reason`].)
 fn icloud_rules(perms: &mut FieldPermissions) {
     perms.colour = false;
     perms.visibility = false;
     perms.meet = false;
     perms.guests = false;
-    perms.calendar = false;
     perms.reasons.push(ReadOnlyReason::NotOnIcloud);
 }
 
@@ -478,7 +477,7 @@ pub fn reason_for(perms: &FieldPermissions, field: Field) -> ReadOnlyReason {
             ReadOnlyReason::OrganizerOnlyGuests,
             ReadOnlyReason::NotOnIcloud,
         ],
-        Field::Calendar => &[ReadOnlyReason::NotOnOutlook, ReadOnlyReason::NotOnIcloud],
+        Field::Calendar => &[ReadOnlyReason::NotOnOutlook],
         _ => &[],
     };
     if let Some(own) = own.iter().copied().find(|r| perms.reasons.contains(r)) {

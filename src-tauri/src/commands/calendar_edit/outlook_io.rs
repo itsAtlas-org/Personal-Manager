@@ -170,7 +170,11 @@ pub(super) enum Asked {
         page: Option<String>,
     },
     New,
-    Move,
+    /// To the calendar `to`.
+    Move {
+        id: String,
+        to: String,
+    },
 }
 
 impl Asked {
@@ -209,7 +213,10 @@ impl Asked {
                 page,
             },
             ([], Method::Insert) => Asked::New,
-            ([_, "move"], Method::Transfer) => Asked::Move,
+            ([id, "move"], Method::Transfer) => Asked::Move {
+                id: (*id).to_string(),
+                to: query.get("destination")?.clone(),
+            },
             _ => return None,
         };
         Some(((*calendar).to_string(), asked))

@@ -31,8 +31,9 @@
 //      so a module that builds a model's context without calling a gateway can't slip past rule 4.
 //   8. Writing to iCloud Contacts has one path too: the DAV client (`dav/client.rs`) has one function
 //      that changes a contact (`write_to_icloud`: PUT and DELETE, never over "whatever is there"), and
-//      only the iCloud contacts sender (`contacts_sync/icloud_io.rs`) may name it. Its other function that
-//      changes anything is for calendar events, which the calendar fence holds (I-22). The sender is
+//      only the iCloud contacts sender (`contacts_sync/icloud_io.rs`) may name it. Its other functions that
+//      change anything are for calendar events, which the calendar fence holds (I-22): one of them may say
+//      MOVE, and nothing else there. The sender is
 //      private to the sync, and only the outbound pass takes it. Nothing else in `dav/` names a method
 //      that changes anything. Rules 4, 5 and 7 cover it as well: the DAV client, the sender, the iCloud
 //      host, the Apple account code and the Apple commands are as off-limits to a model path, a mod and
@@ -419,6 +420,9 @@ const DAV_WRITE_METHOD =
 /** The same, less the two verbs the client's one write function sends. */
 const DAV_OTHER_WRITE_METHOD =
   /"(?:POST|PATCH|PROPPATCH|MKCOL|MKCALENDAR|MOVE|COPY|LOCK|UNLOCK)"|\.(?:put|delete|post|patch)\(|Method::(?:PUT|DELETE|POST|PATCH)\b/;
+/** Putting one event on another calendar, inside the client's own function for it, which only iCloud's
+ *  calendar writes may call (`check-calendar-write-fence.mjs`). Once, and nowhere else in the client. */
+const DAV_EVENT_MOVE = /(\bfn move_icloud_event\b(?:(?!\bfn )[\s\S])*?)"MOVE"/;
 /** A write over whatever is there: `If-Match: *`, which iCloud has backwards. */
 const DAV_ANY_VERSION = /if-match"\s*,\s*"\*/i;
 
@@ -748,7 +752,9 @@ export function scan(root) {
     const code = codeOf(text);
     if (path.startsWith(DAV_DIR)) {
       const client = path === DAV_CLIENT;
-      const at = where(path, code, client ? DAV_OTHER_WRITE_METHOD : DAV_WRITE_METHOD);
+      const at = client
+        ? where(path, code.replace(DAV_EVENT_MOVE, '$1""'), DAV_OTHER_WRITE_METHOD)
+        : where(path, code, DAV_WRITE_METHOD);
       if (at) {
         problems.push(
           `${at} is the DAV client and names a method that changes things; only ` +

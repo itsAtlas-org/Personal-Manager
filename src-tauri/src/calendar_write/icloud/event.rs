@@ -25,6 +25,14 @@ const ALARM: &str = "VALARM";
 const RULES: [&str; 4] = ["RRULE", "EXRULE", "RDATE", "EXDATE"];
 /// Apple's pin on a map for a place typed or picked before; it isn't the new place's.
 const PLACE_PINS: [&str; 2] = ["X-APPLE-STRUCTURED-LOCATION", "GEO"];
+/// What PM notes on an event it splits ([`crate::calendar_write::series::PM_NOTES`]), and the line of the
+/// file each is on. Google keeps them as an event's private properties.
+const NOTES: [(&str, &str); 4] = [
+    ("pmSplitOf", "X-PM-SPLIT-OF"),
+    ("pmSplitAt", "X-PM-SPLIT-AT"),
+    ("pmSplitPlan", "X-PM-SPLIT-PLAN"),
+    ("pmFence", "X-PM-FENCE"),
+];
 /// The fields an occurrence changed on its own still takes from the series while it hasn't one of its
 /// own.
 const INHERITED: [&str; 5] = [
@@ -359,6 +367,13 @@ impl Reader {
                 .or_else(|| ics::find(&lines, "DTSTAMP"))
                 .and_then(ics::stamp_of),
         );
+        let notes: Map<String, Value> = NOTES
+            .iter()
+            .filter_map(|(key, line)| Some(((*key).to_string(), json!(words(line)?))))
+            .collect();
+        if !notes.is_empty() {
+            out["extendedProperties"] = json!({ "private": notes });
+        }
         let guests = self.attendees(&lines);
         if !guests.is_empty() {
             out["attendees"] = json!(guests);
@@ -480,7 +495,10 @@ impl Reader {
             Which::Whole => {
                 let places = ["start", "end", "recurrence"];
                 let own = object.overrides().next().is_some() || main.has("EXDATE");
-                if own && places.iter().any(|key| body.contains_key(*key)) {
+                if own
+                    && places.iter().any(|key| body.contains_key(*key))
+                    && !self.only_ends_elsewhere(object, main, body)
+                {
                     return Err(Refusal::OwnChanges);
                 }
                 self.inherit(object, body, now, &mut file)?;
@@ -510,6 +528,72 @@ impl Reader {
         Ok(file.write())
     }
 
+    /// Whether `body` leaves the series as it repeats but for where it ends, with every occurrence
+    /// changed or removed on its own still one of it: then each keeps the start it is tied to.
+    fn only_ends_elsewhere(
+        &self,
+        object: &Object,
+        main: &Component,
+        body: &Map<String, Value>,
+    ) -> bool {
+        let rules = body.get("recurrence").and_then(Value::as_array);
+        let Some(rules) =
+            rules.filter(|_| !body.contains_key("start") && !body.contains_key("end"))
+        else {
+            return false;
+        };
+        let new: Vec<String> = rules
+            .iter()
+            .filter_map(|rule| rule.as_str().map(str::to_string))
+            .collect();
+        let old = main.lines();
+        let old = old
+            .iter()
+            .filter(|l| RULES[..3].iter().any(|name| ics::is_prop(l, name)));
+        if endless(old) != endless(new.iter()) {
+            return false;
+        }
+        let mut places = ics::left_out(&main.lines(), self.here);
+        for own in object.overrides() {
+            let Some(place) = self.place(own) else {
+                return false;
+            };
+            places.push(place);
+        }
+        let Some((first, last)) = places.iter().min().zip(places.iter().max()) else {
+            return true;
+        };
+        let Some(((from, _), (_, to))) = self.when(main).and_then(|when| {
+            Some((
+                when.moved_to(first)?.around(),
+                when.moved_to(last)?.around(),
+            ))
+        }) else {
+            return false;
+        };
+        // The series alone, with its new end.
+        let mut bare = main.clone();
+        for name in RULES {
+            bare.set(name, None);
+        }
+        for rule in new {
+            bare.add(rule);
+        }
+        let mut file = object.file.clone();
+        file.items
+            .retain(|item| !matches!(item, Item::Part(part) if part.is(EVENT)));
+        file.items.push(Item::Part(bare));
+        let Some(alone) = Object::read(&file.write(), &object.etag) else {
+            return false;
+        };
+        let (rows, complete) = self.rows(&alone, from, to);
+        complete
+            && places.iter().all(|place| {
+                rows.iter()
+                    .any(|row| row.original_start.as_ref() == Some(place))
+            })
+    }
+
     /// The file without the occurrence at `place`.
     pub fn remove(
         &self,
@@ -536,17 +620,26 @@ impl Reader {
         Ok(file.write())
     }
 
-    /// A new event's file. Its UID is the id PM chose for it.
-    pub fn create(&self, body: &Map<String, Value>, now: DateTime<Utc>) -> Result<String, Refusal> {
+    /// A new event's file. Its UID is the id PM chose for it. One that is the rest of `series`, cut in
+    /// two, starts as the series' own event, so that what Apple keeps in it and PM doesn't read goes
+    /// along.
+    pub fn create(
+        &self,
+        body: &Map<String, Value>,
+        series: Option<&Object>,
+        now: DateTime<Utc>,
+    ) -> Result<String, Refusal> {
         let uid = body
             .get("id")
             .and_then(Value::as_str)
             .ok_or(Refusal::GoogleOnly)?;
-        let mut event = Component::new(EVENT);
-        event.add(format!("UID:{}", escape(uid)));
-        event.add(format!("CREATED:{}", utc(now)));
-        event.add("SEQUENCE:0".into());
-        let mut fields = body.clone();
+        let (mut event, mut fields) = match series {
+            Some(series) => self.rest_of(series, body)?,
+            None => (Component::new(EVENT), body.clone()),
+        };
+        event.set("UID", Some(format!("UID:{}", escape(uid))));
+        event.set("CREATED", Some(format!("CREATED:{}", utc(now))));
+        event.set("SEQUENCE", Some("SEQUENCE:0".into()));
         fields.remove("id");
         // Each Apple device adds its own.
         let default = fields
@@ -564,6 +657,58 @@ impl Reader {
         file.items.push(Item::Part(event.clone()));
         describe_zones(&mut file, &event);
         Ok(file.write())
+    }
+
+    /// The event the rest of `series` starts as, and what `body` changes in it.
+    fn rest_of(
+        &self,
+        series: &Object,
+        body: &Map<String, Value>,
+    ) -> Result<(Component, Map<String, Value>), Refusal> {
+        if self.has_guests(series) {
+            return Err(Refusal::Guests);
+        }
+        let main = series.main().ok_or(Refusal::NoSeries)?;
+        if names_unknown_zone(main) {
+            return Err(Refusal::Time);
+        }
+        let held = self.whole(series).ok_or(Refusal::NoSeries)?;
+        let mut fields: Map<String, Value> = body
+            .iter()
+            .filter(|(key, value)| held.get(*key) != Some(*value))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        // Its times in the series' own words where they are the series' times on another day.
+        let at = body.get("start").and_then(place_in);
+        let same = at.and_then(|at| {
+            let copy = self.copy_at(main, &at).ok()?;
+            let (start, end) = self.when(&copy)?.nodes(self.here, true);
+            let same = |key: &str, node: &Value| body.get(key).is_some_and(|b| same_time(b, node));
+            (same("start", &start) && same("end", &end)).then_some(copy)
+        });
+        let mut event = match same {
+            Some(copy) => {
+                fields.remove("start");
+                fields.remove("end");
+                copy
+            }
+            None => {
+                for key in ["start", "end", "recurrence"] {
+                    if let Some(value) = body.get(key) {
+                        fields.insert(key.into(), value.clone());
+                    }
+                }
+                main.clone()
+            }
+        };
+        if let Some(rules) = body.get("recurrence") {
+            fields.insert("recurrence".into(), rules.clone());
+        }
+        for name in RULES {
+            event.set(name, None);
+        }
+        event.set("RECURRENCE-ID", None);
+        Ok((event, fields))
     }
 
     /// Whether anyone but the user is on the event, or it is someone else's.
@@ -644,20 +789,17 @@ impl Reader {
         let mut out = event.clone();
         for (key, value) in body {
             let words = value.as_str().unwrap_or("");
-            let line = |name: &str, words: &str| {
-                (!words.is_empty()).then(|| format!("{name}:{}", escape(words)))
-            };
             match key.as_str() {
-                "summary" => out.set("SUMMARY", line("SUMMARY", words)),
+                "summary" => out.set("SUMMARY", line_of("SUMMARY", words)),
                 "location" => {
-                    out.set("LOCATION", line("LOCATION", words));
+                    out.set("LOCATION", line_of("LOCATION", words));
                     for pin in PLACE_PINS {
                         out.set(pin, None);
                     }
                 }
                 "description" => {
                     let words = plain_words(words).ok_or(Refusal::Formatting)?;
-                    out.set("DESCRIPTION", line("DESCRIPTION", &words));
+                    out.set("DESCRIPTION", line_of("DESCRIPTION", &words));
                     out.set("X-ALT-DESC", None);
                 }
                 "transparency" => {
@@ -679,6 +821,16 @@ impl Reader {
                             return Err(Refusal::GoogleOnly);
                         }
                         out.add(rule.to_string());
+                    }
+                }
+                "extendedProperties" => {
+                    let private = value.get("private").and_then(Value::as_object);
+                    for (key, value) in private.into_iter().flatten() {
+                        let (_, name) = NOTES
+                            .iter()
+                            .find(|(note, _)| note == key)
+                            .ok_or(Refusal::GoogleOnly)?;
+                        out.set(name, line_of(name, value.as_str().unwrap_or("")));
                     }
                 }
                 "attendees"
@@ -803,6 +955,44 @@ fn names_unknown_zone(event: &Component) -> bool {
             !ics::is_day(params, value) && clock_of(params, value) == Clock::Unknown
         })
     })
+}
+
+/// The property `name` saying `words`, none for no words.
+fn line_of(name: &str, words: &str) -> Option<String> {
+    (!words.is_empty()).then(|| format!("{name}:{}", escape(words)))
+}
+
+/// Rules without where they end, in one order.
+fn endless<'a>(rules: impl Iterator<Item = &'a String>) -> Vec<String> {
+    let mut out: Vec<String> = rules
+        .map(|rule| {
+            let rule = rule.trim().to_ascii_uppercase();
+            let (name, parts) = rule.split_once(':').unwrap_or((&rule, ""));
+            let mut parts: Vec<&str> = parts
+                .split(';')
+                .filter(|p| !p.is_empty() && !p.starts_with("UNTIL=") && !p.starts_with("COUNT="))
+                .collect();
+            parts.sort_unstable();
+            format!("{name}:{}", parts.join(";"))
+        })
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// A Google-shaped start as PM names an occurrence by it: a day, or an instant in UTC.
+fn place_in(node: &Value) -> Option<String> {
+    if let Some(day) = node.get("date").and_then(Value::as_str) {
+        return Some(day.to_string());
+    }
+    let at = node.get("dateTime").and_then(Value::as_str)?;
+    let at = DateTime::parse_from_rfc3339(at).ok()?.with_timezone(&Utc);
+    Some(at.to_rfc3339_opts(SecondsFormat::Secs, true))
+}
+
+/// Two Google-shaped times that are the same moment, in the same zone.
+fn same_time(a: &Value, b: &Value) -> bool {
+    place_in(a).is_some() && place_in(a) == place_in(b) && a.get("timeZone") == b.get("timeZone")
 }
 
 fn cancelled(event: &Component) -> bool {
@@ -1083,6 +1273,12 @@ pub fn as_sent(held: &mut Value, sent: &Map<String, Value>) {
             .unwrap_or("");
         if plain_words(words).is_some_and(|plain| html::as_lines(plain) == now) {
             held["description"] = json!(words);
+        }
+    }
+    // PM's notes on a part it just made, should iCloud leave lines it doesn't know out of its file.
+    if held.get("extendedProperties").is_none() {
+        if let Some(notes) = sent.get("extendedProperties") {
+            held["extendedProperties"] = notes.clone();
         }
     }
     for key in ["start", "end"] {

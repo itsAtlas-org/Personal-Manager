@@ -159,9 +159,7 @@ export function reasonText(reason: ReadOnlyReason): string {
     case "not_on_outlook":
       return say("PM can't move an Outlook event to another calendar.");
     case "not_on_icloud":
-      return say(
-        "PM can't change an iCloud event's colour, visibility, guests, video call or calendar.",
-      );
+      return say("PM can't change an iCloud event's colour, visibility, guests or video call.");
     case "guests_on_icloud":
       return say(
         "PM doesn't change iCloud events that have guests yet, because Apple may email them. Change it in Apple's Calendar.",

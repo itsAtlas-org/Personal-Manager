@@ -4434,7 +4434,7 @@
   "PM can't add guests to iCloud events yet.": "PM अभी iCloud इवेंट में मेहमान नहीं जोड़ सकता।",
   "PM can't add that.": "PM वह नहीं जोड़ सकता।",
   "PM can't allow that combination of permissions.": "PM अनुमतियों का वह मेल नहीं दे सकता।",
-  "PM can't change an iCloud event's colour, visibility, guests, video call or calendar.": "PM, iCloud इवेंट का रंग, दिखने की सेटिंग, मेहमान, वीडियो कॉल या कैलेंडर नहीं बदल सकता।",
+  "PM can't change an iCloud event's colour, visibility, guests or video call.": "PM, iCloud इवेंट का रंग, दिखने की सेटिंग, मेहमान या वीडियो कॉल नहीं बदल सकता।",
   "PM can't change focus time, out of office, working locations or other special Google events.": "PM फ़ोकस समय, दफ़्तर से बाहर, काम की जगह या Google के दूसरे ख़ास इवेंट नहीं बदल सकता।",
   "PM can't change the list {name} in {provider} without losing something of it, so what you do to that label stays in PM.": "PM {provider} में सूची {name} को कुछ खोए बिना नहीं बदल सकता, इसलिए उस लेबल के साथ आप जो करें वह PM में रहता है।",
   "PM can't change this part without a connection.": "PM बिना कनेक्शन के यह हिस्सा नहीं बदल सकता।",

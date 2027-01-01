@@ -773,6 +773,18 @@ describe("contacts write fence", () => {
         /dav\/client\.rs:1 is the DAV client and names a method that changes things/,
       );
     }
+    // MOVE is for a calendar event, once, in the function the calendar fence holds.
+    const move = `pub async fn move_icloud_event() { go("MOVE"); }\n`;
+    const client = (body) => problems({ "src-tauri/src/dav/client.rs": `${DAV_CLIENT}${body}` });
+    expect(client(move)).toBe(problems({}));
+    for (const body of [
+      `fn f() { go("MOVE"); }\n${move}`,
+      `${move}fn f() { go("MOVE"); }`,
+      `pub async fn move_icloud_event() {}\nfn f() { go("MOVE"); }`,
+      `pub async fn move_icloud_event() { go("MOVE"); go("COPY"); }`,
+    ]) {
+      expect(client(body)).toMatch(/names a method that changes things/);
+    }
     // Never over whatever is there.
     expect(
       problems({
