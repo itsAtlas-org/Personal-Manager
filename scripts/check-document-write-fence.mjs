@@ -150,7 +150,7 @@ export const GUARDED = [
       "src-tauri/src/commands/archivist.rs": /\bsave_document_text\b/g,
       [LIB_RS]: /\bcommands::save_document_text\b/g,
       // An import that brings a conversation up to date: PM's own file, which has no original.
-      "src-tauri/src/commands/snapchat.rs": /\bsave_document_text\b/g,
+      "src-tauri/src/commands/chat_documents.rs": /\bsave_document_text\b/g,
       "src-tauri/src/ingest/edit/tests.rs": /\bsave_document_text\b/g,
     },
   },
