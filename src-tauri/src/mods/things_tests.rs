@@ -63,7 +63,7 @@ fn list(conn: &Connection, items: &[Item]) -> (Vec<Order>, Vec<(Part, How)>) {
 fn an_order_waits_until_the_mod_lists_what_it_was_asked_for() {
     let (_dir, conn) = world();
     let was = item("a", on("2027-01-10"), Some(false));
-    assert_eq!(list(&conn, &[was.clone()]), (vec![], vec![]));
+    assert_eq!(list(&conn, std::slice::from_ref(&was)), (vec![], vec![]));
     let id = id_of(&conn, "a");
     want_day(&conn, id, "2027-01-12").unwrap();
     want_paused(&conn, id, true).unwrap();
@@ -86,7 +86,10 @@ fn an_order_waits_until_the_mod_lists_what_it_was_asked_for() {
         paused: Some(true),
     };
     for _ in 0..2 {
-        assert_eq!(list(&conn, &[was.clone()]), (vec![order.clone()], vec![]));
+        assert_eq!(
+            list(&conn, std::slice::from_ref(&was)),
+            (vec![order.clone()], vec![])
+        );
     }
     // Each part is settled on its own.
     let half = item("a", on("2027-01-12"), Some(false));
