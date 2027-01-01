@@ -254,7 +254,7 @@ export function LocalFolderConnection() {
         <Explain title={say("What does adding a folder do?")}>
           <p>
             {say(
-              "PM keeps a searchable pointer and a short summary of each document. The file stays on your disk. When you ask about one, PM reads it there and gives the matching parts to the AI you chat with.",
+              "PM keeps a searchable pointer and a short summary of each document, and as much of its text as you choose in Settings, under Search. The file stays on your disk. When you ask about one, PM reads it there and gives the matching parts to the AI you chat with.",
             )}
           </p>
           <p>

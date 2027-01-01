@@ -98,6 +98,9 @@ mod event_kept;
 mod event_projects;
 // Copies of cloud files on this computer, for opening them at once and without the internet.
 mod file_copies;
+// How a file becomes the text PM indexes (scans, sheets, Google Docs), and reading the connected files
+// again when the person chooses otherwise.
+mod file_reading;
 // Pure model-fit scoring (#296): sizes a model against a machine's memory and picks the best
 // (quant, context) that fits. No I/O — a pure projection of hardware + catalog inputs.
 mod fit;
@@ -137,6 +140,8 @@ mod ingest;
 // The walk down a person's list as pure policy (when another row may be tried, I-41), and the
 // in-memory memory of rows that failed. The gateway's executors drive both.
 mod entry_health;
+// What PM keeps of a connected file: nothing but its summary, its words, or its whole text.
+mod kept_text;
 mod ladder;
 mod lang;
 // A role's list as a plan to run: the planner, the plan type the person's own paths use and the
@@ -179,6 +184,8 @@ mod looks;
 mod made_by;
 // The map PM can show (World Map, #1269): streamed a square at a time once the person turns it on.
 mod map_data;
+/// The id each task, project and Pinboard card has on all of the person's devices, and when it changed.
+mod marks;
 // `PM --mcp`: the pipe a connected app's MCP client talks through. Answered by `main` before `run()`.
 mod mcp_shim;
 pub use mcp_shim::run_mcp_shim;
@@ -793,6 +800,8 @@ pub struct AppState {
     pub instance_id: String,
     /// Cooperative single-writer lock state for the engaged shared vault, if any.
     pub lock_session: Mutex<lock_session::LockSession>,
+    /// Reading the connected files again after the person chose otherwise (`file_reading`).
+    pub(crate) reading_again: file_reading::Slot,
     /// Snapshot of the currently-running Drive sync (so the UI can resume showing progress after the
     /// user navigates away and back). Empty/`running:false` when no sync is in flight. Listed in
     /// [`AppState::connector_slots`].
@@ -1230,6 +1239,7 @@ impl AppState {
             app_unlocked: AtomicBool::new(false),
             instance_id: vault::lock::new_instance_id(),
             lock_session: Mutex::new(lock_session::LockSession::default()),
+            reading_again: Default::default(),
             drive_sync: Mutex::new(CloudSyncState::default()),
             drive_sync_cancel: AtomicBool::new(false),
             onedrive_sync: Mutex::new(CloudSyncState::default()),
@@ -2762,6 +2772,8 @@ pub fn run() {
             commands::drop_dictation,
             commands::leave_dictation,
             commands::tidy_dictation,
+            commands::file_choices,
+            commands::set_file_choices,
             commands::web_search_state,
             commands::set_web_search_enabled,
             commands::set_web_search_auto,

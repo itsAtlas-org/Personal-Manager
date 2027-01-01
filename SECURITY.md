@@ -100,7 +100,7 @@ company offers a permission for the one file you edit, so an account you allowed
 can change and delete every file it can reach. PM asks on your first Edit there and never at sign-in. It
 uses the token for the document you save and nothing else (`INVARIANTS.md` I-43), and disconnecting the
 account ends it in PM. At rest, the **SQLCipher store** (settings, search index) is encrypted with
-a key held in the OS keychain. **Copies of Google Drive files** that PM keeps (Settings → Connectors: the files you open, everything, or nothing) lie beside the store, each encrypted with a key of its own that is only in the store, also when your vault isn't encrypted; they are in no backup or export and go when you disconnect the account. The webview's **`localStorage` holds interface state only** — theme
+a key held in the OS keychain. **Copies of Google Drive files** that PM keeps (Settings → Connectors: the files you open, everything, or nothing) lie beside the store, each encrypted with a key of its own that is only in the store, also when your vault isn't encrypted; they are in no backup or export and go when you disconnect the account. **What PM keeps of a connected file's text** is your choice (Settings → Search): a short summary alone, also its words with their places, from which the text could be pieced together, or the whole text. Both are in the SQLCipher store and nowhere else, so an encrypted backup of PM has them; choosing less deletes what is no longer kept, and disconnecting a Google Drive account deletes all of it. The webview's **`localStorage` holds interface state only** — theme
 and accent, panel sizes, view modes, which sections you have folded away — while anything that names
 your content (project names, calendar ids, the cloud accounts you back up to, the Google account you
 last added a contact to) lives in the encrypted
@@ -416,10 +416,10 @@ database, a backup or a log, and a reply's body never reaches an error message o
 that lets PM give a permission back: Stop syncing and Copy once delete PM's copy, and you take PM off
 Microsoft's own list at account.live.com. The contacts are guarded as Google's and Apple's are
 (INVARIANTS.md I-40).
-**Mail.** PM reads a mailbox you link into its encrypted store. Reading changes nothing: PM opens folders read-only
-and leaves a mail you read in PM unread at Apple and Google. A Gmail mailbox PM can't
-change at all until you turn on filing for it. A mailbox changes only when you press it in the Mail tab: PM
-can move a mail to another folder of the same account (and marks it read there if you read it in PM), undo that,
+**Mail.** PM reads a mailbox you link into its encrypted store. Looking for mail changes nothing: PM opens folders read-only.
+A Gmail mailbox PM can't change at all until you turn on filing for it, nor an Outlook one yet. A mailbox changes only
+by what you do in the Mail tab: a mail you open is marked read there, or unread when you press that, and PM
+can move a mail to another folder of the same account, undo that,
 and make a folder. In Gmail a folder is a label, and the mail stays in All mail. PM has no command that deletes, empties or sends. Which folder it offers is worked out on your
 computer by counting where mail like it went before, and nothing moves until you press. It keeps who
 wrote, the subject and the date of all of it, and the text for about 90 days; older text is fetched when you open

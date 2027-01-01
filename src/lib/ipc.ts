@@ -386,6 +386,9 @@ import type {
   VoiceKeyState,
   VoiceStatus,
   VoiceTidiedBy,
+  FileChoices,
+  FileReadingChoices,
+  ReadingAgain,
   WebSearchState,
   WatchSorting,
   WatchedEntry,
@@ -580,6 +583,18 @@ export const recheckDirectKey = (provider: CloudProviderId) =>
 /** Forget a provider's key (opt-in stays on) and return the roles that went back to OpenRouter. */
 export const clearDirectKey = (provider: CloudProviderId) =>
   invoke<RoleMove[]>("clear_direct_key", { provider });
+
+// ---- What PM reads in files and keeps of connected ones (commands/file_choices.rs) ----
+
+export const fileChoices = () => invoke<FileChoices>("file_choices");
+
+/** What is no longer to be kept goes at once. What has to be read again for the choices is read in the
+ *  background, and `onReadingAgain` says how far that is. */
+export const setFileChoices = (choices: FileReadingChoices) =>
+  invoke<void>("set_file_choices", { choices });
+
+export const onReadingAgain = (handler: (progress: ReadingAgain) => void): Promise<UnlistenFn> =>
+  listen<ReadingAgain>("files-read-again", (e) => handler(e.payload));
 
 // ---- Web search from chat (commands/web_search.rs) ----
 // The key goes one way, as above. The search itself is part of `sendMessage`, for the one message it was
@@ -2495,7 +2510,8 @@ export const turnMailRule = (id: number, on: boolean) => invoke<void>("turn_mail
 /** Forget a rule. The mail it moved stays where it is. */
 export const deleteMailRule = (id: number) => invoke<void>("delete_mail_rule", { id });
 
-/** Mark mails as opened in PM, or not. The mailbox isn't told. */
+/** Say that mails were read, or mark them unread. Their mailbox is told after, where PM may
+ *  ({@link MailAccount.can_mark}). */
 export const markMailOpened = (ids: number[], opened: boolean) =>
   invoke<void>("mark_mail_opened", { ids, opened });
 

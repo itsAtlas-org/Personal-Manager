@@ -2125,23 +2125,10 @@ impl SidecarManager {
     /// `ocr_text` alone cannot tell "the component broke" from "this image holds no text".
     pub fn analyze_image(&self, path: &Path, run_ocr: bool) -> Result<ImageAnalysis> {
         guard_input_size(path)?;
-        let ask = || {
-            self.request(
-                "analyze_image",
-                json!({ "path": path.to_string_lossy(), "run_ocr": run_ocr }),
-            )
-        };
-        let mut result = ask()?;
-        // Most of it was hard to read, and the model for Hindi isn't here: fetch it once and look again.
-        // Without it, or without the network, the photo keeps what was read.
-        if result["hindi_missing"].as_bool() == Some(true)
-            && !self.hindi_asked.swap(true, Ordering::Relaxed)
-        {
-            match self.fetch_model("read_hindi", &Value::Null) {
-                Ok(()) => result = ask()?,
-                Err(e) => eprintln!("photos: no model for reading Hindi ({e})"),
-            }
-        }
+        let result = self.read_picture(
+            "analyze_image",
+            json!({ "path": path.to_string_lossy(), "run_ocr": run_ocr }),
+        )?;
         // Treat an empty string the same as a missing field, and drop any non-finite coordinate
         // rather than placing a photo at infinity on the map.
         let text_opt = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
@@ -2156,6 +2143,45 @@ impl SidecarManager {
             width: dim_opt(&result["width"]),
             height: dim_opt(&result["height"]),
         })
+    }
+
+    /// A request that recognises text in a picture. Where most of it was hard to read and the model for
+    /// Hindi isn't here, that is fetched once and the picture looked at again. Without it, or without the
+    /// network, it stays with what was read.
+    fn read_picture(&self, method: &str, params: Value) -> Result<Value> {
+        let result = self.request(method, params.clone())?;
+        if result["hindi_missing"].as_bool() == Some(true)
+            && !self.hindi_asked.swap(true, Ordering::Relaxed)
+        {
+            match self.fetch_model("read_hindi", &Value::Null) {
+                Ok(()) => return self.request(method, params),
+                Err(e) => eprintln!("photos: no model for reading Hindi ({e})"),
+            }
+        }
+        Ok(result)
+    }
+
+    /// The pages of a PDF that are pictures of text, counted from 0.
+    pub fn scanned_pages(&self, path: &Path) -> Result<Vec<usize>> {
+        guard_input_size(path)?;
+        let result = self.request("scanned_pages", json!({ "path": path.to_string_lossy() }))?;
+        Ok(result["scanned"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|n| usize::try_from(n.as_u64()?).ok())
+            .collect())
+    }
+
+    /// The text in the picture of one page of a PDF, as [`Self::analyze_image`] reads one in a photo and
+    /// with the same component. A page takes a second or more, so one is asked for at a time: a question
+    /// asked meanwhile is answered between two of them.
+    pub fn read_page(&self, path: &Path, page: usize) -> Result<String> {
+        let result = self.read_picture(
+            "read_page",
+            json!({ "path": path.to_string_lossy(), "page": page }),
+        )?;
+        Ok(result["text"].as_str().unwrap_or_default().to_string())
     }
 
     /// Parse a spreadsheet (`.xlsx`/`.csv`) into per-sheet structure for the dedicated ingest

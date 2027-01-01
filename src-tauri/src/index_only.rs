@@ -1211,19 +1211,29 @@ pub(crate) fn pointer_content_hash(source_id: &str, indexed_text: &str) -> Strin
 
 /// Chunk `indexed_text`, embed its leaves, and store it as the index-only document described by
 /// `meta` (no Markdown file). `meta.content_hash` must already be [`pointer_content_hash`] of the
-/// same text. Shared by register + Rebuild so the chunk → embed → index path lives once; the body
-/// bytes are never persisted (see [`crate::ingest::index_document`]'s index-only branch).
+/// same text. Shared by register + Rebuild so the chunk → embed → index path lives once. `whole`: it is
+/// the document's own text and not its summary, so as much of it is kept as the person chose
+/// ([`crate::kept_text`]).
 fn embed_and_index(
     state: &AppState,
     gateway: &ModelGateway<'_>,
     indexed_text: &str,
     meta: &DocMeta,
+    whole: bool,
 ) -> Result<ingest::Document> {
     let chunks = ingest::split_document(gateway, indexed_text, &meta.title, &meta.content_hash)?;
     let texts = ingest::leaf_embed_texts(&chunks);
     let embeddings = gateway.embed_documents(&texts)?;
     ingest::check_embeddings(&embeddings, texts.len(), gateway.embedder().dimension)?;
-    ingest::index_document(state, meta, &chunks, &embeddings, None, None)
+    ingest::index_document(
+        state,
+        meta,
+        &chunks,
+        &embeddings,
+        None,
+        None,
+        whole.then_some(indexed_text),
+    )
 }
 
 /// Register a source as an index-only document: chunk + embed its body (fetched once), store the leaf
@@ -1373,7 +1383,7 @@ pub fn register_pointer(
         let conn = state.conn()?;
         crate::entities::resolve_project(&conn, &meta.project, false)?.is_some()
     };
-    let document = embed_and_index(state, gateway, body, &meta)?;
+    let document = embed_and_index(state, gateway, body, &meta, true)?;
     // The anchor location, recorded the moment the row lands (#710). Every index-only document has
     // one from birth, so `document_locations` is never a partial view of the library — the
     // connectors' known sets read it and nothing else, and a document missing from it would be
@@ -1628,7 +1638,7 @@ pub(crate) fn restore_item(
             source_size_bytes: None,
         },
     };
-    let document = embed_and_index(state, gateway, &summary, &meta)?;
+    let document = embed_and_index(state, gateway, &summary, &meta, false)?;
     // The anchor location, and every sibling the manifest carried (#710). Restoring the document
     // without them would leave every folded copy unknown to its connector, and the next sync of that
     // corpus would ingest the duplicate all over again — undoing the fold on the one path a user
@@ -2265,6 +2275,7 @@ fn commit_reembed(conn: &mut Connection, r: ReEmbedded<'_>, input: &PointerInput
     }
     crate::document_shapes::keep(&tx, doc_id, content_hash)?;
     ingest::replace_chunks(&tx, doc_id, chunks, embeddings, true, Some(summary))?;
+    crate::kept_text::note(&tx, doc_id, input.body.trim(), Some(new_content_hash))?;
     let now = ingest::iso_now(&tx)?;
     let anchor = anchor_id == source_id;
     // The source facts ride along. This statement used to update the hash, summary and title and

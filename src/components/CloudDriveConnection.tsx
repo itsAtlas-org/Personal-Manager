@@ -129,7 +129,7 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     blurb: (
       <>
         {sayWith(
-          "Lets PM search your Drive files, read-only. PM keeps a searchable pointer and a short summary of each, and an encrypted copy of the files you open, which you can change under <b3>Copies on this computer</b3>. When you ask about a file, PM reads it in Drive and gives the matching parts to the AI you chat with. An account indexes your <b>My Drive</b> by default. Open its scope to add <b2>shared drives</b2> (by folder, unless you choose otherwise).",
+          "Lets PM search your Drive files, read-only. PM keeps a searchable pointer and a short summary of each, as much of its text as you choose in Settings, under Search, and an encrypted copy of the files you open, which you can change under <b3>Copies on this computer</b3>. When you ask about a file, PM reads it in Drive and gives the matching parts to the AI you chat with. An account indexes your <b>My Drive</b> by default. Open its scope to add <b2>shared drives</b2> (by folder, unless you choose otherwise).",
           {
             b: (c) => <strong>{c}</strong>,
             b2: (c) => <strong>{c}</strong>,
@@ -184,7 +184,7 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     blurb: (
       <>
         {sayWith(
-          "Lets PM search your OneDrive files, read-only. PM keeps a searchable pointer and a short summary of each, and an encrypted copy of the files you open, which you can change under <b3>Copies on this computer</b3>. When you ask about a file, PM reads it there and gives the matching parts to the AI you chat with. An account indexes your whole OneDrive by default. Open its scope to index only the <b>folders you choose</b>.",
+          "Lets PM search your OneDrive files, read-only. PM keeps a searchable pointer and a short summary of each, as much of its text as you choose in Settings, under Search, and an encrypted copy of the files you open, which you can change under <b3>Copies on this computer</b3>. When you ask about a file, PM reads it there and gives the matching parts to the AI you chat with. An account indexes your whole OneDrive by default. Open its scope to index only the <b>folders you choose</b>.",
           {
             b: (c) => <strong>{c}</strong>,
             b3: (c) => <strong>{c}</strong>,

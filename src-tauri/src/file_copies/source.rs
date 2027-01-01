@@ -10,6 +10,7 @@ use rusqlite::Connection;
 use tauri::AppHandle;
 
 use crate::error::{Error, Result};
+use crate::file_reading::How;
 use crate::{drive, onedrive, AppState};
 
 /// The places of cloud files in `document_locations l`.
@@ -96,11 +97,13 @@ impl Source {
     }
 
     /// The text PM indexes of a file.
-    pub async fn text(&self, state: &AppState, file: &Remote) -> Result<Option<String>> {
+    pub async fn text(&self, state: &AppState, file: &Remote, how: &How) -> Result<Option<String>> {
         match (self, file) {
-            (Self::Google(key), Remote::Google(file)) => drive::fetch_body(state, key, file).await,
+            (Self::Google(key), Remote::Google(file)) => {
+                drive::fetch_body(state, key, file, how).await
+            }
             (Self::OneDrive(key), Remote::OneDrive(item)) => {
-                onedrive::fetch_body(state, key, item).await
+                onedrive::fetch_body(state, key, item, how).await
             }
             _ => Err(mixed_up()),
         }
