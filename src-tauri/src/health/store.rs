@@ -120,7 +120,8 @@ impl Taken {
     }
 }
 
-/// Keep what `source` says. All of it or, when something fails, nothing.
+/// Keep what `source` says by itself. PM's own callers have more to write in the same step: [`take_in`].
+#[cfg(test)]
 pub fn take(conn: &Connection, source: &Source, batch: &Batch, now: i64) -> Result<Taken> {
     let tx = conn.unchecked_transaction()?;
     let taken = take_in(&tx, source, batch, now)?;
@@ -128,7 +129,7 @@ pub fn take(conn: &Connection, source: &Source, batch: &Batch, now: i64) -> Resu
     Ok(taken)
 }
 
-/// [`take`] inside a transaction of the caller's.
+/// Keep what `source` says, inside the caller's transaction: all of it or, when something fails, nothing.
 pub fn take_in(
     tx: &rusqlite::Transaction<'_>,
     source: &Source,
