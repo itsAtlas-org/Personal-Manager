@@ -2118,6 +2118,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Events you asked PM to remind you of, with who is coming. Set it in an event's details in the Calendar: on the day, or up to a month before. A name opens that person. Got it puts the line away; a repeating event comes back the next time. PM doesn't send notifications outside its window, and your calendar's own notifications stay as they are.",
     ),
   },
+  "adds-up": {
+    title: say("What adds up"),
+    body: say(
+      "Facts that say little alone and something together: a mail nobody has answered and a task due soon that it is about, somebody you meet and what you owe them, something not started and a full calendar until then. PM finds them by fixed rules, without AI, in your tasks, calendar, people and mail, and nobody else gets to see them. Click a name to check it. Not today puts a line away until tomorrow; Got it until something about it changes. Switch them off under Panels.",
+    ),
+  },
   "focus-strip": {
     title: say("Line of the day"),
     body: say(

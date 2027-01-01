@@ -379,6 +379,11 @@ export const MAY_NAME_ADDRESS_BOOK = [
     "who a task is for, by name, for its row, its editor and a person's record: the user's own eyes",
   ],
   [
+    "src-tauri/src/commands/adds_up.rs",
+    "the reminders on Focus that put facts together: who an unanswered mail is with, who a task is for and who comes to a meeting, by name, for the user's own eyes",
+  ],
+  ["src-tauri/src/commands/adds_up_tests.rs", "its tests, which save invented people"],
+  [
     "src-tauri/src/commands/snapchat.rs",
     "the Snapchat import: which friends PM knows already, and the ones the person ticked, for the user's own eyes",
   ],
@@ -407,7 +412,9 @@ const ICLOUD_HOST = /icloud\.com/;
  *  through the mods' API and a connected app's `tasks` tool, and neither may start to carry a person. */
 const ON_A_TASK = /\btask_people\b/;
 const ON_A_TASK_COMMANDS = /\b(people_on_tasks|change_people_on_task|open_tasks_of_person)\b/;
-const SHIPPED_ONLY = new Set([ICLOUD_HOST, ON_A_TASK]);
+/** The reminders that put facts together (#148): each is made of names, of mail and of who a task is for. */
+const WHAT_ADDS_UP = /\badds_up::|\bwhat_adds_up\b/;
+const SHIPPED_ONLY = new Set([ICLOUD_HOST, ON_A_TASK, WHAT_ADDS_UP]);
 
 /** What a model path (or a mod, or the MCP server) must never name. */
 const FORBIDDEN_ON_MODEL_PATH = [
@@ -419,6 +426,7 @@ const FORBIDDEN_ON_MODEL_PATH = [
   [/\bpeople_icloud\b/, "the Apple Contacts core"],
   [ON_A_TASK, "who a task is for"],
   [ON_A_TASK_COMMANDS, "the commands for who a task is for"],
+  [WHAT_ADDS_UP, "the reminders that put facts together"],
   ...COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
   ...ICLOUD_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
   ...MICROSOFT_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),

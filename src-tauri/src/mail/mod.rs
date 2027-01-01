@@ -1049,10 +1049,13 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 26] = [
+        const MAY: [&str; 28] = [
             "mail/",
             "assistant/mail_found.rs",
             "assistant/mail_found_tests.rs",
+            // The reminders on Focus that put facts together, for the person's eyes alone.
+            "commands/adds_up.rs",
+            "commands/adds_up_tests.rs",
             "commands/calendars.rs",
             "commands/mail.rs",
             "commands/mail_bookings.rs",

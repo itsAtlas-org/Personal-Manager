@@ -111,7 +111,10 @@ export function useTargetOpener(open: (href: string) => void): void {
 /** The address of a mail, for a link of PM's own to it. */
 export const mailHref = (id: number) => `${TARGET_PREFIX}mail/${id}`;
 
-/** The same for one that is only at Google. */
+/** The address of a person's page. */
+export const personHref = (uid: string) => `${TARGET_PREFIX}person/${uid}`;
+
+/** The address of a mail or an event that is only at Google. */
 export const onlineHref = (url: string) => `${TARGET_PREFIX}online/${encodeURIComponent(url)}`;
 
 /** Open the thing at an address PM wrote. */

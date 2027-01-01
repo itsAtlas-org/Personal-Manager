@@ -92,6 +92,8 @@ function fixture(extra = {}) {
     "src-tauri/src/commands/mail_people_tests.rs": `use crate::people::merge;`,
     "src-tauri/src/commands/event_people.rs": `use crate::people::on_events;`,
     "src-tauri/src/commands/task_people.rs": `use crate::people::on_tasks;`,
+    "src-tauri/src/commands/adds_up.rs": `use crate::people::for_reminders;`,
+    "src-tauri/src/commands/adds_up_tests.rs": `use crate::people::create_person;`,
     "src-tauri/src/commands/snapchat.rs": `use crate::people::from_snapchat;`,
     "src-tauri/src/commands/mod.rs": `pub mod people;\npub use contacts_google::*;`,
     "src-tauri/src/db/migrations.rs": `// people::PROVIDERS`,
@@ -241,6 +243,21 @@ describe("contacts write fence", () => {
           [path]: `${gateway}#[cfg(test)]\nmod tests { const Q: &str = "task_people"; }`,
         }),
       ).toBe("");
+    }
+  });
+
+  it("keeps the reminders that put facts together off every model path, a mod and the MCP server", () => {
+    for (const path of ["src-tauri/src/mods/mcp/tools.rs", "src-tauri/src/model_1.rs"]) {
+      const gateway = path.includes("model_") ? "use crate::llm_gateway::complete;\n" : "";
+      for (const names of [
+        `use crate::adds_up::Reminder;`,
+        `fn f() { crate::commands::adds_up::reminders(&conn, now, true); }`,
+        `fn f() { what_adds_up(window, app); }`,
+      ]) {
+        expect(problems({ [path]: gateway + names })).toMatch(
+          /names the reminders that put facts together/,
+        );
+      }
     }
   });
 

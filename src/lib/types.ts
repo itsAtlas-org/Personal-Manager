@@ -4815,6 +4815,55 @@ export interface DueEventReminder {
   people: EventPerson[];
 }
 
+/** Somebody in People, as a reminder names them. Mirrors `Who` in src-tauri/src/adds_up.rs. */
+export interface AddsUpWho {
+  uid: string;
+  name: string;
+}
+
+/** One fact of a reminder that puts several together. Days are counted from today; an `href` is PM's own
+ *  address of the thing (`lib/targets`). Mirrors `Fact` there. */
+export type AddsUpFact =
+  | {
+      kind: "letter";
+      who: AddsUpWho;
+      waits: "you" | "them";
+      subject: string;
+      on: string;
+      days: number;
+      href: string;
+    }
+  | {
+      kind: "due";
+      title: string;
+      project: string | null;
+      on: string;
+      days: number;
+      begun: boolean;
+      href: string;
+    }
+  | { kind: "open"; title: string; href: string }
+  | {
+      kind: "meeting";
+      who: AddsUpWho;
+      title: string;
+      on: string;
+      start: string;
+      all_day: boolean;
+      days: number;
+      href: string;
+    }
+  | { kind: "more"; count: number }
+  | { kind: "booked"; minutes: number };
+
+/** Mirrors `Reminder` there. */
+export interface AddsUp {
+  key: string;
+  facts: AddsUpFact[];
+  /** Tomorrow is too late to do something about it. */
+  pressing: boolean;
+}
+
 /** A project's next linked meeting. Mirrors `NextMeeting` in src-tauri/src/projects.rs. */
 export interface NextMeeting {
   summary: string;
