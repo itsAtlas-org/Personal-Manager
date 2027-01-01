@@ -2905,10 +2905,11 @@ mod tests {
             .expect("a claim records the transfer");
         assert_eq!(transfer.from_sid.as_deref(), Some(stale));
         assert_eq!(transfer.to_sid, owner_sid_for_new_share());
+        // The message leaves the value out: CodeQL reads everything made from a passphrase as secret,
+        // this time of day included, and an assert message as a log.
         assert!(
             chrono::DateTime::parse_from_rfc3339(&transfer.at).is_ok(),
-            "the timestamp is RFC3339 so the UI can format it: {}",
-            transfer.at
+            "the timestamp is RFC3339 so the UI can format it"
         );
     }
 

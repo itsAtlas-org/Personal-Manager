@@ -15,14 +15,14 @@
 // and nobody is speaking.
 
 import { say } from "../../kit/lib/words";
-import type { TalkState } from "../focusTalk";
+import type { TalkState, ToneAt } from "../focusTalk";
 import { writeTimes } from "../format";
 import { joined } from "../../kit/dictation/field";
 import type { DictationEvent } from "../types";
 import { Ear, Mouth, type Engine } from "./engine";
 import { meant } from "./meant";
 import { asks, canUndo, isBusy, pressedBy, readOut } from "./screen";
-import { Sentences, sentencesOf } from "./sentences";
+import { Sentences, sentencesOf, type Spoken } from "./sentences";
 
 /** The Focus box, as the talk needs it. */
 export interface TalkBox {
@@ -242,9 +242,12 @@ export class Talk {
       this.set({ phase: "thinking", heard: asked, level: 0, spoke: false, company: null });
       let came: Came = "kept";
       await this.aloud(async (mouth) => {
-        if (doing === "welcome") mouth.say(say("You're welcome."));
+        if (doing === "welcome") mouth.say(say("You're welcome."), "warm");
         else if (doing === "ask") this.ask(mouth);
-        else came = await this.act(asked, mouth, over);
+        else {
+          mouth.prepare();
+          came = await this.act(asked, mouth, over);
+        }
       });
       if (over()) return;
       // They went on speaking before PM had begun to answer, so that was one line.
@@ -374,17 +377,18 @@ export class Talk {
 
     const sentences = new Sentences();
     const said: string[] = [];
-    const tell = (each: string[]) =>
-      each.forEach((sentence) => {
-        said.push(sentence);
-        mouth.say(writeTimes(sentence));
+    const tell = (each: Spoken[]) =>
+      each.forEach(({ text, tone }) => {
+        said.push(text);
+        mouth.say(writeTimes(text), tone);
       });
     let written = "";
+    let tones: ToneAt[] = [];
     const watching = box.answers.subscribe(() => {
-      const { running, words } = box.answers.now();
-      if (running === null || !words) return;
-      written = words;
-      tell(sentences.next(words));
+      const now = box.answers.now();
+      if (now.running === null || !now.words) return;
+      ({ words: written, tones } = now);
+      tell(sentences.next(written, false, tones));
     });
     // Whoever wants it no more may say so before the assistant has the line.
     const stopping = setInterval(() => {
@@ -406,8 +410,9 @@ export class Talk {
     if (isNew && !answer.web) {
       // PM may have put a name or a line where the model forgot one.
       const all = sentencesOf(answer.answer);
-      if (said.every((s, i) => s === all[i])) tell(all.slice(said.length));
-      else tell(sentences.next(written, true));
+      const left = sentences.next(written, true, tones);
+      const more = all.slice(said.length).map((text, i) => ({ text, tone: left[i]?.tone ?? null }));
+      tell(said.every((s, i) => s === all[i]) ? more : left);
     }
     const looking = lookups.some((l) => !before.lookups.some((b) => b.id === l.id));
     if (looking) mouth.say(say("I'm looking that up on the web. I'll tell you what I find."));
