@@ -10,9 +10,9 @@ import { formatNumber } from "../../../../src/kit/lib/format";
 import { say, sayCount } from "../../../../src/kit/lib/words";
 import { bring, type Taken } from "../anki/bring";
 import { foundIn } from "../anki/cards";
-import { signatureOf, type Found, type FoundSet } from "../anki/found";
+import { inParts, signatureOf, type Found, type FoundSet } from "../anki/found";
 import { AnkiError, openAnki, type AnkiFile, type Fault } from "../anki/package";
-import { foundInTable } from "../anki/table";
+import { foundInTable, wordsOf } from "../anki/table";
 import { newId } from "../lib/id";
 import { reasonOf } from "../lib/shelf";
 import type { RememberStore } from "../recall/store";
@@ -34,6 +34,8 @@ type Stage =
   | { is: "found"; found: Found; file: AnkiFile | null }
   | { is: "keeping"; done: number; all: number }
   | { is: "done"; taken: Taken };
+
+const GONE = say("PM can't get at that file. Check that it is still there, then choose it again.");
 
 /** A zip begins with these two letters. */
 const isZip = async (file: File): Promise<boolean> => (await file.slice(0, 2).text()) === "PK";
@@ -105,7 +107,9 @@ export function ImportDialog({ store, onClose }: { store: RememberStore; onClose
         });
       } else {
         if (file.size > TEXT_MOST) throw new AnkiError("too-big");
-        found = foundInTable(await file.text(), file.name.replace(/\.\w+$/, ""));
+        const text = wordsOf(new Uint8Array(await file.arrayBuffer()));
+        if (text === null) throw new AnkiError("not-anki");
+        found = foundInTable(text, file.name.replace(/\.\w+$/, ""));
       }
       if (found === null) return;
       if (found.sets.length === 0) {
@@ -116,12 +120,18 @@ export function ImportDialog({ store, onClose }: { store: RememberStore; onClose
         });
       } else {
         setWithout(new Set());
-        show({ is: "found", found, file: anki });
+        show({ is: "found", found: { ...found, sets: inParts(found.sets) }, file: anki });
       }
     } catch (error) {
       show({
         is: "choosing",
-        problem: error instanceof AnkiError ? FAULTS[error.fault] : FAULTS.damaged,
+        // What the browser itself says when a file was moved, or may not be read.
+        problem:
+          error instanceof AnkiError
+            ? FAULTS[error.fault]
+            : error instanceof DOMException
+              ? GONE
+              : FAULTS.damaged,
       });
     }
   };

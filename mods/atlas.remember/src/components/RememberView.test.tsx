@@ -434,7 +434,9 @@ describe("the pages where things are made", () => {
     expect(screen.getByText("3 cards · 1 is here already")).toBeTruthy();
     await press("Bring in 2 cards");
     expect(screen.getByText("2 cards are here.")).toBeTruthy();
-    expect(store.get().decks).toMatchObject([{ items: [{}, { front: "cat" }, { front: "hello" }] }]);
+    expect(store.get().decks).toMatchObject([
+      { items: [{}, { front: "cat" }, { front: "hello" }] },
+    ]);
   });
 });
 
@@ -459,6 +461,14 @@ describe("the first page", () => {
     expect(screen.getByText("About 5 minutes.")).toBeTruthy();
     await press("Only two minutes");
     expect(screen.getByText("6 left")).toBeTruthy();
+  });
+
+  it("opens the next page at its top", async () => {
+    await start([BIOLOGY()]);
+    const page = screen.getByRole("main");
+    page.scrollTop = 400;
+    await press("Flashcards");
+    expect(page.scrollTop).toBe(0);
   });
 });
 

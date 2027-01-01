@@ -8,10 +8,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { makeZip } from "../../../../src/kit/lib/testZip";
 import { foundIn, gapsOf } from "./cards";
-import { signatureOf, type Found } from "./found";
+import { inParts, signatureOf, type Found } from "./found";
 import { AnkiError, openAnki } from "./package";
 import { openDatabase } from "./sqlite";
-import { foundInTable } from "./table";
+import { foundInTable, wordsOf } from "./table";
 import { render } from "./template";
 
 const FILES = import.meta.glob("./testdata/*.apkg", {
@@ -231,6 +231,28 @@ describe("a table of words", () => {
       expect(found.empty).toBe(1);
     }
     expect(drafts(foundInTable("1 < 2\ttrue", "x"))).toMatchObject([{ front: "1 < 2" }]);
+  });
+
+  it("is read however it was written, and a picture is none", () => {
+    const bytes = (...all: number[]) => Uint8Array.from(all);
+    expect(wordsOf(bytes(0xff, 0xfe, 0xe3, 0, 9, 0))).toBe("\u00e3\t");
+    expect(wordsOf(bytes(0xfe, 0xff, 0, 0xe3, 0, 9))).toBe("\u00e3\t");
+    expect(wordsOf(bytes(0xc3, 0xa3, 9))).toBe("\u00e3\t");
+    expect(wordsOf(bytes(0xe3, 9))).toBe("\u00e3\t");
+    expect(wordsOf(bytes(0x89, 0x50, 0x4e, 0x47, 0, 0))).toBeNull();
+  });
+
+  it("comes as several sets when it has more cards than one holds", () => {
+    const lines = Array.from({ length: 20_001 }, (_, n) => `q${n}\ta${n}`).join("\n");
+    const { sets } = foundInTable(lines, "Words");
+    const parts = inParts(sets);
+    expect(parts.map(({ title, cards }) => [title, cards.length])).toEqual([
+      ["Words (1)", 9000],
+      ["Words (2)", 9000],
+      ["Words (3)", 2001],
+    ]);
+    expect(parts.flatMap(({ cards }) => cards)).toEqual(sets[0].cards);
+    expect(inParts(parts)).toEqual(parts);
   });
 
   it("knows a card that is here already by what it says", () => {

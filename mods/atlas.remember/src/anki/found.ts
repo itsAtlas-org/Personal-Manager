@@ -4,7 +4,9 @@
 // What a file holds, in Remember's own shapes, before anything of it is kept: the sets, their cards, and what had to stay
 // behind. Anki's package and a table of words (`cards.ts`, `table.ts`) both end here.
 
+import { clip } from "../recall/line";
 import type { Draft } from "../recall/store";
+import { ITEMS_MOST, TITLE_MOST } from "../recall/stored";
 import type { Asks, Item } from "../recall/types";
 
 export interface FoundCard {
@@ -32,6 +34,20 @@ export interface Found {
   noPicture: number;
   noSound: number;
 }
+
+/** Not quite as many as a set holds, so that what is added to that deck later has room too. */
+const PART = ITEMS_MOST * 0.9;
+
+/** A deck with more cards than a set holds becomes several sets. */
+export const inParts = (sets: readonly FoundSet[]): FoundSet[] =>
+  sets.flatMap(({ title, cards }) =>
+    cards.length <= ITEMS_MOST
+      ? [{ title, cards }]
+      : Array.from({ length: Math.ceil(cards.length / PART) }, (_, at) => ({
+          title: `${clip(title, TITLE_MOST - 5)} (${at + 1})`,
+          cards: cards.slice(at * PART, (at + 1) * PART),
+        })),
+  );
 
 /** The same card twice is one: what it says, without who says it or which pictures it has. */
 export function signatureOf(card: Draft | Item): string | null {

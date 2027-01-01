@@ -13,6 +13,7 @@ import {
   readPeoplePicked,
   type PickedPerson,
 } from "../../../../src/kit/peoplePick";
+import { formatNumber } from "../../../../src/kit/lib/format";
 import { say } from "../../../../src/kit/lib/words";
 import {
   askForDocument,
@@ -258,7 +259,7 @@ export function createStore(env: StoreEnv) {
   const addDeck = (draft: DeckDraft): string | null => {
     if (!state.ready || state.locked) return null;
     if (state.decks.length >= DECKS_MOST) {
-      set({ notice: say("Remember holds up to {most} sets.", { most: DECKS_MOST }) });
+      set({ notice: say("Remember holds up to {most} sets.", { most: formatNumber(DECKS_MOST) }) });
       return null;
     }
     const id = env.newId();
@@ -277,8 +278,8 @@ export function createStore(env: StoreEnv) {
     if (!isFull && count(state.decks) + more <= ALL_MOST) return true;
     set({
       notice: isFull
-        ? say("A set holds up to {most} things.", { most: ITEMS_MOST })
-        : say("Remember holds up to {most} things.", { most: ALL_MOST }),
+        ? say("A set holds up to {most} things.", { most: formatNumber(ITEMS_MOST) })
+        : say("Remember holds up to {most} things.", { most: formatNumber(ALL_MOST) }),
     });
     return false;
   };
@@ -360,7 +361,11 @@ export function createStore(env: StoreEnv) {
         count(state.decks) + all > ALL_MOST
         ? say(
             "Remember holds up to {sets} sets, {items} things in each, and {most} in all. Take fewer.",
-            { sets: DECKS_MOST, items: ITEMS_MOST, most: ALL_MOST },
+            {
+              sets: formatNumber(DECKS_MOST),
+              items: formatNumber(ITEMS_MOST),
+              most: formatNumber(ALL_MOST),
+            },
           )
         : null;
     },

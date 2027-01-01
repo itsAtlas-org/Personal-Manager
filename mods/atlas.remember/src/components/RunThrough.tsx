@@ -78,6 +78,7 @@ export function RunThrough({
           <Canvas
             id={point.frontPicture}
             label={walk ? say("Your photo of this place") : say("The picture of this card")}
+            fits
           />
         )}
         {open && (

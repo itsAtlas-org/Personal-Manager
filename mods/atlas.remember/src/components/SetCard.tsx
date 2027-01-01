@@ -9,15 +9,16 @@ import { progressOf } from "../recall/cards";
 import type { Deck } from "../recall/types";
 import { whenText } from "./words";
 
-/** From what sits to what is new: one colour that fades, so the order shows without knowing the colours. */
+/** From what sits to what is new: one colour that fades into the card, so the order shows without knowing the
+ *  colours, in every look. */
 export const PARTS = [
   { part: "sure", fill: "bg-accent", label: say("sits well") },
   {
     part: "some",
-    fill: "bg-[color-mix(in_oklab,var(--accent)_45%,var(--surface))]",
+    fill: "bg-[color-mix(in_oklab,var(--accent)_55%,var(--panel))]",
     label: say("on the way"),
   },
-  { part: "none", fill: "bg-border2", label: say("new") },
+  { part: "none", fill: "bg-[color-mix(in_oklab,var(--ink)_16%,var(--panel))]", label: say("new") },
 ] as const;
 
 export const Legend = () => (

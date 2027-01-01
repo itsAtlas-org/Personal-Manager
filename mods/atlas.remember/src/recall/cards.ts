@@ -256,21 +256,22 @@ export function timesOf(deck: Deck, now: number): Timed[] {
   return cards.map((card) => ({ card, due: later.get(cardKey(card)) ?? dueOf(card) }));
 }
 
-/** Everything that is still asked, by when it comes. Two questions about one person don't follow each other: the
- *  first would give the second away, so the later one waits for its turn at the end of the same moment. Of what
- *  waits already, a set that is needed within a week comes first. */
+/** Everything that is still asked, by when it comes. Of what waits already, a set that is needed within a week comes
+ *  first. One question about a thing gives the other way round away, so that one waits until the others needed as soon
+ *  were asked. */
 export function timed(decks: readonly Deck[], now: number): Timed[] {
   const all = decks.filter((deck) => isAsked(deck, now)).flatMap((deck) => timesOf(deck, now));
-  const second = ({ card }: Timed) => (card.kind === "name" || card.kind === "front" ? 1 : 0);
   const needed = ({ card: { deck } }: Timed) =>
     deck.when === null ? now + SOON_MS : Math.min(startOf(deck.when), now + SOON_MS);
-  return all.sort((a, b) =>
-    a.due <= now && b.due <= now
-      ? second(a) - second(b) || needed(a) - needed(b) || a.due - b.due
-      : a.due - b.due,
-  );
+  const isTurned = ({ kind }: Card) => kind === "name" || kind === "front";
+  const waits = all.filter(({ due }) => due <= now);
+  const begin = new Set(waits.flatMap(({ card }) => (isTurned(card) ? [] : [card.item.id])));
+  const second = ({ card }: Timed) => (isTurned(card) && begin.has(card.item.id) ? 1 : 0);
+  return [
+    ...waits.sort((a, b) => needed(a) - needed(b) || second(a) - second(b) || a.due - b.due),
+    ...all.filter(({ due }) => due > now).sort((a, b) => a.due - b.due),
+  ];
 }
-
 export const dueNow = (decks: readonly Deck[], now: number): Card[] =>
   timed(decks, now)
     .filter(({ due }) => due <= now)

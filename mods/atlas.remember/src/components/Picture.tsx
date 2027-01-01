@@ -23,12 +23,15 @@ export function Canvas({
   id,
   label,
   low = false,
+  fits = false,
   children,
 }: {
   id: string;
   label: string;
   /** No higher than a few lines: on Focus, and in a form. */
   low?: boolean;
+  /** In a low window it leaves room for the buttons under it. */
+  fits?: boolean;
   children?: ReactNode;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -64,7 +67,7 @@ export function Canvas({
           aria-label={label}
           className={cn(
             "block h-auto w-auto max-w-full rounded-[var(--radius-sm)]",
-            low ? "max-h-40" : "max-h-[26rem]",
+            low ? "max-h-40" : fits ? "max-h-[min(26rem,45vh)]" : "max-h-[26rem]",
           )}
         />
         {state === "there" && children}
@@ -80,6 +83,7 @@ export function Picture({ shown: { id, covered, asked }, low }: { shown: Shown; 
     <Canvas
       id={id}
       low={low}
+      fits
       label={
         asked === null
           ? say("The picture of this card")

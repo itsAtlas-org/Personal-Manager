@@ -23,6 +23,24 @@ const SEPARATORS: Record<string, string> = {
 };
 const GUESSES = ["\t", ";", ",", "|"];
 
+/** The file's words, or null when it has none, like a picture. Excel writes UTF-16 or the signs of old Windows too. */
+export function wordsOf(bytes: Uint8Array<ArrayBuffer>): string | null {
+  const [first, second] = bytes;
+  const as = (encoding: string, fatal = false) =>
+    new TextDecoder(encoding, { fatal }).decode(bytes);
+  let text: string;
+  if (first === 0xff && second === 0xfe) text = as("utf-16le");
+  else if (first === 0xfe && second === 0xff) text = as("utf-16be");
+  else {
+    try {
+      text = as("utf-8", true);
+    } catch {
+      text = as("windows-1252");
+    }
+  }
+  return text.includes("\0") ? null : text;
+}
+
 /** The one that stands in most of the first lines. */
 function guessed(text: string): string {
   const lines = text

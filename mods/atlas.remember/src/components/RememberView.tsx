@@ -3,7 +3,7 @@
 
 // The page in its tab: what there is today, the pages where things are made, one set, or a sitting.
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Callout, cn } from "../../../../src/kit";
 import { useNowTick } from "../../../../src/kit/lib/useNowTick";
 import { say, sayCount } from "../../../../src/kit/lib/words";
@@ -55,6 +55,11 @@ export function RememberView({ store }: { store: RememberStore }) {
   useNowTick();
   const now = Date.now();
   const [place, setPlace] = useState<Place>({ at: "home" });
+  // Each page begins at its top, however far down the one before it was.
+  const page = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (page.current !== null) page.current.scrollTop = 0;
+  }, [place]);
   /** The set that what is made goes into, on every page. */
   const [into, setInto] = useState<string | null>(null);
   const home = () => setPlace({ at: "home" });
@@ -73,7 +78,7 @@ export function RememberView({ store }: { store: RememberStore }) {
     }
   };
 
-  const page = () => {
+  const shown = () => {
     if (!ready) return <p className="text-sm text-ink3">{say("Opening what you remember…")}</p>;
     if (locked) {
       return (
@@ -212,6 +217,7 @@ export function RememberView({ store }: { store: RememberStore }) {
 
   return (
     <main
+      ref={page}
       aria-label={say("Remember")}
       className="pm-scrollbars min-h-0 flex-1 overflow-y-auto"
       tabIndex={-1}
@@ -236,7 +242,7 @@ export function RememberView({ store }: { store: RememberStore }) {
             ))}
           </nav>
         )}
-        <div className="flex min-h-0 flex-1 flex-col">{page()}</div>
+        <div className="flex min-h-0 flex-1 flex-col">{shown()}</div>
       </div>
       {paper !== null && (
         <TakeDialog

@@ -113,6 +113,28 @@ export function WalkPage({
           ))}
         </ol>
       )}
+      {deck !== undefined && others.length > 0 && free.length > 0 && (
+        <section className="space-y-2">
+          <p className="text-sm text-ink2">
+            {say("This set has points that stand nowhere yet. They can take the next places.")}
+          </p>
+          <Button
+            onClick={() => {
+              others
+                .slice(0, free.length)
+                .forEach((point, at) =>
+                  store.editCard(point.id, { ...pointOnly(point), place: free[at] }),
+                );
+            }}
+          >
+            {sayCount(
+              Math.min(others.length, free.length),
+              "Put {n} point on the way",
+              "Put {n} points on the way",
+            )}
+          </Button>
+        </section>
+      )}
       <form
         noValidate
         className="max-w-xl space-y-4"
@@ -197,28 +219,6 @@ export function WalkPage({
           {say("Add the stop")}
         </Button>
       </form>
-      {deck !== undefined && others.length > 0 && free.length > 0 && (
-        <section className="space-y-2">
-          <p className="text-sm text-ink2">
-            {say("This set has points that stand nowhere yet. They can take the next places.")}
-          </p>
-          <Button
-            onClick={() => {
-              others
-                .slice(0, free.length)
-                .forEach((point, at) =>
-                  store.editCard(point.id, { ...pointOnly(point), place: free[at] }),
-                );
-            }}
-          >
-            {sayCount(
-              Math.min(others.length, free.length),
-              "Put {n} point on the way",
-              "Put {n} points on the way",
-            )}
-          </Button>
-        </section>
-      )}
       {editing !== null && (
         <CardDialog
           item={editing}

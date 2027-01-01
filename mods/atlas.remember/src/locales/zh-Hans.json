@@ -150,6 +150,7 @@
   "Otherwise it stops by itself, and you can still look at it.": "否则会自动停止，你仍然可以查看。",
   "Otherwise only the part that is asked is covered, and you see the rest.": "否则只遮住被问的部分，其余可见。",
   "Over": "已结束",
+  "PM can't get at that file. Check that it is still there, then choose it again.": "PM 无法打开该文件。请确认它还在原处，然后重新选择。",
   "PM didn't answer.": "PM 没有响应。",
   "PM didn't answer. Close this tab and open Remember again.": "PM 没有响应。请关闭此标签页，然后重新打开“记忆”。",
   "PM sent a document that Remember couldn't read.": "PM 发来的文档“记忆”无法读取。",

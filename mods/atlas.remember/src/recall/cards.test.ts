@@ -179,6 +179,18 @@ describe("new questions", () => {
       "cback",
     ]);
   });
+
+  it("leave room for the other way round in a set that is needed soon", () => {
+    const test = { start: new Date(at(5, 9)).toISOString(), allDay: false };
+    const soon = deck("s", [point("a", "a", "a!", { both: true })], { when: test });
+    const some = many(2);
+    expect(dueNow([some, soon], NOW).map(({ item, kind }) => item.id + kind)).toEqual([
+      "aback",
+      "afront",
+      "p0back",
+      "p1back",
+    ]);
+  });
 });
 
 it("the next two weeks count each question once, and name the sets that get a last look", () => {
