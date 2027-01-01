@@ -479,6 +479,12 @@ async fn refresh_briefing_now(app: &AppHandle, force: bool) -> Result<briefing::
         ) {
             return Ok(stored);
         }
+        drop(conn);
+        // Saving power: Refresh still writes one.
+        if llm_gateway::own_work_waits(app, Role::Assistant) {
+            retire_empty_day(app, &state)?;
+            return briefing::get_briefing(&*state.conn()?);
+        }
     }
 
     let (text, usage, served, meta) =

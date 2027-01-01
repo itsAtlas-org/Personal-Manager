@@ -22,6 +22,7 @@ import {
   Toggle,
 } from "../ui";
 import { SourceDot } from "../calendar/parts/SourceDot";
+import { useSavesOn } from "../../lib/powerSaving";
 import type { ProjectStatus } from "../../lib/types";
 import {
   sourceColors,
@@ -111,6 +112,7 @@ export function AccessibilitySettings() {
     accessibilityIsDefault,
     resetAccessibility,
   } = useTheme();
+  const still = useSavesOn("motion");
   // Per device, in localStorage rather than the theme: it is read at the key press, not applied to
   // the document.
   const characterShortcuts = useCharacterShortcuts();
@@ -223,7 +225,10 @@ export function AccessibilitySettings() {
         >
           {say("Motion")}
         </SectionLabel>
-        <SettingRow label={say("Animations")}>
+        <SettingRow
+          label={say("Animations")}
+          description={still ? say("Off for now, because PM is saving power.") : undefined}
+        >
           {(a11y) => (
             <SegmentedControl
               {...a11y}

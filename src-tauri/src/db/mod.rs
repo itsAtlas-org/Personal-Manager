@@ -121,10 +121,14 @@ pub fn embed_batch_for_ram(total_ram_gb: Option<f64>) -> usize {
 /// `/proc/meminfo` parse per document.
 static TOTAL_RAM_GB: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
 
-/// How long indexing should pause between files for the current speed setting (0 unless "gentle").
+/// How long indexing should pause between files for the current speed setting (0 unless "gentle", or
+/// while power saving is on).
 /// Cheap to read, so callers re-read it between files — flipping Fast/Gentle then takes effect on
 /// the very next file, even partway through a sync.
 pub fn indexing_pause_ms(conn: &Connection) -> u64 {
+    if crate::power_saving::on(crate::power_saving::Save::Files) {
+        return GENTLE_INDEX_PAUSE_MS;
+    }
     match get_setting(conn, INDEXING_SPEED_KEY) {
         Ok(Some(v)) if v == "gentle" => GENTLE_INDEX_PAUSE_MS,
         _ => 0,
@@ -141,6 +145,9 @@ pub fn indexing_pause_ms(conn: &Connection) -> u64 {
 /// library default inherited by omission. "Fast" now means the largest batch that is actually
 /// fastest ([`embed_batch_for_ram`]), which is both smaller and quicker.
 pub fn indexing_embed_batch(conn: &Connection) -> Option<usize> {
+    if crate::power_saving::on(crate::power_saving::Save::Files) {
+        return Some(GENTLE_EMBED_BATCH);
+    }
     match get_setting(conn, INDEXING_SPEED_KEY) {
         Ok(Some(v)) if v == "gentle" => Some(GENTLE_EMBED_BATCH),
         _ => Some(embed_batch_for_ram(

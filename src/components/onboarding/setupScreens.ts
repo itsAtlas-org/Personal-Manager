@@ -180,6 +180,13 @@ const CHAPTERS: readonly Chapter[] = [
           { tab: "accessibility", sections: ["sec-a11y-keys"] },
         ],
       },
+      {
+        id: "power",
+        from: "everything",
+        title: say("Should PM save power?"),
+        say: say("Worth it on a laptop. It is off until you choose it."),
+        parts: [{ tab: "power", sections: ["sec-power-saving", "sec-power-what"] }],
+      },
     ],
   },
   {
@@ -259,6 +266,7 @@ export const NOT_ASKED: Record<string, string> = {
   "sec-a11y-text": "reading",
   "sec-a11y-font": "reading",
   "sec-a11y-motion": "feel",
+  "sec-power-models": "battery",
   // Lists, tools and information: nothing to choose.
   "sec-general-setup": "this is it",
   "sec-ai-usage": "information; a limit is set beside its key",
@@ -269,6 +277,7 @@ export const NOT_ASKED: Record<string, string> = {
   "sec-assistant-apps": "a list",
   "sec-assistant-try": "a tool",
   "sec-ai-local-models": "a list",
+  "sec-power-more": "a list",
   "sec-localai-lifecycle": "a detail",
   "sec-data-remove": "a tool",
   "sec-data-license": "information",

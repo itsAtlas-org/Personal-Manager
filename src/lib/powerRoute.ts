@@ -16,7 +16,14 @@
 import { directInfo, hasTiers, isDirect, providerName } from "./directProviders";
 import type { LocalRole } from "./localModelState";
 import { inOllamaCloud, localModelWords } from "./ollamaCloud";
-import type { LocalLlmStatus, PowerBlocked, PowerRoleView, PowerScope, PowerView } from "./types";
+import type {
+  LocalLlmConfig,
+  LocalLlmStatus,
+  PowerBlocked,
+  PowerRoleView,
+  PowerScope,
+  PowerView,
+} from "./types";
 import { say, sayCount, sayList } from "../kit/lib/words";
 
 /** The locked phrase for what moving to the cloud buys. Never "stops draining your battery". */
@@ -25,7 +32,50 @@ export const REDUCES_POWER = say("reduces power use by not running inference on 
 /** The level that means "as soon as it is unplugged" (power.rs `ANY_CHARGE`). */
 export const ANY_CHARGE = 100;
 /** The charges a move is offered at. The backend clamps to 80. */
-export const LEVELS = [80, 60, 40, 20] as const;
+const LEVELS = [80, 60, 40, 20] as const;
+
+/** The one list of when. Unplugged at any charge comes first; a stored charge that isn't offered is
+ *  shown as itself rather than snapping to a neighbour. */
+export function whenOptions(level: number, wait: number): { value: string; label: string }[] {
+  const waits = [5, 0];
+  if (level === ANY_CHARGE && !waits.includes(wait)) waits.push(wait);
+  const levels: number[] = [...LEVELS];
+  if (level > 0 && level !== ANY_CHARGE && !levels.includes(level)) {
+    levels.push(level);
+    levels.sort((a, b) => b - a);
+  }
+  return [
+    ...waits.map((w) => ({
+      value: `any:${w}`,
+      label: w === 0 ? say("At once") : sayCount(w, "After {n} second", "After {n} seconds"),
+    })),
+    ...levels.map((n) => ({ value: String(n), label: say("Only at {n}% charge or less", { n }) })),
+  ];
+}
+
+/**
+ * A role that reaches the local server AND has a model bound. Both halves are load-bearing.
+ * Without the routing half the "not measured yet" line fires for someone entirely on cloud, who
+ * has no local model to measure. Without the model half it fires for someone who flipped routing
+ * to local and left the select on "— no local model —": `role_local_model` returns null for an
+ * empty model, so the window would be null forever and the line would promise a reading that can
+ * never arrive, because the gateway treats an absent model as unconfigured.
+ */
+export const anyLocalRole = (config: LocalLlmConfig | null): boolean =>
+  (config?.chat_routing !== "cloud" && !!config?.chat_model?.trim()) ||
+  (config?.background_routing !== "cloud" && !!config?.background_model?.trim()) ||
+  (config?.assistant_routing !== "cloud" && !!config?.assistant_model?.trim());
+
+/** What is chosen, as one of {@link whenOptions}. */
+export const whenValue = (level: number, wait: number): string =>
+  level === ANY_CHARGE ? `any:${wait}` : String(level);
+
+/** One of {@link whenOptions}, as what is saved. A charge has no seconds to wait. */
+export const readWhen = (value: string): { level: number; wait?: number } =>
+  value.startsWith("any:")
+    ? { level: ANY_CHARGE, wait: Number(value.slice(4)) }
+    : { level: Number(value) };
+
 /** A role the policy may move. The assistant is one of its own here: it reads all of PM. */
 export type PowerRole = LocalRole | "assistant";
 
