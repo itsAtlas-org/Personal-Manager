@@ -72,7 +72,7 @@ impl Area {
             Kind::Mail => Area::Mail,
             Kind::Health => Area::Health,
             Kind::Notes | Kind::Plan | Kind::PutAway | Kind::Work | Kind::Watched => return None,
-            Kind::Guide | Kind::Here | Kind::Public | Kind::Maker => return None,
+            Kind::Guide | Kind::Here | Kind::Troubles | Kind::Public | Kind::Maker => return None,
         })
     }
 

@@ -630,7 +630,8 @@ const ROUTE_SYSTEM: &str = "You are the router for PM's focus box: the user type
      - \"both\": a question that needs the web AND something the user keeps, such as the weather at one of \
        their events or the opening hours of a place in their tasks (\"will it rain at my launch?\").\n\
      - \"app\": a question about PM itself, this app: how to do something in it, where something is, \
-       what is on, installed or connected (\"where are backups?\", \"is web search on?\").\n\
+       what is on, installed or connected, or why something in it failed or doesn't work \
+       (\"where are backups?\", \"is web search on?\", \"why didn't Drive sync?\").\n\
      - \"idea\": the user wants PM itself to have or do something new, or asks what is coming to PM \
        (\"I wish PM had a timer\", \"what's coming to PM?\"). Also a line that adds to such a wish in the line before it.\n\
      - \"edit\": the user wants to open a project (\"open Harbour\"), or to change a project or \
@@ -836,6 +837,13 @@ pub fn parse_route(
             }
             None => FocusRoute::Unclear,
         },
+        // A code of PM's is PM's to explain.
+        Some("ask" | "both") if crate::assistant::pm_troubles::names_a_code(original) => {
+            FocusRoute::AboutPm {
+                text: original.trim().to_string(),
+                idea: false,
+            }
+        }
         Some("ask") => FocusRoute::Ask {
             text: original.trim().to_string(),
         },

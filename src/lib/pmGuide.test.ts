@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SETTINGS_TABS } from "../components/settings/registry";
 import { HELP } from "./help";
+import { HELP_WORDS } from "./helpWords";
 import { setMoreLanguages } from "./moreLanguages";
 import { CORE_NAV } from "./nav";
 import { placeOfHelp, pmGuide, readPlace, wayTo } from "./pmGuide";
@@ -67,6 +68,12 @@ describe("what the assistant is told about PM", () => {
     expect(part?.way).toBe("Settings → Look → How much shows");
     for (const word of ["stop showing", "which AI models you are using", "sidebar", "Hiding"])
       expect(part?.text).toContain(word);
+  });
+
+  it("passes the words people ask with along, each for a help entry there is", () => {
+    expect(Object.keys(HELP_WORDS).filter((id) => !(id in HELP))).toEqual([]);
+    const voice = pmGuide("standard").parts.find((p) => p.text === HELP["settings-voice-by"].body);
+    expect(voice?.words).toContain("dictate");
   });
 
   it("still finds the files to review from a link to the tab they had", () => {

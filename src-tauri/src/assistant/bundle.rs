@@ -55,11 +55,13 @@ pub enum Kind {
     Mail,
     /// Steps, sleep and workouts, for a question in the Focus box alone ([`super::health_found`]).
     Health,
-    /// What PM says about itself, for a question about PM (#1478). None of the next four is in the daily
+    /// What PM says about itself, for a question about PM (#1478). None of the next five is in the daily
     /// bundle, and no chat sees them.
     Guide,
     /// What is on, installed and connected on this computer.
     Here,
+    /// What went wrong in it lately, by PM's own record ([`super::pm_troubles`]).
+    Troubles,
     /// PM's public list on GitHub.
     Public,
     /// What says that the person makes PM themselves.
@@ -107,6 +109,7 @@ impl Kind {
             Kind::Health => "Health figures",
             Kind::Guide => "How PM works",
             Kind::Here => "On this computer",
+            Kind::Troubles => "What went wrong in PM lately",
             Kind::Public => "PM's public list",
             Kind::Maker => "Whether the user makes PM",
         }
@@ -125,6 +128,7 @@ impl Kind {
             Kind::Guide => 40,
             Kind::Public => 22,
             Kind::Here => 18,
+            Kind::Troubles => 24,
             Kind::Maker => 10,
         }
     }
@@ -134,7 +138,7 @@ impl Kind {
         match self {
             Kind::Passages => 2_400,
             Kind::People | Kind::Mail => 1_200,
-            Kind::Chats | Kind::Documents | Kind::Watched | Kind::Health => 600,
+            Kind::Chats | Kind::Documents | Kind::Watched | Kind::Health | Kind::Troubles => 600,
             Kind::Guide => 1_000,
             Kind::Pinboard => 400,
             Kind::Mods => 200,

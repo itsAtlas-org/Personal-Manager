@@ -4,6 +4,9 @@ When part of PM fails in a way worth pinpointing, it shows a short **diagnostic 
 `SBX-2104`. These codes are **stable** — quoting one in a bug report maps it to the exact spot in
 the code, which turns "it didn't work" into something we can find and fix quickly.
 
+You can also type a code into the Focus box: PM's assistant says what it means, and what PM has recorded
+around it.
+
 **When you see a code, include it** — verbatim, with the message next to it and your operating
 system — in your report. For a normal bug, open a GitHub issue; for a **security vulnerability**,
 follow [`SECURITY.md`](SECURITY.md) instead of opening a public issue.

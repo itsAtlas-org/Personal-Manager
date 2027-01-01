@@ -1436,12 +1436,6 @@ export const setRetrievalK = (k: number) => invoke<void>("set_retrieval_k", { k 
 export const setRetrievalConfidenceThreshold = (threshold: number | null) =>
   invoke<void>("set_retrieval_confidence_threshold", { threshold });
 
-/** Ask the background model to diagnose a retrieval symptom from the user's own explain state
- *  (card 7H). RECOMMEND-only: it returns plain-text advice and never changes any setting — the
- *  user makes any change themselves via the depth slider. */
-export const retrievalDiagnose = (symptom: string, query: string, explain: DevRetrievalExplain) =>
-  invoke<string>("retrieval_diagnose", { symptom, query, explain });
-
 // --- Archivist: sorting review & organisation (Step 4) ---
 
 /** Every tag in the registry — projects and free-form labels — with its kind and use count (#276).

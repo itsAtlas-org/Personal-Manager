@@ -630,7 +630,7 @@ monday tuesday wednesday thursday friday saturday sunday january february march 
 september october november december";
 
 /// A word without its plural, so "flights" finds "flight". English, and only where it is safe.
-fn stem(word: &str) -> &str {
+pub(super) fn stem(word: &str) -> &str {
     let long = word.len() > 3 && word.is_ascii();
     match word.strip_suffix('s') {
         Some(one) if long && !one.ends_with(['s', 'u', 'i']) => one,
