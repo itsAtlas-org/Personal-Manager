@@ -7,7 +7,6 @@
 
 import { useLayoutEffect, useMemo, useState } from "react";
 
-import { IndexingSpeedControl } from "../ConnectorsSettings";
 import { type SettingsFeatures, type SettingsTab } from "../settings/registry";
 import { sectionIconStyles } from "../settings/sectionIcons";
 import { SettingsPage } from "../settings/SettingsPage";
@@ -73,27 +72,20 @@ export function SettingsStep({
         className="setup-set pm-set pm-settings-page"
         data-layout="board"
         data-parts={parts.length}
-        data-column={screen.column || undefined}
+        data-column={!screen.wide || undefined}
         data-count={there}
       >
         {parts.map(({ tab }) => (
           <div key={tab} className="setup-set-part pm-set-content">
-            {tab === "connectors" ? (
-              // The page's one setting that isn't an account; the accounts have a step of their own.
-              <IndexingSpeedControl
-                value={indexing.speed}
-                onChange={(s) => void indexing.change(s)}
-              />
-            ) : (
-              <SettingsPage
-                tab={tab}
-                features={features}
-                indexing={indexing}
-                onTab={onTab}
-                onLocate={onSection}
-                onRunSetup={() => {}}
-              />
-            )}
+            <SettingsPage
+              tab={tab}
+              features={features}
+              indexing={indexing}
+              onTab={onTab}
+              onLocate={onSection}
+              onRunSetup={() => {}}
+              inSetup
+            />
           </div>
         ))}
       </div>

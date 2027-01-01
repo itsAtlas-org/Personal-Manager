@@ -109,6 +109,8 @@ pub const GOOGLE_TOKEN_LIVE_PREFIX: &str = "google_oauth_token_live::";
 /// agent's, which the client of PM's other connections is not.
 const GOOGLE_LIVE_CLIENT_ID: &str = "google_live_client_id";
 const GOOGLE_LIVE_CLIENT_SECRET: &str = "google_live_client_secret";
+/// The same for Google Health (`<prefix><email>`), one blob per linked account.
+pub const GOOGLE_TOKEN_HEALTH_PREFIX: &str = "google_oauth_token_health::";
 /// Subscribed .ics feed URLs (the no-OAuth calendar path). These are secret bearer
 /// links, so the whole JSON list lives in the keychain, not the DB.
 const CALENDAR_ICS_FEEDS: &str = "calendar_ics_feeds";
@@ -1062,6 +1064,7 @@ pub fn token_key_for(provider: &str, service: &str, email: &str) -> Option<Strin
         ("google", "mail") => GOOGLE_TOKEN_MAIL_PREFIX,
         // One sign-in for all that may be searched live.
         ("google", "live" | "live_mail" | "live_calendar") => GOOGLE_TOKEN_LIVE_PREFIX,
+        ("google", "health") => GOOGLE_TOKEN_HEALTH_PREFIX,
         ("microsoft", "onedrive") => MICROSOFT_TOKEN_ONEDRIVE_PREFIX,
         ("microsoft", "calendar") => MICROSOFT_TOKEN_CALENDAR_PREFIX,
         ("microsoft", "contacts") => MICROSOFT_TOKEN_CONTACTS_PREFIX,
@@ -1495,6 +1498,10 @@ mod tests {
         assert_eq!(
             token_key_for("google", "mail", "mia@example.org").unwrap(),
             "google_oauth_token_mail::mia@example.org"
+        );
+        assert_eq!(
+            token_key_for("google", "health", "mia@example.org").unwrap(),
+            "google_oauth_token_health::mia@example.org"
         );
         assert_eq!(
             token_key_for("microsoft", "mail", "mia@example.org").unwrap(),

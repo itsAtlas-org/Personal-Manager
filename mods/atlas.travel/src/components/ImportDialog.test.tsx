@@ -5,7 +5,7 @@
 // Bringing in a Timeline file, as a person does. The zips are read.test.ts's. All of it is invented.
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BRITISH, setRegionLocale } from "../../../../src/kit/lib/region";
 import { connectPm } from "../lib/pm";
 import { memoryPm, type MemoryPm } from "../testing";
@@ -90,7 +90,7 @@ const keep = async () => {
 const stored = (key: string) => JSON.stringify(pm.storage.get(key)?.value);
 
 it("finds the trips, and keeps the ones that stay ticked, with only the towns", async () => {
-  press("Bring in past trips");
+  press("Bring in trips");
   await choose(timeline);
   expect(screen.getByText(/^Found 20 days in 3 towns\./)).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: /^Paris/ }));
@@ -110,7 +110,7 @@ it("finds the trips, and keeps the ones that stay ticked, with only the towns", 
 });
 
 it("keeps the exact spots when that is chosen, until they are to be forgotten", async () => {
-  press("Bring in past trips");
+  press("Bring in trips");
   fireEvent.click(screen.getByRole("radio", { name: /^The exact spot/ }));
   await choose(timeline);
   await keep();
@@ -126,14 +126,14 @@ it("keeps the exact spots when that is chosen, until they are to be forgotten", 
 });
 
 it("has the days again when the page is opened again, offers no trip twice, and deletes them", async () => {
-  press("Bring in past trips");
+  press("Bring in trips");
   await choose(timeline);
   await keep();
   store.close();
   cleanup();
   await show();
   expect(store.get().seen.size).toBe(20);
-  press("Bring in past trips");
+  press("Bring in trips");
   await choose(timeline);
   expect(screen.getByText(/no trip in them that isn't in Travel already/)).toBeTruthy();
   press("Cancel");
@@ -161,7 +161,7 @@ it("takes the country they were in the most as home, until they say another", as
     await pm.quiet();
   });
   expect(store.get().home).toBe("US");
-  press("Bring in past trips");
+  press("Bring in trips");
   await choose(timeline);
   await keep();
   expect(store.get()).toMatchObject({ home: "GB", homeGuessed: true });
@@ -175,7 +175,7 @@ it("takes the country they were in the most as home, until they say another", as
 });
 
 it("brings in a flight log, as trips of which the wrong ones are unticked", async () => {
-  press("Bring in past trips");
+  press("Bring in trips");
   const lines = [
     "Date,From,To,Flight_Number",
     "2026-03-10,LIS,LHR,XY305",
@@ -198,16 +198,58 @@ it("brings in a flight log, as trips of which the wrong ones are unticked", asyn
   expect(store.get().trips[0].journeys).toHaveLength(2);
   // Nothing was brought in from Google, so nothing says so.
   expect(screen.queryByText(/^From Google/)).toBeNull();
-  press("Bring in past trips");
+  press("Bring in trips");
   await chooseText(lines.split("\n").slice(0, 3).join("\n"), "flights.csv");
   expect(screen.getByText("Travel has every flight in the flight log already.")).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Keep them" }).disabled).toBe(true);
 });
 
 it("says what is wrong with a file, and another can be chosen", async () => {
-  press("Bring in past trips");
+  press("Bring in trips");
   await choose({ hello: 1 });
   expect(screen.getByText("That isn't a Timeline file from Google.")).toBeTruthy();
   await choose(timeline);
   expect(screen.getByRole("button", { name: "Keep them" })).toBeTruthy();
+});
+
+describe("Travel's own file", () => {
+  const file = (...trips: unknown[]) => ({ format: "pm-travel-trips", version: 1, trips });
+  const fjords = {
+    ...{ name: "Fjords", kind: "cruise", people: 2, from: "2009-05" },
+    places: [{ town: "Bergen", country: "Norway" }],
+    costs: [{ category: "transport", amount: 1200, currency: "EUR", what: "Cabin" }],
+  };
+
+  it("shows the trips before it keeps them, and what is wrong with the others", async () => {
+    press("Bring in trips");
+    const wrong = { name: "Skiing", from: "2010-13", costs: [{ amount: 5 }] };
+    await choose(file(fjords, { name: "Harbour", from: "2011" }, wrong));
+    expect(store.get().trips).toEqual([]);
+    const own = screen.getByRole("group", { name: /^Trips in Travel's file/ });
+    expect(own.textContent).toContain("FjordsMay 2009 · 1 place · 1 cost");
+    expect(screen.getByText(/2010-13/)).toBeTruthy();
+    expect(screen.getByText(/currency.* is missing/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Harbour/ }));
+    await keep();
+    expect(store.get().trips).toMatchObject([
+      { name: "Fjords", kind: "cruise", people: 2, known: "month", costs: [{ amount: 120000 }] },
+    ]);
+  });
+
+  it("skips what is there already", async () => {
+    press("Bring in trips");
+    await choose(file(fjords));
+    await keep();
+    press("Bring in trips");
+    await choose(file(fjords, { name: "Harbour", from: "2011" }));
+    expect(screen.queryByRole("checkbox", { name: /^Fjords/ })).toBeNull();
+    await keep();
+    expect(store.get().trips.map((t) => t.name)).toEqual(["Fjords", "Harbour"]);
+  });
+
+  it("of a newer Travel is not read", async () => {
+    press("Bring in trips");
+    await choose({ ...file(), version: 2 });
+    expect(screen.getByText(/newer/)).toBeTruthy();
+  });
 });

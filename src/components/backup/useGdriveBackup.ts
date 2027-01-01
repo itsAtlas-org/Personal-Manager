@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   backupGdriveConnect,
   backupGdriveDisconnect,
@@ -43,7 +44,10 @@ export function useGdriveBackup({
   // Google Drive destination (Drive v3 REST). `gdrive` = null while checking; once loaded,
   // `has_write_scope` gates the whole panel (a drive.file re-consent is required — connector
   // scopes are read-only). `gdriveBackups` = archives already on Drive.
-  const [gdrive, setGdrive] = useState<GdriveBackupStatus | null>(null);
+  const [gdrive, setGdrive] = useState<GdriveBackupStatus | null>(
+    useLastRead("backup.gdrive", null),
+  );
+  useKeepRead("backup.gdrive", gdrive);
   const [gdriveBackups, setGdriveBackups] = useState<BackupEntry[] | null>(null);
   const [gdriveBusy, setGdriveBusy] = useState(false);
   const [gdriveRestoreName, setGdriveRestoreName] = useState<string | null>(null);

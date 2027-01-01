@@ -7,7 +7,7 @@
 import { formatHM } from "../../../../src/kit/lib/format";
 import { addDays } from "./days";
 import { tidyLine } from "./line";
-import { inOrder, tripName } from "./trip";
+import { inOrder, isExact, tripName } from "./trip";
 import type { Day, Journey, Means, Trip } from "./types";
 import { say } from "../../../../src/kit/lib/words";
 
@@ -49,11 +49,14 @@ export function calendarEntries(trips: readonly Trip[], today: Day): Entry[] {
   for (const trip of trips) {
     const journeys = inOrder(trip.journeys);
     for (const journey of journeys) {
+      if (journey.day === "") continue;
       const more = [journey.number, journey.time === "" ? "" : formatHM(journey.time)];
       const said = more.filter((part) => part !== "").join(", ");
       const name = journeyName(journey);
       add(`${trip.id}:${journey.id}`, journey.day, said === "" ? name : `${name}: ${said}`);
     }
+    // Of a month or a year there is no first day to show.
+    if (!isExact(trip) || trip.from === "" || trip.to === "") continue;
     const name = tripName(trip);
     const travels = (day: Day) => journeys.some((j) => j.day === day);
     if (trip.from === trip.to) {

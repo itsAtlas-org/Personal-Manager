@@ -33,6 +33,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
 }));
 
 import type { VoiceJob, VoiceKeyState, VoiceModel, VoiceStatus, VoiceTrial } from "../../lib/types";
+import { KeptAnswers } from "../../lib/kept";
 import { figures, VoiceSettings } from "./VoiceSettings";
 
 const MB = 1024 * 1024;
@@ -481,5 +482,35 @@ describe("Settings → Voice", () => {
     ipc.setVoiceCloudModel.mockResolvedValue(nothing);
     await act(async () => void fireEvent.change(select, { target: { value: "a/two" } }));
     expect(ipc.setVoiceCloudModel).toHaveBeenCalledWith("a/two");
+  });
+});
+
+// Opening the page used to show nothing at all until PM had answered.
+describe("Settings → Voice, while PM hasn't answered", () => {
+  it("has its headings at once, not an empty page", () => {
+    ipc.voiceStatus.mockReturnValue(new Promise(() => {}));
+    const { container } = render(<VoiceSettings />);
+    expect(container.querySelectorAll("[data-settings-section]").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("heading").length).toBeGreaterThan(0);
+  });
+
+  it("shows what it showed before when it is opened again, and asks again", async () => {
+    const kept = new Map<string, unknown>();
+    const page = () => (
+      <KeptAnswers value={kept}>
+        <VoiceSettings />
+      </KeptAnswers>
+    );
+    ipc.voiceStatus.mockResolvedValue(here);
+    const first = render(page());
+    await act(async () => {});
+    const names = screen.getAllByRole("heading").map((h) => h.textContent);
+    first.unmount();
+    ipc.voiceStatus.mockClear();
+    ipc.voiceStatus.mockReturnValue(new Promise(() => {}));
+    render(page());
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(names);
+    expect(screen.getByText("Nemotron 3.5")).toBeTruthy();
+    expect(ipc.voiceStatus).toHaveBeenCalled();
   });
 });

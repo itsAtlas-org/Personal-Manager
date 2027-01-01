@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // PM's own "Map data" window (#1269): whether PM streams the map and how near while people are on it, the
-// areas the person downloaded (`AreaList.tsx`), the lists that place an address (`PlaceLists.tsx`), and what
-// else it keeps of the map here. The areas always stand before the lists, each under its own heading: a list
-// goes by a country's name, and reads as the map of it otherwise. A map mod can ask for it, on an area, on
+// areas the person downloaded (`AreaList.tsx`) and the folder they go to (`AreaFolder.tsx`), the lists that
+// place an address (`PlaceLists.tsx`), and what else it keeps of the map here. The areas always stand before
+// the lists, each under its own heading, since the lists are no map. A map mod can ask for it, on an area, on
 // a country or on neither (`ui.openMapData`, through ModPageHooksHost), and Settings → Storage opens it. It
 // is the only place that turns streaming on or downloads anything: a mod can't, and nothing else does it for
 // the person.
@@ -20,21 +20,24 @@ import { useEffect, useRef, useState } from "react";
 
 import { formatBytes } from "../../lib/format";
 import {
+  chooseMapFolder,
   clearMapData,
   deleteMapArea,
   downloadMapArea,
   downloadNextMapPart,
   getMapData,
   keepMapAreaHere,
-  peopleCountries,
+  openMapFolder,
   setMapStreaming,
   setMapTownLevel,
   sizeMapArea,
   stopMapDownload,
+  useOwnMapFolder as keepInOwnFolder,
 } from "../../lib/ipc";
-import type { MapAreaSize, MapDataInfo, PeopleCountry } from "../../lib/types";
+import type { MapAreaSize, MapDataInfo } from "../../lib/types";
 import type { AreaRequest } from "../mods/modPageHooks";
 import { Button, Callout, Dialog, SectionLabel, SettingRow, Toggle, VisuallyHidden } from "../ui";
+import { AreaFolder } from "./AreaFolder";
 import { AreaList } from "./AreaList";
 import { AREA_IS, isBeingPlaced, LIST_UNREAD } from "./areaWords";
 import { DownloadArea } from "./DownloadArea";
@@ -46,7 +49,7 @@ import { say } from "../../kit/lib/words";
 export const LOOK_EVERY_MS = 1000;
 
 /** Which part of the window something went wrong in, for the words to stand there. */
-type Part = "window" | "stream" | "town" | "download" | "areas" | "kept";
+type Part = "window" | "stream" | "town" | "download" | "areas" | "folder" | "kept";
 
 export function MapDataWindow({
   area,
@@ -54,13 +57,11 @@ export function MapDataWindow({
   onClose,
 }: {
   area?: AreaRequest;
-  /** The country whose list was asked for, by its two capitals. */
+  /** It was opened for the postcodes, from somebody in this country (its two capitals). */
   country?: string;
   onClose: () => void;
 }) {
   const [info, setInfo] = useState<MapDataInfo | null>(null);
-  // How many people are in each country, or null when they couldn't be counted.
-  const [counts, setCounts] = useState<PeopleCountry[] | null>(null);
   // What the area asked for would come to. The form is there while there are sizes to choose from.
   const [sizes, setSizes] = useState<MapAreaSize[] | null>(null);
   const [begun, setBegun] = useState<string | null>(null);
@@ -75,17 +76,11 @@ export function MapDataWindow({
   useEffect(() => {
     alive.current = true;
     // Together, so that everything there is to press comes at once and nothing moves under the pointer.
-    Promise.all([
-      getMapData(),
-      asked ? sizeMapArea(asked.bounds) : null,
-      // The rest of the window works without them.
-      peopleCountries().catch(() => null),
-    ])
-      .then(([now, comesTo, people]) => {
+    Promise.all([getMapData(), asked ? sizeMapArea(asked.bounds) : null])
+      .then(([now, comesTo]) => {
         if (!alive.current) return;
         setInfo(now);
         setSizes(comesTo);
-        setCounts(people);
       })
       .catch((e: unknown) => {
         if (alive.current) setWrong({ part: "window", words: String(e) });
@@ -211,7 +206,7 @@ export function MapDataWindow({
               "On, on this computer only. Turn it off and PM stops asking for what you look at, at once.",
             )
           : say(
-              "While this is off, PM asks nobody for the map you look at. It asks only for an area or a list you choose to download.",
+              "While this is off, PM asks nobody for the map you look at. It asks only for what you choose to download.",
             )}
         {/* Whichever way the switch stands: it has no say over a download. One that only has to be put in its
             place asks nobody. */}
@@ -245,14 +240,12 @@ export function MapDataWindow({
   const lists = info && (
     <PlaceLists
       info={info}
-      counts={counts}
-      asked={country}
       section={listSection}
       onLists={(now) => {
         turn.current += 1;
         // The lists and nothing else: a switch may have been turned since this was asked for.
-        const { lists, listsComing, listsMissed } = now;
-        setInfo((was) => was && { ...was, lists, listsComing, listsMissed });
+        const { lists, listsToGet, listsComing, listsMissed } = now;
+        setInfo((was) => was && { ...was, lists, listsToGet, listsComing, listsMissed });
       }}
     />
   );
@@ -262,17 +255,16 @@ export function MapDataWindow({
       area={asked}
       nearPeople={asked.showsPeople === true && info.townLevel}
       sizes={sizes}
+      folder={info.folderIsOwn ? null : info.folder}
       busy={busy}
       downloading={downloading}
       wentWrong={wentWrong("download")}
-      onDownload={(name, maxZoom, elsewhere) =>
-        void change("download", () => downloadMapArea(name, asked.bounds, maxZoom, elsewhere)).then(
-          (now) => {
-            if (!now) return;
-            setSizes(null);
-            setBegun(now.areas[0]?.id ?? null);
-          },
-        )
+      onDownload={(name, maxZoom) =>
+        void change("download", () => downloadMapArea(name, asked.bounds, maxZoom)).then((now) => {
+          if (!now) return;
+          setSizes(null);
+          setBegun(now.areas[0]?.id ?? null);
+        })
       }
     />
   );
@@ -315,6 +307,24 @@ export function MapDataWindow({
     <>
       {listed}
       {info.listUnread && <p className="text-xs text-ink3">{LIST_UNREAD}</p>}
+      <div>
+        <AreaFolder
+          info={info}
+          busy={busy}
+          onOpen={() =>
+            void change("folder", async () => {
+              await openMapFolder();
+              return getMapData();
+            })
+          }
+          // Closing the system's window without a folder changes nothing.
+          onChoose={() =>
+            void change("folder", async () => (await chooseMapFolder()) ?? getMapData())
+          }
+          onOwn={() => void change("folder", keepInOwnFolder)}
+        />
+        {wentWrong("folder")}
+      </div>
     </>
   );
 

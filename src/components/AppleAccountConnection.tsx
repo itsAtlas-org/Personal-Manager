@@ -19,6 +19,7 @@ import {
   useState,
   type SetStateAction,
 } from "react";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   addIcloudContacts,
   calendarOverview,
@@ -252,7 +253,10 @@ export function AppleAccountConnection({
   const { busy, error, setError, run: runBusy } = useBusyRun();
   // The Apple accounts' rows, with the contacts read they were asked after: `null` until the first
   // answer, so nothing is drawn from a list that was never read.
-  const [read, setRead] = useState<{ list: AppleAccount[]; of: unknown } | null>(null);
+  const [read, setRead] = useState<{ list: AppleAccount[]; of: unknown } | null>(
+    useLastRead("apple", null),
+  );
+  useKeepRead("apple", read);
   // Why the last such read failed, apart from an action's error: the next read that works clears it.
   const [readError, setReadError] = useState<string | null>(null);
   // On Settings' page an account is a card whose tiles open one part at a time; anywhere else every part
@@ -282,9 +286,11 @@ export function AppleAccountConnection({
   // The Apple ID whose Remove mail is.
   const [removingMail, setRemovingMail] = useState<string | null>(null);
   // The linked iCloud mailboxes; a read that failed keeps what was there.
-  const [mailboxes, setMailboxes] = useState<MailAccount[]>([]);
+  const [mailboxes, setMailboxes] = useState<MailAccount[]>(useLastRead("mail.icloud", []));
+  useKeepRead("mail.icloud", mailboxes);
   // The calendar accounts and their calendars, and why the last read of them failed.
-  const [overview, setOverview] = useState<CalendarOverview | null>(null);
+  const [overview, setOverview] = useState<CalendarOverview | null>(useLastRead("calendars", null));
+  useKeepRead("calendars", overview);
   const [overviewError, setOverviewError] = useState<string | null>(null);
   // Where focus goes when the password step closes or an account's controls unmount: the control
   // that opened the step if it is still on the page, else the part of the account the step was about

@@ -21,6 +21,8 @@ import { useHold } from "../mapData/useHold";
 import { Button, Callout, Dialog, Input, Select } from "../ui";
 import { PICK_MAX, type ModSource } from "./modPageHooks";
 import { modText } from "./modText";
+import { RunHint, TickRow } from "./TickRow";
+import { useTickRun } from "../../kit/lib/useTickRun";
 import { say, sayCount } from "../../kit/lib/words";
 
 /** From how many events on the list can be searched. */
@@ -114,12 +116,18 @@ export function PickEventsWindow({
     return (events ?? []).filter((e) => e.title.toLowerCase().includes(words));
   }, [events, search]);
 
-  const toggle = (id: string) =>
-    setTicked((was) => {
-      const now = new Set(was);
-      if (!now.delete(id)) now.add(id);
-      return now;
-    });
+  const { tick } = useTickRun(
+    shown.map((e) => e.id),
+    (ids, on) =>
+      setTicked((was) => {
+        const now = new Set(was);
+        for (const id of ids) {
+          if (on) now.add(id);
+          else now.delete(id);
+        }
+        return now;
+      }),
+  );
 
   const held = useHold(events !== null);
   const tooMany = ticked.size > PICK_MAX;
@@ -225,30 +233,20 @@ export function PickEventsWindow({
           {say("No repeating event has those words.")}
         </p>
       )}
+      <RunHint of={shown.length} />
       {shown.length > 0 && (
         <ul aria-label={say("Repeating events")} className="mt-3 divide-y divide-border">
           {shown.map((e) => (
-            <li key={e.id}>
-              <label className="flex cursor-pointer items-start gap-3 py-2">
-                <input
-                  type="checkbox"
-                  checked={ticked.has(e.id)}
-                  onChange={() => toggle(e.id)}
-                  className="mt-1 accent-[var(--accent)]"
-                />
-                <span className="min-w-0">
-                  <span className="block break-words text-sm text-ink">
-                    {e.title || say("(No title)")}
-                  </span>
-                  <span className="block text-xs text-ink3">
-                    {say("{repeat}, next on {next}", {
-                      repeat: repeatWords(e.repeat),
-                      next: formatDateOnly(e.next),
-                    })}
-                  </span>
-                </span>
-              </label>
-            </li>
+            <TickRow
+              key={e.id}
+              checked={ticked.has(e.id)}
+              onTick={(event, on) => tick(event, e.id, on)}
+              title={e.title || say("(No title)")}
+              about={say("{repeat}, next on {next}", {
+                repeat: repeatWords(e.repeat),
+                next: formatDateOnly(e.next),
+              })}
+            />
           ))}
         </ul>
       )}

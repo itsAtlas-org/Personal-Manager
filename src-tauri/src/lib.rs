@@ -118,6 +118,7 @@ mod google_refusal;
 // Best-effort hardware scan (#296): RAM/CPU/disk via sysinfo, GPU/VRAM hand-rolled per-OS. Every
 // probe nulls its field on failure rather than erroring.
 mod hardware;
+mod health;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
 // settings keys around it, link validation, status and unlink.
 mod icloud_accounts;
@@ -266,6 +267,7 @@ mod speech;
 mod sidecar_seccomp;
 mod sidecar_stage;
 mod smart_app_control;
+mod snapchat;
 mod splitter;
 mod spreadsheets;
 mod tags;
@@ -821,6 +823,9 @@ pub struct AppState {
     /// ten minutes, bound to the store epoch it was read under. Locked while holding (or after) the
     /// DB guard, never the other way round.
     pub people_import: Mutex<people::import::ImportHold>,
+    /// Snapchat's data export while its window is open: other people's names and messages, in memory only,
+    /// bound to the store epoch. Locked like `people_import`.
+    pub snapchat: Mutex<snapchat::Held>,
     /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
     /// for its search twice. In memory only, for minutes, bound to the store epoch.
     pub web_unanswered: websearch::Unanswered,
@@ -838,6 +843,8 @@ pub struct AppState {
     /// What the mail sync remembers between passes (which one is running, what an account waits for).
     /// In memory only, bound to the store epoch it was learned in.
     pub mail: mail::Runtime,
+    /// Which Google Health accounts are being read, and what stopped the last look at one.
+    pub health: health::reading::Runtime,
     /// Snapshot of the currently-running index rebuild, so the Documents tab (and the Settings
     /// rebuild modal) can resume showing progress after the user navigates away and back — the
     /// ingest sibling of `drive_sync`.
@@ -940,6 +947,8 @@ pub struct AppState {
     /// "collapse concurrent refreshes" has to be enforced here. Without it, two overlapping model
     /// calls race on the stored trio and can pair an OLDER body with a NEWER timestamp.
     pub briefing_refresh: tokio::sync::Mutex<()>,
+    /// How far the day's plan is while it is being made, for a window that opens in the middle of it.
+    pub planning: Mutex<Option<commands::Planning>>,
     /// The question typed in the Focus box that the assistant is answering (#1446).
     pub focus_talk: commands::FocusTalk,
     /// The mail the assistant is writing words for (#1498).
@@ -1020,6 +1029,8 @@ pub(crate) enum IndexHolder {
     VaultCheck,
     /// "Remove and fetch again" for the connected files.
     ConnectorReset,
+    /// A Google Drive account that is disconnected, and everything PM indexed of it with it.
+    Disconnect,
     /// The shared vault going over to another account that asked for it (`lock_session`).
     HandOff,
 }
@@ -1028,7 +1039,11 @@ impl IndexHolder {
     /// Whether it lets go of the index in a moment, so that waiting for it is better than giving up.
     pub(crate) fn is_passing(self) -> bool {
         match self {
-            Self::Saving | Self::VaultCheck | Self::ConnectorReset | Self::HandOff => true,
+            Self::Saving
+            | Self::VaultCheck
+            | Self::ConnectorReset
+            | Self::Disconnect
+            | Self::HandOff => true,
             Self::Rebuild | Self::VaultChange | Self::VaultChangeFailed => false,
         }
     }
@@ -1048,6 +1063,9 @@ impl IndexHolder {
             Self::VaultCheck => "PM is checking your vault's files. Try again in a moment.",
             Self::ConnectorReset => {
                 "PM is removing your connected files so it can fetch them again. Try again in a moment."
+            }
+            Self::Disconnect => {
+                "PM is removing what it indexed of a disconnected account. Try again in a moment."
             }
             Self::HandOff => {
                 "PM is handing this shared vault over to the other account that asked for it."
@@ -1214,12 +1232,14 @@ impl AppState {
             people_undo: Mutex::new(people::merge::UndoShelf::default()),
             label_undo: Mutex::new(contacts_sync::label_undo::LabelShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
+            snapchat: Mutex::new(snapchat::Held::default()),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
             shown_pdf: commands::ShownPdf::default(),
             seed_refusals: review::SeedRefusals::default(),
             contacts_sync: contacts_sync::Runtime::default(),
             mail: mail::Runtime::default(),
+            health: health::reading::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),
             retag_busy: AtomicBool::new(false),
@@ -1239,6 +1259,7 @@ impl AppState {
             vault_notice: Mutex::default(),
             fresh_start: Mutex::default(),
             briefing_refresh: tokio::sync::Mutex::new(()),
+            planning: Mutex::default(),
             focus_talk: commands::FocusTalk::default(),
             mail_writing: commands::MailWriting::default(),
             lookups: commands::Lookups::default(),
@@ -1726,6 +1747,9 @@ impl AppState {
         }
         // A held vCard preview is the same kind of thing: contact values of a store now closed.
         if let Ok(mut held) = self.people_import.lock() {
+            held.clear();
+        }
+        if let Ok(mut held) = self.snapchat.lock() {
             held.clear();
         }
         // So is a search kept for a message in one of its chats, and the links under its answers.
@@ -2819,6 +2843,8 @@ pub fn run() {
             settings::set_pref,
             settings::app_lock_status,
             settings::set_app_lock,
+            settings::app_lock_methods,
+            settings::set_up_app_lock,
             commands::unlock_app,
             commands::vault_status,
             commands::vault_change_status,
@@ -2982,6 +3008,10 @@ pub fn run() {
             commands::pick_vcard_and_preview,
             commands::commit_vcard_import,
             commands::discard_vcard_preview,
+            commands::pick_snapchat_export,
+            commands::add_snapchat_friends,
+            commands::add_snapchat_chat,
+            commands::discard_snapchat_export,
             commands::export_people,
             commands::people_table_rows,
             commands::search_people,
@@ -3054,6 +3084,7 @@ pub fn run() {
             commands::save_mail_file,
             commands::file_mail,
             commands::undo_mail_filing,
+            commands::bin_mail,
             commands::mail_rules,
             commands::mail_rule_from_words,
             commands::mail_rule_would_catch,
@@ -3082,6 +3113,14 @@ pub fn run() {
             commands::unlink_google_live,
             commands::link_google_mail,
             commands::unlink_google_mail,
+            commands::link_google_health,
+            commands::unlink_google_health,
+            commands::google_health_accounts,
+            commands::sync_google_health,
+            commands::preview_health_files,
+            commands::import_health_files,
+            commands::health_files,
+            commands::remove_health_files,
             commands::link_outlook_mail,
             commands::unlink_outlook_mail,
             commands::find_mail_server,
@@ -3261,6 +3300,8 @@ pub fn run() {
             commands::clear_map_data,
             commands::size_map_area,
             commands::choose_map_folder,
+            commands::use_own_map_folder,
+            commands::open_map_folder,
             commands::download_map_area,
             commands::download_next_map_part,
             commands::stop_map_download,
@@ -3268,9 +3309,8 @@ pub fn run() {
             commands::delete_map_area,
             commands::set_map_town_level,
             commands::download_place_lists,
-            commands::stop_place_list,
-            commands::delete_place_list,
-            commands::people_countries,
+            commands::stop_place_lists,
+            commands::delete_place_lists,
             commands::show_in_main_window,
             commands::destroy_calendar_window,
             commands::get_daily_briefing,
@@ -3357,6 +3397,7 @@ pub fn run() {
             mods::mod_documents,
             mods::mod_hand_documents,
             mods::mod_save_picture,
+            mods::mod_save_file,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,

@@ -11,8 +11,8 @@
 //!
 //! An entry has two halves. `what`, `place` and `screen` come from fixed lists: a command's name, a format text
 //! as it stands in the code, a file and a line, a tab. `words` is the rest, an error as it was said, which can
-//! name a file or a project. The words stay in the encrypted store, and a report has them only when the person
-//! ticks that.
+//! name a file or a project. The words stay in the encrypted store. The report to send never has them, the one the
+//! person makes for themselves does when they tick that ([`report`]).
 //!
 //! [`note`] must never get in the way: it puts the entry in a short queue in memory, and a thread of its own
 //! writes the queue to the store every few seconds, when one is open ([`store`]). [`last_run`] is the small
@@ -192,6 +192,14 @@ fn place(file: &str, line: u32) -> String {
         None => file
             .rsplit_once("src-tauri/")
             .map_or(&*file, |(_, rest)| rest),
+    };
+    // A folder of this computer that is none of these can have the person's name in it: the file alone.
+    let full = file.starts_with('/') || file.get(1..3) == Some(":/");
+    let file = match file.split_once("/library/") {
+        _ if !full => file,
+        // Rust's own code.
+        Some((before, inside)) if before.contains("/rust") => inside,
+        _ => file.rsplit('/').next().unwrap_or(file),
     };
     format!("{file}:{line}")
 }

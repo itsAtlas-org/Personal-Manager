@@ -37,6 +37,8 @@ const D = {
   battery: "M3 8h15v8H3zM21 11v2M6.5 11v2M10 11v2",
   box: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
   tick: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.3l2.8 2.7L16 9.5",
+  heart:
+    "M12 20.5S3.5 15.6 3.5 9.4A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8.5 2.4c0 6.2-8.5 11.1-8.5 11.1zM7 12h2.5l1.5-2.5 2 4 1.2-1.5H17",
   screen: "M3 4h18v12.5H3zM8.5 20.5h7M12 16.5v4",
   file: "M6 3h8l5 5v13H6zM14 3v5h5M9.5 13h6M9.5 17h6",
   globe:
@@ -117,6 +119,8 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-connectors-people": "people",
   "sec-connectors-files": "folder",
   "sec-connectors-mail": "mail",
+  "sec-connectors-health": "heart",
+  "sec-connectors-health-files": "heart",
   "sec-connectors-sign-ins": "key",
   "sec-connectors-speed": "gauge",
   "sec-data-data": "shield",

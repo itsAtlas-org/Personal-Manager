@@ -18,6 +18,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   listProtonBackups,
   protonCliStatus,
@@ -57,8 +58,12 @@ export function useProtonBackup({
 }: ProtonBackupDeps) {
   // Proton Drive destination. `proton` = CLI install status (null = still checking); `conn` =
   // session status once installed; `protonBackups` = archives already on Drive.
-  const [proton, setProton] = useState<ProtonCliStatus | null>(null);
-  const [conn, setConn] = useState<ProtonConnStatus | null>(null);
+  const [proton, setProton] = useState<ProtonCliStatus | null>(useLastRead("backup.proton", null));
+  useKeepRead("backup.proton", proton);
+  const [conn, setConn] = useState<ProtonConnStatus | null>(
+    useLastRead("backup.proton-sign-in", null),
+  );
+  useKeepRead("backup.proton-sign-in", conn);
   const [protonBackups, setProtonBackups] = useState<BackupEntry[] | null>(null);
   const [protonBusy, setProtonBusy] = useState(false);
   const [protonRestoreName, setProtonRestoreName] = useState<string | null>(null);

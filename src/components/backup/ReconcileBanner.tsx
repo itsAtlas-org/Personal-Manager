@@ -8,7 +8,7 @@
 // at the panel root, which is where they have to live (raising N is a SCHEDULE write, and trimming
 // touches whichever destination's busy flag feeds the shared `busy` gate).
 
-import { Button } from "../ui";
+import { Button, Callout } from "../ui";
 import { say, sayWith } from "../../kit/lib/words";
 
 export interface ReconcileBannerProps {
@@ -48,13 +48,7 @@ export function ReconcileBanner({
     return note ? <p className="text-sm text-ink3">{note}</p> : null;
   }
   return (
-    <div
-      className="flex flex-col gap-2 rounded-[var(--radius)] border px-3 py-2.5 text-sm text-ink3"
-      style={{
-        borderColor: "color-mix(in oklab, var(--st-due) 35%, transparent)",
-        background: "color-mix(in oklab, var(--st-due) 12%, transparent)",
-      }}
-    >
+    <Callout size="md" live={false} className="flex flex-col gap-2">
       {forGood ? (
         <p>
           {sayWith(
@@ -82,6 +76,6 @@ export function ReconcileBanner({
         </Button>
       </div>
       {note && <p className="text-sm">{note}</p>}
-    </div>
+    </Callout>
   );
 }

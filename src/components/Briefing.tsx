@@ -6,20 +6,22 @@
 // floating panel are literally the same component reading the same provider, rather than three
 // copies that drift.
 //
-// The variants differ only in chrome (a Card vs. a bare block, heading size, how much vertical room
-// the text may take). The body, the empty/generating states and the Refresh control are shared —
+// On the Focus tab the Focus box stands in the same window, under it (Atlas, 31-12-2026). The variants differ
+// only in chrome (a Card vs. a bare block, heading size, how much vertical room the text may take). The body, the empty/generating states and the Refresh control are shared —
 // which is the point: a change to how a briefing reads lands everywhere at once.
 //
 // With the assistant on, its plan for today takes the place of the text (#1444, DayPlan.tsx), and Refresh is
 // "Plan again". What it suggests to change stands in it, each with its own yes and no. Without one, the briefing shows as ever, with why there is none under it.
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Callout, RefreshIcon } from "./ui";
-import { Markdown } from "../lib/markdown";
-import { formatDateTime, writeDates } from "../lib/format";
+import { formatDateTime } from "../lib/format";
 import { useBriefing } from "../lib/briefing";
-import { onTargetClick } from "../lib/targets";
+import { briefingText, shortBriefing } from "../lib/briefingText";
+import { useBriefingOpen, writeBriefingOpen } from "../lib/focusPrefs";
+import { BriefingWords } from "./BriefingWords";
 import { DayPlan, planIsCut } from "./DayPlan";
+import { PlanningBar } from "./PlanningBar";
 import { PlanChanges, usePlanChanges } from "./assistant/PlanChanges";
 import { say, sayCount } from "../kit/lib/words";
 
@@ -73,28 +75,36 @@ export function Briefing({
   className = "",
   fill = false,
   hideWhenEmpty = false,
+  children,
 }: {
   variant?: BriefingVariant;
   className?: string;
   /** Panel variant only: grow the text to the host's height instead of stopping at `max-h-48`.
    *  For hosts the USER can resize — the OS briefing window and the in-app floating panel — where a
-   *  fixed cap left the window growing while the text stayed pinned, i.e. dead space below
-   *  "Updated …". The sidebar must NOT pass it: there the cap is load-bearing, keeping a long
-   *  briefing from pushing the nav out of reach. */
+   *  fixed cap left the window growing while the text stayed pinned, i.e. dead space below it. The
+   *  sidebar must NOT pass it: there the cap is load-bearing, keeping a long briefing from pushing
+   *  the nav out of reach. */
   fill?: boolean;
   /** Render nothing at all while there is no briefing and none is being generated, so an
    *  enabled-but-empty host leaves no stray box behind. */
   hideWhenEmpty?: boolean;
+  /** Card variant only: what stands under it in the same window, the Focus box. */
+  children?: ReactNode;
 }) {
-  const { briefing, busy, error, requestRefresh } = useBriefing();
+  const { briefing, busy: asked, planning, error, requestRefresh } = useBriefing();
+  const busy = asked || Boolean(planning);
   const text = briefing?.briefing.trim() ?? "";
   const plan = briefing?.plan ?? null;
   const changes = usePlanChanges(plan !== null);
   const suggested = changes.entries.length;
-  const [all, setAll] = useState(false);
-  // Whether the card's few lines really cut this text, which only the drawn box can say: it turns on
-  // the width, the font and the text size. Where nothing is laid out there is no box to read, so a
-  // long text counts as cut.
+  const isCard = variant === "card";
+  const all = useBriefingOpen() || !isCard;
+  const whole = useMemo(() => briefingText(text), [text]);
+  const short = shortBriefing(whole);
+  const grouped = whole.groups.length > 0;
+  // One without groups is cut to a few lines. Whether that really cuts it only the drawn box can say:
+  // it turns on the width, the font and the text size. Where nothing is laid out there is no box to
+  // read, so a long text counts as cut.
   const clamp = useRef<HTMLDivElement>(null);
   const [cut, setCut] = useState(false);
   useLayoutEffect(() => {
@@ -112,47 +122,56 @@ export function Briefing({
     const watch = new ResizeObserver(measure);
     watch.observe(el);
     return () => watch.disconnect();
-  }, [text, all, variant]);
+  }, [text, all]);
   if (!text && !plan && !busy && hideWhenEmpty) return null;
 
-  const onRefresh = () => void requestRefresh();
-  const isCard = variant === "card";
   const body = plan ? (
     <DayPlan
       plan={plan}
-      short={isCard && !all}
-      changes={suggested > 0 && !(isCard && !all) && <PlanChanges {...changes} />}
+      short={!all}
+      changes={suggested > 0 && all && <PlanChanges {...changes} />}
     />
   ) : text ? (
-    <div className="pm-inline-md text-sm leading-relaxed text-ink2" onClick={onTargetClick}>
-      <Markdown>{writeDates(text)}</Markdown>
-    </div>
-  ) : busy ? (
+    <BriefingWords text={all ? whole : short} />
+  ) : planning ? null : busy ? (
     <p className="text-sm text-ink3">{say("Putting together your briefing…")}</p>
   ) : (
     <p className="text-sm text-ink3">{say("No briefing yet. Refresh to write one.")}</p>
   );
   // The time as well as the day: a Refresh that works on unchanged facts reads much like the old
   // briefing, and a date-only stamp could not tell the user it had run at all.
-  const updated = plan ? (
-    <p className="mt-2 text-xs text-ink3">
-      {plan.checked_at
-        ? say("Planned {madeAt}. Looked again {checkedAt}: nothing has changed since.", {
-            madeAt: formatDateTime(plan.made_at),
-            checkedAt: formatDateTime(plan.checked_at),
-          })
-        : say("Planned {madeAt}", { madeAt: formatDateTime(plan.made_at) })}
-    </p>
-  ) : (
-    text &&
-    briefing?.updated_at && (
-      <p className="mt-2 text-xs text-ink3">
-        {say("Updated {updatedAt}{x}", {
-          updatedAt: formatDateTime(briefing.updated_at),
-          x: briefing.note && `. ${briefing.note}`,
-        })}
-      </p>
-    )
+  let updated: { short: string; long?: string } | null = null;
+  if (plan) {
+    const madeAt = formatDateTime(plan.made_at);
+    const checkedAt = plan.checked_at && formatDateTime(plan.checked_at);
+    updated = checkedAt
+      ? {
+          short: say("Checked {checkedAt}", { checkedAt }),
+          long: say("Planned {madeAt}. Looked again {checkedAt}: nothing has changed since.", {
+            madeAt,
+            checkedAt,
+          }),
+        }
+      : { short: say("Planned {madeAt}", { madeAt }) };
+  } else if (text && briefing?.updated_at) {
+    updated = {
+      short: say("Updated {updatedAt}", { updatedAt: formatDateTime(briefing.updated_at) }),
+    };
+  }
+  const corner = (
+    <div className="ml-auto flex min-w-0 items-center gap-1">
+      {updated && (
+        <span className="text-xs text-ink3" title={updated.long}>
+          {updated.short}
+        </span>
+      )}
+      <RefreshButton busy={busy} planned={plan !== null} onRefresh={() => void requestRefresh()} />
+    </div>
+  );
+  const progress = planning && <PlanningBar planning={planning} className="mb-3 shrink-0" />;
+  // Why there is no plan where there should be one.
+  const note = !plan && briefing?.note && (
+    <p className="mt-2 text-xs text-ink3 [overflow-wrap:anywhere]">{briefing.note}</p>
   );
   // Only a failure the user asked for (their Refresh click): the briefing itself stays as it was.
   // Kept OUT of the sidebar's `max-h-48` text box, so a long message neither scrolls away with the
@@ -162,45 +181,56 @@ export function Briefing({
       as="p"
       live={false}
       role="status"
-      className={`mt-2 shrink-0 [overflow-wrap:anywhere] ${variant === "panel" && !fill ? "max-h-24 overflow-y-auto" : ""}`}
+      className={`mt-2 shrink-0 [overflow-wrap:anywhere] ${!isCard && !fill ? "max-h-24 overflow-y-auto" : ""}`}
     >
       {say("Couldn't refresh: {error}", { error })}
     </Callout>
   );
 
-  const more = plan ? planIsCut(plan) || suggested > 0 : text && (cut || all);
-  const readAll =
-    suggested > 0
-      ? sayCount(
-          suggested,
-          "Read it all, with {n} suggested change",
-          "Read it all, with {n} suggested changes",
-        )
-      : say("Read it all");
   if (isCard) {
+    const more = plan
+      ? planIsCut(plan) || suggested > 0
+      : grouped
+        ? short !== whole
+        : text && (cut || all);
+    const showMore =
+      suggested > 0
+        ? sayCount(
+            suggested,
+            "Show more, with {n} suggested change",
+            "Show more, with {n} suggested changes",
+          )
+        : say("Show more");
+    const clamped = !all && !plan && !grouped;
     return (
       <section className={`pm-sec pm-briefing mb-6 ${className}`} data-help="focus-briefing">
-        <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2">
           <h2 className="pm-h2">{say("Today")}</h2>
-          <RefreshButton busy={busy} planned={plan !== null} onRefresh={onRefresh} />
+          {corner}
         </div>
+        {progress}
         {/* A long one is cut to a few lines under the headline, with the rest a press away. */}
-        <div ref={clamp} className={all || plan ? "" : "pm-clamp"} data-cut={cut ? "" : undefined}>
+        <div
+          ref={clamp}
+          className={clamped ? "pm-clamp" : ""}
+          data-cut={clamped && cut ? "" : undefined}
+        >
           {body}
         </div>
         {more && (
           <Button
             variant="tertiary"
             size="sm"
-            className="-ml-2"
-            onClick={() => setAll((v) => !v)}
+            className="-ml-2 mt-1"
+            onClick={() => writeBriefingOpen(!all)}
             aria-expanded={all}
           >
-            {all ? say("Show less") : readAll}
+            {all ? say("Show less") : showMore}
           </Button>
         )}
-        {updated}
+        {note}
         {failure}
+        {children && <div className="mt-3">{children}</div>}
       </section>
     );
   }
@@ -208,21 +238,21 @@ export function Briefing({
   // Panel: no Card chrome (the host supplies its own) and a smaller heading. The text scrolls inside
   // a bounded box in the sidebar, where growing would push the nav out of reach — but in a
   // user-resizable host (`fill`) it takes the height it is given, so the window and its content grow
-  // together instead of leaving a black gap under "Updated …".
+  // together instead of leaving a black gap under the text.
   return (
     <div
       className={`${fill ? "flex h-full min-h-0 flex-col" : ""} ${className}`}
       data-help="focus-briefing"
     >
-      <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
+      <div className="mb-1 flex shrink-0 flex-wrap items-center justify-between gap-x-2">
         <h2 className="text-xs font-semibold text-ink3">{say("Today")}</h2>
-        <RefreshButton busy={busy} planned={plan !== null} onRefresh={onRefresh} />
+        {corner}
       </div>
+      {progress}
       <div className={fill ? "min-h-0 flex-1 overflow-y-auto" : "max-h-48 overflow-y-auto"}>
         {body}
+        {note}
       </div>
-      {/* A briefing window made as small as it goes has room for the text or for this. */}
-      {updated && <div className={fill ? "[@media(max-height:16rem)]:hidden" : ""}>{updated}</div>}
       {failure}
     </div>
   );

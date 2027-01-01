@@ -100,7 +100,7 @@ export function AppleMailPart({
           </PartBar>
           <p className="mt-2 text-xs text-ink3">
             {say(
-              "{x}PM moves mail only when you file it, sends only what you press Send on, and never deletes any.",
+              "{x}PM moves mail only when you file or delete it, sends only what you press Send on, and never deletes any for good.",
               { x: mailbox && `${mailbox.address}. ` },
             )}
           </p>

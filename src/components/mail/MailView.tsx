@@ -89,7 +89,7 @@ import {
   Tooltip,
   VisuallyHidden,
 } from "../ui";
-import { ArchiveIcon, RefreshIcon, StackIcon } from "../ui/ActionIcons";
+import { ArchiveIcon, BinIcon, RefreshIcon, StackIcon } from "../ui/ActionIcons";
 import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { useUndoShortcut } from "../people/UndoStrip";
 import { AssistantLeave } from "./AssistantLeave";
@@ -110,7 +110,7 @@ import { useDrafts } from "./useDrafts";
 import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
 import { useTidying } from "./useTidying";
-import { say, sayCommas } from "../../kit/lib/words";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 const INBOXES: MailScope = { kind: "inboxes" };
 /** Whether a list is one account's, so that its rows needn't say whose they are. */
@@ -121,6 +121,11 @@ const SEARCH_DELAY_MS = 200;
 
 /** The folders a mail can be moved out of. */
 const FILED_FROM: readonly MailFolder["role"][] = ["inbox", "archive", "all", "other"];
+
+const tagWords = (name: string, n: number, on: boolean) =>
+  on
+    ? sayCount(n, "Tagged {name}.", "Tagged {n} mails {name}.", { name })
+    : sayCount(n, "Took {name} off.", "Took {name} off {n} mails.", { name });
 
 const UNDO_KEY = IS_MAC ? "⌘Z" : "Ctrl+Z";
 
@@ -183,6 +188,8 @@ export function MailView({
   /** Whom a line from the Focus box may mean. */
   const [whom, setWhom] = useState<{ words: string; people: MailParty[] } | null>(null);
   const asked = useRef(0);
+  const tagsNow = useRef<readonly MailTag[]>([]);
+  tagsNow.current = data.lists?.tags ?? [];
   const reader = useRef<HTMLElement>(null);
   const checkedId = useId();
 
@@ -461,13 +468,13 @@ export function MailView({
 
   /** Put a tag on mails, or take it off: at once here, and back again if PM can't keep it. */
   async function putTag(mails: readonly MailRow[], tag: MailTag, on: boolean) {
-    // Those that are that way already stay so if it has to go back.
+    // Those that are that way already stay so when it goes back.
     const ids = mails.filter((m) => m.tags.some((t) => t.id === tag.id) !== on).map((m) => m.id);
     if (ids.length === 0) return;
-    const show = (put: boolean) => {
+    const show = (put: MailTag | null) => {
       const change = (tags: MailTag[]) => {
         const rest = tags.filter((t) => t.id !== tag.id);
-        return put ? [...rest, tag].sort((a, b) => a.name.localeCompare(b.name)) : rest;
+        return put ? [...rest, put].sort((a, b) => a.name.localeCompare(b.name)) : rest;
       };
       setOpened((o) =>
         o && ids.includes(o.mail.row.id)
@@ -476,13 +483,18 @@ export function MailView({
       );
       data.patch(ids, (r) => ({ tags: change(r.tags) }));
     };
-    show(on);
+    show(on ? tag : null);
     try {
       await putMailTag(ids, tag.id, on);
+      filing.could(tagWords(tag.name, ids.length, on), async () => {
+        await putMailTag(ids, tag.id, !on);
+        // By then the tag can have another name, or be gone.
+        show(on ? null : (tagsNow.current.find((t) => t.id === tag.id) ?? null));
+      });
       if (scope.kind === "tag") void data.reload();
       else void data.reloadAccounts();
     } catch (e) {
-      show(!on);
+      show(on ? null : tag);
       setOpenError(String(e));
     }
   }
@@ -525,6 +537,21 @@ export function MailView({
     goOnFrom(rows);
     pickNone();
     void filing.file(mails, null, true);
+  }
+
+  /** Whether PM can put a mail in the bin of its account. Not spam, which the provider clears away itself,
+   *  nor a draft: its own app may have it open. */
+  function binnable(row: MailRow) {
+    const account = accountOf(row.source_id);
+    const role = placeOf(row)?.role;
+    return account?.can_file === true && !["trash", "junk", "drafts"].includes(role ?? "");
+  }
+
+  /** Into the bin, each into that of its own account. */
+  function putInBin(rows: readonly MailRow[]) {
+    goOnFrom(rows);
+    pickNone();
+    void filing.bin(rows.filter(binnable).map((r) => r.id));
   }
 
   /** Mark the picked mails read, or unread, in PM. */
@@ -596,7 +623,26 @@ export function MailView({
   const filingButtons = (row: MailRow) => {
     const account = accountOf(row.source_id);
     const role = placeOf(row)?.role;
-    if (!account || !movable(row)) return null;
+    if (!account) return null;
+    // A conversation that is one row goes as one, and the buttons say so.
+    const all = allOf(row);
+    const many = all.length > 1 ? `${all.length} ` : "";
+    const toBin = binnable(row) && (
+      <IconButton
+        data-help="mail-delete"
+        label={many ? say("Delete all {many}", { many: many.trim() }) : say("Delete")}
+        title={
+          many
+            ? say("Delete all {many}: into this account’s bin", { many: many.trim() })
+            : say("Delete: into this account’s bin")
+        }
+        onClick={() => putInBin(all)}
+      >
+        <BinIcon />
+      </IconButton>
+    );
+    // What was sent stays there, or goes in the bin.
+    if (!movable(row)) return toBin;
     if (!account.can_file)
       return account.provider === "gmail" && !account.needs_reconnect ? (
         <TurnOnFiling key={account.source_id} account={account} />
@@ -605,9 +651,6 @@ export function MailView({
     const inbox = account.folders.find((f) => f.role === "inbox");
     const inInbox = role === "inbox";
     const away = archiveOf(account);
-    // A conversation that is one row goes as one, and the buttons say so.
-    const all = allOf(row);
-    const many = all.length > 1 ? `${all.length} ` : "";
     return (
       <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-help="mail-file">
         {inInbox && away && (
@@ -632,6 +675,7 @@ export function MailView({
             <ArchiveIcon />
           </IconButton>
         )}
+        {toBin}
         {folder && (
           <Button
             size="xs"
@@ -672,7 +716,7 @@ export function MailView({
           <Explain title={say("What does PM do with mail?")}>
             <p>
               {say(
-                "PM copies your mail to this computer, encrypted, and never deletes any. A mail you open here stays unread there. A press on a folder moves the mail there, in your mailbox too, and marks it read if you read it here. So does a rule you made, or a group you say yes to in Tidy up. For Gmail you turn that on first; Outlook mail can’t be moved from here yet.",
+                "PM copies your mail to this computer, encrypted. A mail you open here stays unread there. A press on a folder moves the mail there, in your mailbox too, and marks it read if you read it here. So does a rule you made, or a group you say yes to in Tidy up. Delete puts a mail in that account’s own bin, and PM never empties a bin. For Gmail you turn that on first; Outlook mail can’t be moved from here yet.",
               )}
             </p>
             <p>
@@ -956,11 +1000,18 @@ export function MailView({
                 }
                 onNone={pickNone}
                 onArchive={() => archive(chosen)}
+                binnable={binnable}
+                onBin={() => putInBin(chosen)}
                 onMove={(folder) => fileIn(chosen, folder)}
                 onMakeFolder={filing.make}
                 onTag={(tag, on) => void putTag(chosen, tag, on)}
                 onMakeTag={async (name) => (await makeMailTag(name)).id}
                 onRead={(read) => void mark(chosen, read)}
+                undo={
+                  filing.note?.undo
+                    ? { of: filing.note.text, key: UNDO_KEY, press: () => void filing.undo() }
+                    : undefined
+                }
               />
             ) : (
               <>
