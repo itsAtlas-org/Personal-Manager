@@ -224,6 +224,13 @@ describe("the choice on a record", () => {
     expect(ipc.keepInTouch).toHaveBeenCalledWith([1], null);
   });
 
+  it("says it was by mail, which the timeline may not show", async () => {
+    await openAda({
+      in_touch: { every: "P2W", last: "2020-12-29", mail: true, due: "2099-02-13" },
+    });
+    expect(screen.getByText(/^Last in touch by mail 29-12-2020 \(/)).toBeTruthy();
+  });
+
   it("takes a number and a unit of one's own, and says what it can't take", async () => {
     await openAda();
     fireEvent.change(box(), { target: { value: "own" } });

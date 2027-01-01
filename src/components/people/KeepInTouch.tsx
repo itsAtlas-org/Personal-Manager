@@ -7,6 +7,7 @@
 import { useId, useRef, useState } from "react";
 import {
   everyWords,
+  lastTouchLine,
   nextTouchLine,
   touchEvery,
   touchParts,
@@ -66,6 +67,8 @@ export function KeepInTouch({ touch, today, onChoose }: Props) {
         <Choices has={touch?.every} />
       </Select>
       {touch && <span className="text-xs text-ink3">{nextTouchLine(touch, today)}</span>}
+      {/* The timeline says when they last met, called or wrote. A mail may not stand in it. */}
+      {touch?.mail && <span className="text-xs text-ink3">{lastTouchLine(touch, today)}</span>}
       {own && <OwnPeriod has={touch?.every} onChoose={onChoose} onClose={() => setOwn(false)} />}
     </div>
   );
