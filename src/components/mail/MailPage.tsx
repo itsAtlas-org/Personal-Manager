@@ -25,6 +25,7 @@ import { knownTag, linkOf, misleads, propsOf } from "../../lib/mailPage";
 import type { MailNode } from "../../lib/types";
 import { cn } from "../ui";
 import { say } from "../../kit/lib/words";
+import { linkAddress } from "../../kit/lib/linkAddress";
 import { openLinkMenu } from "./linkMenu";
 
 /** The pictures there are so far, by number. Read by each picture itself, so that one more doesn't draw
@@ -139,6 +140,7 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
     if (to) openLink(to);
   };
 
+  const at = link && linkAddress(link.to);
   return (
     <div>
       <div
@@ -181,7 +183,14 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
         {link && (
           <>
             {link.odd && <strong className="text-ink">{say("Not where it says:")} </strong>}
-            {link.to}
+            {at ? (
+              <>
+                <strong className="font-semibold text-ink">{at.host}</strong>
+                {at.rest}
+              </>
+            ) : (
+              link.to
+            )}
           </>
         )}
       </p>

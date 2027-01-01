@@ -13,7 +13,8 @@ import {
   wantsAppMenu,
   type MenuItem,
 } from "../../lib/contextMenu";
-import { mailAddressOf } from "../../lib/mailPage";
+import { mailAddressOf, misleads } from "../../lib/mailPage";
+import { shownMailAddress } from "../../kit/lib/linkAddress";
 import { say } from "../../kit/lib/words";
 
 export function openLinkMenu(e: MouseEvent): void {
@@ -27,6 +28,7 @@ export function openLinkMenu(e: MouseEvent): void {
     ? [
         {
           label: say("Copy email address"),
+          goes: { host: shownMailAddress(address), rest: "" },
           onSelect: () => copyViaHost(address, say("Email address copied")),
         },
       ]
@@ -38,6 +40,12 @@ export function openLinkMenu(e: MouseEvent): void {
     { clientX: x, clientY: y, target: at, preventDefault: () => e.preventDefault() },
     a ? say("Link") : say("Menu"),
     own,
-    { withFallback: true },
+    {
+      withFallback: true,
+      linkWarning:
+        a && misleads(a.textContent ?? "", a.getAttribute("href") ?? "")
+          ? say("Not where it says:")
+          : undefined,
+    },
   );
 }

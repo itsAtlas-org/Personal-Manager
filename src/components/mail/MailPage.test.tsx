@@ -180,8 +180,8 @@ describe("a mail as its sender made it", () => {
     await show();
     const [odd, write] = page().querySelectorAll("a");
     fireEvent.mouseOver(odd.firstElementChild as Element);
-    expect(screen.getByText("https://evil.example/x")).toBeTruthy();
-    expect(screen.getByText(/Not where it says/)).toBeTruthy();
+    const line = () => screen.getByText(/Not where it says/).parentElement?.textContent;
+    expect(line()).toBe("Not where it says: evil.example/x");
     fireEvent.focus(write);
     expect(screen.getByText("mailto:ann@pier4.example")).toBeTruthy();
     expect(screen.queryByText(/Not where it says/)).toBeNull();
@@ -200,7 +200,8 @@ describe("a mail as its sender made it", () => {
       const [odd, write] = page().querySelectorAll("a");
       const ask = () =>
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true });
-      const rows = () => screen.getAllByRole("menuitem").map((r) => r.textContent);
+      const rows = () => screen.getAllByRole("menuitem").map((r) => r.ariaLabel ?? r.textContent);
+      const goes = () => screen.getAllByRole("menuitem")[0].querySelector("[dir=ltr]")?.textContent;
       const pick = async (name: string) => {
         fireEvent.click(screen.getByRole("menuitem", { name }));
         await act(async () => {});
@@ -210,12 +211,15 @@ describe("a mail as its sender made it", () => {
       act(() => void odd.firstElementChild?.dispatchEvent(first));
       expect(first.defaultPrevented).toBe(true);
       expect(rows()).toEqual(["Open link", "Copy link"]);
+      // Before it is opened: where it goes, and that its words name another place.
+      expect(goes()).toBe("Not where it says: evil.example/x");
       await pick("Copy link");
       // Where it goes, not what it says.
       expect(writeText).toHaveBeenLastCalledWith("https://evil.example/x");
 
       act(() => void write.dispatchEvent(ask()));
       expect(rows()).toEqual(["Copy email address"]);
+      expect(goes()).toBe("ann@pier4.example");
       await pick("Copy email address");
       expect(writeText).toHaveBeenLastCalledWith("ann@pier4.example");
 
@@ -306,7 +310,7 @@ describe("a mail as its sender made it", () => {
       { words: "Ann", url: "mailto:ann@pier4.example?subject=Berths" },
     ];
     await show(mail, true);
-    const rows = () => screen.getAllByRole("menuitem").map((r) => r.textContent);
+    const rows = () => screen.getAllByRole("menuitem").map((r) => r.ariaLabel ?? r.textContent);
     fireEvent.contextMenu(screen.getByText("https://pier4.example/book"));
     expect(rows()).toEqual(["Open link", "Copy link"]);
     fireEvent.contextMenu(screen.getByText(/^mailto:ann/));
