@@ -279,7 +279,11 @@ const PARTS = {
     for (const look of ["sky", "strip", "margin"]) {
       await page(`(window.pm.S.look = ${JSON.stringify(look)}, window.pm.press("Focus"))`);
       // Without a graphics chip the sky's soft light takes its time.
-      await wait(4000);
+      const took = await page(
+        `new Promise((r) => { const t = performance.now(); let n = 0; const f = () => (++n > 9 ? r(Math.round(performance.now() - t)) : requestAnimationFrame(f)); f(); })`,
+      ).catch(() => "more than 15 s");
+      said.push(`ok  ten frames of ${look}: ${took} ms`);
+      await wait(look === "sky" ? 12_000 : 3000);
       picture(`look-${look}`);
     }
     await page(`(window.pm.S.look = "daybook", window.pm.press("Focus"))`);
