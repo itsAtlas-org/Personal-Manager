@@ -1720,7 +1720,7 @@ pub(super) async fn send(
     // same number.
     // Which computer this is, for the yes that is kept per computer. Unknown reads as no.
     let device = crate::location::commands::this_device(&app).ok();
-    let (turn, web_on, web_auto, last_search, epoch, power_hint) = {
+    let (mut turn, web_on, web_auto, last_search, epoch, power_hint) = {
         // Waits for a change of the vault's key, and is refused after one that stopped half-way: the next
         // launch puts the vault back, this message with it, so nothing is saved or asked of a model.
         let _hold = state.hold_vault_async().await?;
@@ -1844,6 +1844,13 @@ pub(super) async fn send(
         .await
         .without_chats(&turn.told_of_mail)
     };
+    // The person's mail and calendar at Google, where they turned that on and this chat may see them.
+    let at_google = Box::pin(async {
+        let wanted = turn.looked_up.as_ref().map(|found| &found.at_google)?;
+        Some(crate::google_live::look_in_own(|| state.conn(), wanted).await)
+    });
+    let grounding = ground_turn(&turn, search, &state.web_unanswered, chat, files);
+    let (grounding, at_google) = tokio::join!(grounding, at_google);
     let Grounding {
         mut retrieved,
         top_score,
@@ -1851,7 +1858,14 @@ pub(super) async fn send(
         web_note,
         web,
         own_search,
-    } = ground_turn(&turn, search, &state.web_unanswered, chat, files).await;
+    } = grounding;
+    if let Some((found, own)) = turn.looked_up.as_mut().zip(at_google) {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        if found.add_from_google(&conn, &own).is_err() {
+            eprintln!("chat: what Google found couldn't be added; answering without it");
+        }
+    }
     if let Some(note) = web_note {
         // Focus says that the answer is from the web, so without a page there is none. The line waits in the
         // chat as after any reply that failed, and so does a search that was paid for.
@@ -1891,7 +1905,11 @@ pub(super) async fn send(
     if !parts.is_empty() {
         let mails = turn.looked_up.as_ref().map(for_chat::Found::mails);
         let mails = mails.unwrap_or_default();
-        if !mails.is_empty() {
+        if turn
+            .looked_up
+            .as_ref()
+            .is_some_and(for_chat::Found::tells_of_mail)
+        {
             // Before a word of the answer is kept.
             let conn = state.conn()?;
             state.check_same_vault(epoch)?;

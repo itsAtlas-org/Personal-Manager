@@ -2344,6 +2344,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   of a mail gets into a web search: what decides on one sees only what the person typed, and the words the assistant
   writes for one are made without mail. A chat that was told of mail is marked (`access::note_told_of_mail`), and what it
   wrote is found for another chat, or for those words, only where mail may be seen. A chat can't write, move or send a mail.
+  Where the person ticked Gmail for searching live, the same question may be put to Gmail at Google too (I-52). That tick
+  is the yes for that account there; the chat's own yes is wanted as well.
 - **A model reads a conversation in one place, when the person asks for a mail** (#1498,
   `commands/mail_writing.rs`). The yes is the same one, per account (`SignIn::assistant`): PM asks once, nothing means no, and
   Settings takes it back. An answer needs the yes of the account the mail lies in and of the one it leaves from.
@@ -2572,26 +2574,34 @@ of PM's own and no mod gets the record; the first that does changes this entry i
 
 ### I-52 · Searching a Google account live only reads, sends a question's naming words, and keeps a title and a link — **Enforced**
 
-An answer can search the person's Google Drive at Google, through Google's MCP server (`google_live/`), beside
-what PM has indexed.
+An answer can search the person's Google Drive, Gmail and Google Calendar at Google, through Google's MCP servers
+(`google_live/`), beside what PM has synced: those the person ticked for that account.
 
-- **Two tools, and both read.** Google's server also creates, shares and deletes. `google_live/mcp.rs` is the only
-  code that calls it, and `Tool` is the list of what it may call, each with its fixed address. A test holds the
+- **Six tools, and all read.** Google's servers also create, send, share and delete. `google_live/mcp.rs` is the only
+  code that calls them, and `Tool` is the list of what it may call, each with its fixed address. A test holds the
   names to reading verbs and the addresses to Google's.
-- **Off until an account is linked for it**, and then a switch. The sign-in asks for `drive.readonly`, through a
-  client of its own in the keychain, and never borrows the sync's.
-- **Only words of the question go out**, those that name something (`drive::words_of`, at most six): not the
-  question as it was typed, no earlier message, nothing of a file.
-- **Where it is used.** `retrieve_grounding` calls it for an answer that may see the files (`Connected::Read`),
-  without a project and without a pinned tag. The look that only decides whether to ask for leave doesn't.
-- **What is found is that answer's.** It is in no table, no index and no vector store. A file PM has indexed stays
-  that document; any other gets stand-in ids below zero (`RetrievedChunk::has_row` is false), which are never stored
-  or looked up. Among the answer's sources stay its title, its page at Google and the service's name.
+- **Off until an account is linked for it**, and then a switch. The sign-in asks for reading what was ticked and no
+  more (`Part::scopes`: `drive.readonly`, `gmail.readonly`, `calendar.events.readonly` with
+  `calendar.calendarlist.readonly`), through a client of its own in the keychain, and never borrows the sync's.
+- **Only words of the question go out**, those that name something (`drive::as_typed`), and the days it names: not the
+  question as it was typed, no earlier message but where the question leans on it, no contact's name, nothing of a file
+  or a mail. A word can't be an operator of Google's search.
+- **Files.** `retrieve_grounding` looks in Drive for an answer that may see the files (`Connected::Read`), without a
+  project and without a pinned tag. The look that only decides whether to ask for leave doesn't.
+- **Mail and events.** `assistant/for_chat.rs` alone says what to look for (`Found::at_google`), by the same access
+  that decides what it reads in PM: for a chat its own yes for mail and for the calendar, never in a project's chat, and
+  never for words that go to a web search. A chat that was given mail from Gmail is marked as one told of mail, like any
+  other (I-47). What Google gave joins the bundle between the same fences.
+- **What is found is that answer's.** It is in no table, no index and no vector store. A file, mail or event PM has
+  stays PM's own; any other file gets stand-in ids below zero (`RetrievedChunk::has_row` is false), which are never
+  stored or looked up. What stays is a title and a link to Google, which is opened only if it is one
+  (`google_live::page_at`, `src/lib/targets.ts`).
 - **It takes nothing away.** Offline, refused, too slow or unreadable: the answer is what it was without it.
 
 **Co-signers.** `google_live/`, `commands/google_live.rs`, `google.rs` (`live_scopes`, `live_shares_grant`),
 `commands/shared.rs` (`GoogleUse::Live`), `retrieval.rs` (`SOURCE_TYPE_ONLINE`, `Citation::Online`),
-`GoogleLiveSearch.tsx`, `WebSource.tsx`. A tool that writes changes this entry first.
+`assistant/for_chat.rs`, `assistant/mail_found.rs` (`at_google`, `from_google`), `assistant/cite.rs`
+(`Target::Online`), `GoogleLiveSearch.tsx`, `WebSource.tsx`, `MailLinks.tsx`. A tool that writes changes this entry first.
 
 ---
 

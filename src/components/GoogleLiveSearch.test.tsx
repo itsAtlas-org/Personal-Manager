@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Settings › Connectors › Google › Search Google Drive live, over a stubbed backend: made-up accounts only.
+// Settings › Connectors › Google › Search Google live, over a stubbed backend: made-up accounts only.
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
@@ -15,6 +15,7 @@ const ipc = vi.hoisted(() => ({
   setGoogleLive: vi.fn(),
   linkGoogleLive: vi.fn(),
   checkGoogleLive: vi.fn(),
+  leaveOutGoogleLive: vi.fn(),
   unlinkGoogleLive: vi.fn(),
 }));
 vi.mock("../lib/ipc", () => ipc);
@@ -26,7 +27,7 @@ const none: GoogleLiveStatus = { on: false, has_client: false, accounts: [] };
 const linked: GoogleLiveStatus = {
   on: true,
   has_client: true,
-  accounts: [{ email: SAM, state: "ok" }],
+  accounts: [{ email: SAM, parts: [{ part: "drive", state: "ok" }] }],
 };
 
 function Host() {
@@ -47,11 +48,12 @@ beforeEach(() => {
   ipc.linkGoogleLive.mockResolvedValue(SAM);
   ipc.checkGoogleLive.mockResolvedValue(undefined);
   ipc.setGoogleLive.mockResolvedValue(undefined);
+  ipc.leaveOutGoogleLive.mockResolvedValue(undefined);
   ipc.unlinkGoogleLive.mockResolvedValue({ kept_for: [], contacts_write: false });
 });
 afterEach(cleanup);
 
-describe("searching Google Drive live", () => {
+describe("searching Google live", () => {
   it("is off, with no switch, until an account is linked with a client", async () => {
     await show(none);
     expect(screen.queryByRole("switch")).toBeNull();
@@ -62,12 +64,13 @@ describe("searching Google Drive live", () => {
     ipc.googleLiveStatus.mockResolvedValue(linked);
     await press("Link a Google account");
     expect(ipc.linkGoogleLive).toHaveBeenCalledWith({
+      parts: ["drive"],
       clientId: "1-a.apps.googleusercontent.com",
       clientSecret: "made-up",
       reconnect: undefined,
     });
     // Tried at once, so a service that is still off is named here.
-    expect(ipc.checkGoogleLive).toHaveBeenCalledWith(SAM);
+    expect(ipc.checkGoogleLive.mock.calls).toEqual([[SAM, "drive"]]);
     expect(screen.getByText("It works: Google answered.")).toBeTruthy();
     expect(screen.getByRole("switch")).toBeTruthy();
     expect(screen.queryByLabelText("Client secret")).toBeNull();
@@ -78,11 +81,54 @@ describe("searching Google Drive live", () => {
     ipc.checkGoogleLive.mockRejectedValue("The Google Drive MCP API isn't turned on.");
     ipc.googleLiveStatus.mockResolvedValue({
       ...linked,
-      accounts: [{ email: SAM, state: "error" }],
+      accounts: [{ email: SAM, parts: [{ part: "drive", state: "error" }] }],
     });
     await press("Link a Google account");
     expect(screen.getByText(/isn't turned on/)).toBeTruthy();
     expect(screen.getByText(/Google refused the last search/)).toBeTruthy();
+  });
+
+  const box = (name: string, of = `What PM may search in ${SAM}`) =>
+    within(screen.getByRole("group", { name: of })).getByLabelText(name);
+
+  it("asks Google anew for a part that is ticked, and only PM for one that is not", async () => {
+    await show(linked);
+    // The last one goes by a disconnect.
+    expect(box("Google Drive")).toHaveProperty("disabled", true);
+    await act(async () => void fireEvent.click(box("Gmail")));
+    expect(ipc.linkGoogleLive).toHaveBeenCalledWith({ parts: ["drive", "gmail"], reconnect: SAM });
+    expect(ipc.checkGoogleLive).toHaveBeenCalledWith(SAM, "gmail");
+    cleanup();
+    await show({
+      ...linked,
+      accounts: [
+        {
+          email: SAM,
+          parts: [
+            { part: "drive", state: "ok" },
+            { part: "calendar", state: "ok" },
+          ],
+        },
+      ],
+    });
+    await act(async () => void fireEvent.click(box("Google Calendar")));
+    expect(ipc.leaveOutGoogleLive).toHaveBeenCalledWith(SAM, "calendar");
+  });
+
+  it("links the next account with what is ticked for it, and names each service that fails", async () => {
+    await show(linked);
+    await act(
+      async () => void fireEvent.click(box("Gmail", "What PM may search in the account you link")),
+    );
+    ipc.checkGoogleLive.mockImplementation((_: string, part: string) =>
+      part === "gmail" ? Promise.reject("It isn't turned on.") : Promise.resolve(),
+    );
+    await press("Link another account");
+    expect(ipc.linkGoogleLive).toHaveBeenCalledWith({
+      parts: ["drive", "gmail"],
+      reconnect: undefined,
+    });
+    expect(screen.getByText("Gmail: It isn't turned on.")).toBeTruthy();
   });
 
   it("turns off and on", async () => {
@@ -95,9 +141,20 @@ describe("searching Google Drive live", () => {
     await show(linked);
     expect(screen.queryByRole("button", { name: /Reconnect/ })).toBeNull();
     cleanup();
-    await show({ ...linked, accounts: [{ email: SAM, state: "unreachable" }] });
+    await show({
+      ...linked,
+      accounts: [
+        {
+          email: SAM,
+          parts: [
+            { part: "drive", state: "ok" },
+            { part: "gmail", state: "unreachable" },
+          ],
+        },
+      ],
+    });
     await press(`Reconnect ${SAM}`);
-    expect(ipc.linkGoogleLive).toHaveBeenCalledWith({ reconnect: SAM });
+    expect(ipc.linkGoogleLive).toHaveBeenCalledWith({ parts: ["drive", "gmail"], reconnect: SAM });
   });
 
   it("asks before it disconnects, and says what still uses the account", async () => {

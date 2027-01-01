@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::error::{Error, Result};
+use crate::google_live::Part;
 use crate::google_refusal::GoogleRefusal;
 use crate::oauth_loopback;
 use crate::one_sign_in::{self, Pass, Service};
@@ -109,9 +110,22 @@ pub const HEALTH_SERVICE: &str = "health";
 /// helpers below (the connector-generic flow takes a key so Drive accounts get their own).
 pub const CALENDAR_TOKEN_KEY: &str = secrets::GOOGLE_TOKEN_CALENDAR;
 
-/// What searching an account live asks for: reading Google Drive, and the address of the account.
-pub fn live_scopes() -> String {
-    [DRIVE_SCOPE, USERINFO_EMAIL_SCOPE, OPENID_SCOPE].join(" ")
+/// Reading mail through Google's MCP server for Gmail, which takes no narrower scope. It reads every mail
+/// and the mail settings, and changes and sends nothing.
+pub const GMAIL_LIVE_SCOPE: &str = "https://www.googleapis.com/auth/gmail.readonly";
+/// Reading events and the list of calendars, which is what Google's MCP server for Calendar names.
+pub const CALENDAR_EVENTS_READ_SCOPE: &str =
+    "https://www.googleapis.com/auth/calendar.events.readonly";
+pub const CALENDAR_LIST_READ_SCOPE: &str =
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
+
+/// What searching `parts` of an account live asks for, and the address of the account.
+pub fn live_scopes(parts: &[Part]) -> String {
+    let each = Part::ALL.into_iter().filter(|p| parts.contains(p));
+    each.flat_map(|p| p.scopes().iter().copied())
+        .chain([USERINFO_EMAIL_SCOPE, OPENID_SCOPE])
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The scope set of the "Turn on editing" consent: read and write, stated in full. Calendar consents
@@ -553,6 +567,7 @@ pub async fn run_consent_with_client(
 pub async fn run_consent_live(
     app: &AppHandle,
     client: Option<(String, String)>,
+    parts: &[Part],
     email: Option<&str>,
     success_label: &str,
 ) -> Result<Token> {
@@ -562,7 +577,7 @@ pub async fn run_consent_live(
             Error::Other("Paste the Client ID and the Client secret of your project first.".into())
         })?,
     };
-    run_consent_inner(app, &live_scopes(), success_label, client, email).await
+    run_consent_inner(app, &live_scopes(parts), success_label, client, email).await
 }
 
 async fn run_consent_inner(
@@ -1601,15 +1616,20 @@ mod tests {
         }
     }
 
-    /// It reads Drive and says whose it is. Google folds no earlier grant into it.
+    /// It reads what was ticked and says whose it is. Google folds no earlier grant into it.
     #[test]
     fn live_search_asks_for_reading_only() {
         assert_eq!(
-            live_scopes(),
+            live_scopes(&[Part::Drive]),
             "https://www.googleapis.com/auth/drive.readonly \
              https://www.googleapis.com/auth/userinfo.email openid"
         );
-        assert!(!merges_granted_scopes(&live_scopes()));
+        let all = live_scopes(&Part::ALL);
+        for scope in all.split(' ') {
+            let reads = scope.ends_with(".readonly") || scope.ends_with("userinfo.email");
+            assert!(reads || scope == OPENID_SCOPE, "{scope}");
+        }
+        assert!(!merges_granted_scopes(&all));
     }
 
     #[test]

@@ -293,9 +293,10 @@ release remain the open post-v1 work.
     too: a watched folder, which the Apple row finds), `cloud_files.rs` (is a listed file on this
     computer or only in the cloud: ask it before reading a file nobody opened),
     `calendar.rs` + `ics.rs` (the multi-provider mirror + RFC 5545 parsing);
-    `google_live/` (an answer's search in Google Drive itself, through Google's MCP server: `mcp.rs` is the
-    one caller and lists the tools it may call, all of which read; `drive.rs` has the words, the two searches
-    and the files; `mod.rs` the accounts and how the finds join the pool. INVARIANTS.md I-52),
+    `google_live/` (an answer's search in Google Drive, Gmail and Google Calendar themselves, through Google's
+    MCP servers: `mcp.rs` is the one caller and lists the tools it may call, all of which read; `drive.rs`,
+    `gmail.rs` and `calendar.rs` have the searches and read what comes back; `mod.rs` the accounts and how files
+    join the pool. Mail and events join in `assistant/for_chat.rs`. INVARIANTS.md I-52),
     `calendar_fresh.rs` (the ~30 s change check's bookkeeping for Google calendars, pure, kept by
     Google's clock, never this computer's);
     `calendar_recur/` (repeat rules, pure: read, described, cut for a split; the read and write

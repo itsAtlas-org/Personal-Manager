@@ -197,7 +197,7 @@ pub(super) fn google_grant_users(conn: &Connection, email: &str) -> Result<BTree
             crate::contacts_accounts::SERVICE => Some(GoogleUse::Contacts),
             crate::google::MAIL_SERVICE => Some(GoogleUse::Mail),
             // In a project of its own it is a grant of its own.
-            crate::google_live::SERVICE => {
+            live if crate::google_live::Part::of(live).is_some() => {
                 crate::google::live_shares_grant(email).then_some(GoogleUse::Live)
             }
             crate::google::HEALTH_SERVICE => Some(GoogleUse::Health),

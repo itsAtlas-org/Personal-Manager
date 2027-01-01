@@ -1727,9 +1727,9 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "connectors-google-live": {
-    title: say("Search Google Drive live"),
+    title: say("Search Google live"),
     body: say(
-      "Lets an answer search your Google Drive at Google while you wait, beside what PM has synced, so it finds files you never chose and the newest changes. The naming words of your question go to Google; the files read are used for that answer and not kept. It only reads. It needs a client of its own in Google Cloud, with “Use this client for an AI-powered agent” ticked. Check tells you whether Google answers, and what is missing if not.",
+      "Lets an answer search your Google Drive, Gmail and Google Calendar at Google while you wait, beside what PM has synced: files you never chose, older mail, and the newest changes. You tick which. The naming words of your question and its days go to Google; what comes back is used for that answer and not kept. It only reads. It needs a client of its own in Google Cloud, with “Use this client for an AI-powered agent” ticked. Check tells you whether Google answers, and what is missing if not.",
     ),
   },
   "connectors-microsoft-client": {

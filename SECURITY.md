@@ -34,8 +34,9 @@ a read of the contacts of a Microsoft account you link for People (from Microsof
 `graph.microsoft.com`; PM asks for no permission to change them),
 the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only read unless
 you turn on filing for that account; then PM also changes what you press or a rule you made says: a mail moved to a label or marked read, a label made, and, once you allow it, the filters you have PM make there),
-a search of your Google Drive for a question you ask, if you link an account for searching live (from Google's own
-server for AI tools, `drivemcp.googleapis.com`, only ever read; see "Searching Google Drive live" below),
+a search of your Google Drive, Gmail and Google Calendar for a question you ask, if you link an account for searching
+live and tick them (from Google's own servers for AI tools, `drivemcp.googleapis.com`, `gmailmcp.googleapis.com` and
+`calendarmcp.googleapis.com`, only ever read; see "Searching Google live" below),
 the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever
 read but for the mail you send and, once you allow it, the rules you have PM make there),
 the mail of a mailbox you link under Other email (from the one mail server you name or accept there, only ever read; to
@@ -219,18 +220,23 @@ failed, so that sending the message again doesn't search, and charge you, twice;
 sooner when the message is answered, its chat is deleted or the vault closes, and always within about
 half an hour. An error says what went wrong in PM's words and never quotes Brave's reply.
 
-**Searching Google Drive live.** Off until you link an account for it. Then, for a question whose answer may see
-your files and that isn't asked in a project's chat, PM sends Google's MCP server for Drive (`drivemcp.googleapis.com`)
-up to six words of that question, the ones that name something, in one or two searches, and reads up to two of the
-files found. It calls two tools, one that searches and one that reads a file's text; PM has no code for the others,
-which write, share or delete. The sign-in asks for `drive.readonly` and the two sign-in scopes below, with a client
-you make for this, and both are in the OS keychain (`google_oauth_token_live::<email>`, `google_live_client_id`,
-`google_live_client_secret`). What comes back is given to the model inside the same fences as your documents and
-dropped with the answer: nothing of it is filed, indexed or turned into vectors. The title and the link of a file that
-was a source stay with the answer, encrypted, and only a link to `drive.google.com` or `docs.google.com` does. A search
-has six seconds, after which the answer goes ahead without it. Google's refusals are logged as codes, never in its
-words. Disconnecting the account deletes its sign-in and takes PM's access back at Google, unless another of PM's
-connections to that account uses the same Cloud project; the last account takes the client with it.
+**Searching Google live.** Off until you link an account for it, and then only what you tick: Google Drive, Gmail,
+Google Calendar. For a question that isn't asked in a project's chat, PM sends Google's MCP servers for those
+(`drivemcp.googleapis.com`, `gmailmcp.googleapis.com`, `calendarmcp.googleapis.com`) the words of that question that name
+something (with those of the one before, where it goes on from that) and the days it names. Drive is asked where the answer may see your files, and up to two of the files found are
+read. Gmail is asked where it may see your mail, which a chat asks you for first, when the question is about mail or has two
+such words; up to three of the conversations found are read. Google Calendar is asked where it may see your calendar and
+the question is about it. PM calls six tools that search, list and read, and has no code for the others, which write, send,
+share or delete. The sign-in asks for `drive.readonly`, `gmail.readonly`, and `calendar.events.readonly` with
+`calendar.calendarlist.readonly`, each only if ticked, and the two sign-in scopes below, with a client you make for this.
+Both are in the OS keychain (`google_oauth_token_live::<email>`, `google_live_client_id`, `google_live_client_secret`).
+What comes back is given to the model inside the same fences as your documents and dropped with the answer: nothing of it
+is filed, indexed or turned into vectors. The title and the link of a file that was a source stay with the answer,
+encrypted. Only links to Google's own pages for these three are kept or opened. Each search has six seconds, after which the
+answer goes ahead without it. Google's refusals are logged as codes, never in its words. Disconnecting the account deletes
+its sign-in and takes PM's access back at Google, unless another of PM's connections to that account uses the same Cloud
+project; the last account takes the client with it. Taking a tick away stops PM from asking; Google's permission for it ends
+with the next sign-in or the disconnect.
 
 **Gmail.** Linking a Google account's mail asks Google for `gmail.readonly`'s narrower part,
 `gmail.messages.readonly` (your messages, not your mail settings), and `gmail.labels.readonly` (the names of your
