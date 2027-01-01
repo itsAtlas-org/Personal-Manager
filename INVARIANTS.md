@@ -2238,11 +2238,19 @@ a case in every one of those tests, and an answer to whether it is small; the an
 
 A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they name, I-49; #1450) is read into PM's own encrypted copy, and:
 
-- **Reading changes nothing.** Everything PM can say to Apple's mail server, or to one a person named, is a `Command` in `mail/imap/mod.rs`. A
+- **Looking for mail changes nothing.** Everything PM can say to Apple's mail server, or to one a person named, is a `Command` in `mail/imap/mod.rs`. A
   sync opens a folder with `EXAMINE`, which the server itself keeps read-only, and reads a mail with
-  `BODY.PEEK`, which leaves it unread. That a mail was opened in PM, or marked read there, is remembered in PM
-  (`mail_messages.opened_at`), and the mailbox isn't told until the person files it. The made-up server the
-  sync's tests talk to panics on anything that isn't reading.
+  `BODY.PEEK`, which leaves it unread. The made-up server the sync's tests talk to panics on anything that isn't
+  reading.
+- **A mail the person read is read in their mailbox too** (Atlas, 2027-01-01; until then the mailbox heard of it
+  only once the mail was filed). Opening a mail in the Mail tab marks it read, and "Mark read" and "Mark unread"
+  do what they say: three presses of theirs, in `commands/mail.rs`. PM's own copy has it at once
+  (`mail_messages.opened_at`), and is the list of what is left to tell, so nothing is lost when the line is dead
+  or PM is closed. `mail/read_marks.rs` has it told, by `filing::tell_marks` and with no other word than read or
+  unread. But for a rule (below), nothing marks a mail by itself: no sync, model, mod or connected app. And a mail that PM reads by itself, for its copy, an
+  answer or the bookings, stays unread. `filed::can_mark` says in one place which mailboxes are told: iCloud and a
+  server the person named, a Gmail account only once they turned filing on, and an Outlook account not, since
+  `Mail.Read` writes nothing. What can't be told stays in PM, and PM says so.
 - **Reading Gmail only puts questions.** `mail/gmail/` talks to one host, `gmail.googleapis.com`. A sync's one way
   out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
@@ -2258,9 +2266,9 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   `MailboxSettings.ReadWrite` once they had a rule run in Outlook. A test reads the folder and fails on any
   other verb or permission outside `send.rs` and `rules.rs`.
 - **Only the person's press, or a rule they made, files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
-  account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
-  `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule and
-  `mail/tidy.rs` for a pile the person said yes to, and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
+  account, mark it read or unread, and make a folder.
+  `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule,
+  `mail/tidy.rs` for a pile the person said yes to and `mail/read_marks.rs` for what they read, and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
   place which accounts can be filed in: a Gmail account only once the person turned that on, one on a server the
   person named only where that server says it can move a mail in one step (`MOVE`, asked with every pass), and an
   Outlook account not yet. On such a server a new folder goes where the others are, and is put on the list other

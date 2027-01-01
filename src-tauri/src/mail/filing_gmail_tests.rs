@@ -144,7 +144,7 @@ async fn a_press_takes_a_mail_from_the_inbox_and_puts_the_label_on() {
 
     let (done, _) = undo(&store, &gmail, 7).await;
     assert_eq!(done.moved.len(), 1);
-    assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED", "UNREAD"]);
+    assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED"]);
     assert_alike(&store, &gmail).await;
     // Once is all.
     assert!(filed::groups_back(&store.conn, 7)
@@ -231,7 +231,7 @@ async fn an_archived_mail_leaves_the_inbox_and_nothing_else() {
 
     let (done, back) = undo(&store, &gmail, 7).await;
     assert_eq!((done.moved.len(), back.gone, back.stuck), (2, 0, 0));
-    assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED", "UNREAD"]);
+    assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED"]);
     assert_eq!(gmail.worn("a2"), ["INBOX", "Label_1"]);
     assert_alike(&store, &gmail).await;
 }
@@ -276,7 +276,7 @@ async fn a_deleted_mail_lies_in_the_bin_and_comes_back_with_its_labels() {
 
     let (done, back) = undo(&store, &gmail, 7).await;
     assert_eq!((done.moved.len(), back.gone, back.stuck), (3, 0, 0));
-    assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED", "UNREAD"]);
+    assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED"]);
     assert_eq!(gmail.worn("a2"), ["INBOX", "Label_1"]);
     assert_eq!(gmail.worn("a1"), ["Label_1"]);
     assert_eq!(subjects(&store, folder(&store, "Boat")).len(), 2);
@@ -505,7 +505,7 @@ fn how_long_gmail_takes() {
     let newest: i64 = conn
         .query_row(
             "SELECT SUM(id) FROM (SELECT m.id FROM mail_labels l CROSS JOIN mail_messages m \
-               ON m.id = l.message_id WHERE l.folder_id = 2 AND (m.seen = 1 OR m.opened_at IS NOT NULL) \
+               ON m.id = l.message_id WHERE l.folder_id = 2 AND COALESCE(m.opened_at <> '', m.seen = 1) \
               ORDER BY m.received_at DESC, m.id DESC LIMIT 2000)",
             [],
             |r| r.get(0),
@@ -519,6 +519,9 @@ fn how_long_gmail_takes() {
     let at = std::time::Instant::now();
     let expected = filed::expected(conn, &ids).unwrap().len();
     println!("expected: {expected} in {:?}", at.elapsed());
+    let at = std::time::Instant::now();
+    let owed = filed::owed(conn, &store::accounts(conn).unwrap()[0].source_id, None).unwrap();
+    println!("owed: {} in {:?}", owed.len(), at.elapsed());
 }
 
 #[tokio::test]
@@ -531,15 +534,51 @@ async fn a_rule_marks_mail_read_where_it_is() {
             r.get(0)
         })
         .unwrap();
+    store::put_opened(&store.conn, boiler, true).unwrap();
     let groups = filed::unread_of(&store.conn, &source, &[boiler]).unwrap();
     assert_eq!(groups.len(), 1);
     let mut client = gmail::Client::new(&gmail);
-    unlabel_unread(&store, &mut client, &groups[0].1)
+    label_unread(&store, &mut client, &groups[0].1)
         .await
         .unwrap();
     assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED"]);
     assert!(filed::unread_of(&store.conn, &source, &[boiler])
         .unwrap()
         .is_empty());
+    assert_alike(&store, &gmail).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_was_read_or_marked_unread_in_pm_is_told_to_gmail() {
+    let (store, gmail) = linked().await;
+    let source: String = store
+        .conn
+        .query_row("SELECT source_id FROM mail_folders LIMIT 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let (boiler, winter) = (id_of(&store, "Boiler"), id_of(&store, "Winter storage"));
+    let mut client = gmail::Client::new(&gmail);
+    // One was read already and is marked unread, the other one the other way round.
+    store::put_opened(&store.conn, boiler, true).unwrap();
+    store::put_opened(&store.conn, winter, false).unwrap();
+    for (_, items) in filed::owed(&store.conn, &source, None).unwrap() {
+        label_unread(&store, &mut client, &items).await.unwrap();
+    }
+    assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED"]);
+    assert_eq!(gmail.worn("a2"), ["INBOX", "Label_1", "UNREAD"]);
+    assert!(filed::owed(&store.conn, &source, None).unwrap().is_empty());
+    assert_alike(&store, &gmail).await;
+
+    // Several of a kind are one question.
+    store::put_opened(&store.conn, boiler, false).unwrap();
+    store::put_opened(&store.conn, id_of(&store, "Old plans"), false).unwrap();
+    gmail.asked.borrow_mut().clear();
+    for (_, items) in filed::owed(&store.conn, &source, None).unwrap() {
+        assert_eq!(items.len(), 2);
+        label_unread(&store, &mut client, &items).await.unwrap();
+    }
+    assert_eq!(gmail.asked.borrow().len(), 1);
+    assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED", "UNREAD"]);
     assert_alike(&store, &gmail).await;
 }

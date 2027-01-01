@@ -80,6 +80,7 @@ const account = (address: string, first: number): MailAccount => ({
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
   can_file: true,
+  can_mark: true,
   can_send: false,
   can_rule: false,
   assistant: null,
@@ -97,7 +98,6 @@ const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
   snippet: "The room is yours.",
   received_at: "2026-12-29T08:00:00Z",
   unread: true,
-  read_there: false,
   flagged: false,
   answered: false,
   files: 0,
@@ -418,16 +418,17 @@ describe("reading", () => {
     expect(list().getByRole("button", { name: /Subject 1/ }).textContent).not.toContain("Unread");
   });
 
-  it("marks a mail unread again, but not one that was read in iCloud", async () => {
+  it("marks a mail unread again, also one that was read long ago", async () => {
     await show();
     await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
     await press("Mark unread");
     expect(ipc.markMailOpened).toHaveBeenCalledWith([1], false);
     expect(screen.getByText("Pick a mail to read it.")).toBeTruthy();
 
-    ipc.openMail.mockResolvedValue(opened(row(2, { read_there: true })));
+    ipc.openMail.mockResolvedValue(opened(row(2, { unread: false })));
     await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 2/ })));
-    expect(screen.queryByRole("button", { name: "Mark unread" })).toBeNull();
+    await press("Mark unread");
+    expect(ipc.markMailOpened).toHaveBeenLastCalledWith([2], false);
   });
 
   it("shows the rest of a mail when its text can't be fetched, with why", async () => {

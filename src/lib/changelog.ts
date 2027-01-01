@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.447.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Mail: a mail you read in PM is marked read in Gmail, iCloud and other mailboxes too, and Mark unread works there as well.",
+    ],
+  },
+  {
     version: "3.446.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -2217,6 +2217,9 @@ export interface MailAccount {
   /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on, and one at
    *  another provider's only where its server can move a mail in one step. */
   can_file: boolean;
+  /** It is told when a mail was read in PM, or marked unread: not an Outlook one, and a Gmail one only once
+   *  filing was turned on. */
+  can_mark: boolean;
   /** The person lets PM send from it. */
   can_send: boolean;
   /** They let PM make rules that run in Gmail or Outlook itself. */
@@ -2476,10 +2479,8 @@ export interface MailRow {
   subject: string;
   snippet: string;
   received_at: string;
-  /** Unread at the server and not opened in PM. */
+  /** Here and, where PM may tell it, in the mailbox too. */
   unread: boolean;
-  /** Read at the server, which PM can't change. */
-  read_there: boolean;
   flagged: boolean;
   answered: boolean;
   /** How many files it has. */

@@ -69,6 +69,7 @@ const account = (address: string, first: number): MailAccount => ({
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
   can_file: true,
+  can_mark: true,
   can_send: false,
   can_rule: false,
   assistant: null,
@@ -86,7 +87,6 @@ const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
   tags: [],
   received_at: "2026-12-29T08:00:00Z",
   unread: false,
-  read_there: false,
   flagged: false,
   answered: false,
   files: 0,
@@ -220,6 +220,17 @@ describe("several mails", () => {
     await undoKey();
     expect(ipc.markMailOpened).toHaveBeenLastCalledWith([3], false);
     expect(screen.queryByText("Marked 1 read.")).toBeNull();
+  });
+
+  it("are marked unread, and where PM may not tell the mailbox it says so", async () => {
+    ipc.mailOverview.mockResolvedValue([{ ...account(SAM, 1), can_mark: false }]);
+    await show();
+    await pick(1);
+    await press("Mark unread", bar());
+    expect(ipc.markMailOpened).toHaveBeenCalledWith([1], false);
+    expect(
+      screen.getByText("Marked 1 unread, some only in PM: it may not change that mailbox."),
+    ).toBeTruthy();
   });
 
   it("get a tag together, and lose it only when all had it", async () => {

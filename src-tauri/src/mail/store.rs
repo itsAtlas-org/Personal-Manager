@@ -984,8 +984,10 @@ pub struct FolderRow {
     pub coming: bool,
 }
 
-/// Unread is unread at the server and not opened in PM.
-const UNREAD: &str = "m.seen = 0 AND m.opened_at IS NULL";
+/// What the person said of a mail in PM stands over the server's mark until the server was told it
+/// ([`read_marks`](super::read_marks)). `opened_at` has it: when the mail was read here, or an empty word once
+/// it was marked unread here after it had been read.
+const UNREAD: &str = "(m.opened_at IS '' OR m.seen = 0 AND m.opened_at IS NULL)";
 
 /// Each account's folders, by its row's id. The unread mails are looked up once for all folders: by the
 /// folder, every mail with a label was read on its own, 0.26 s for 20,000 of them, and the page asks after
@@ -1125,8 +1127,6 @@ pub struct MailRow {
     pub snippet: String,
     pub received_at: String,
     pub unread: bool,
-    /// Read at the server, which PM can't change.
-    pub read_there: bool,
     pub flagged: bool,
     pub answered: bool,
     pub files: usize,
@@ -1147,7 +1147,7 @@ pub const PAGE: usize = 60;
 
 /// A mail `m` in its folder `f`, as [`mail_row`] reads it.
 static ROW: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| format!("{WHAT}, {} {FROM}", of_a_mail()));
+    std::sync::LazyLock::new(|| format!("{WHAT}, {UNREAD}, {} {FROM}", of_a_mail()));
 const FROM: &str = "FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id";
 const WHAT: &str = "SELECT m.id, f.source_id, \
      COALESCE((SELECT g.name FROM mail_labels l JOIN mail_folders g ON g.id = l.folder_id \
@@ -1155,7 +1155,7 @@ const WHAT: &str = "SELECT m.id, f.source_id, \
                 ORDER BY g.role = 'inbox' DESC, g.role = 'sent' DESC, g.name COLLATE NOCASE LIMIT 1), \
               f.name), \
      m.from_name, m.from_address, m.subject, \
-     m.snippet, m.received_at, m.seen = 0 AND m.opened_at IS NULL, m.seen, m.flagged, m.answered, \
+     m.snippet, m.received_at, m.flagged, m.answered, \
      json_array_length(m.files), \
      (SELECT json_group_array(name) FROM \
         (SELECT g.name FROM mail_labels l JOIN mail_folders g ON g.id = l.folder_id \
@@ -1184,14 +1184,13 @@ fn mail_row(r: &Row<'_>) -> rusqlite::Result<MailRow> {
         subject: r.get(5)?,
         snippet: r.get::<_, Option<String>>(6)?.unwrap_or_default(),
         received_at: r.get(7)?,
-        unread: r.get(8)?,
-        read_there: r.get(9)?,
-        flagged: r.get(10)?,
-        answered: r.get(11)?,
-        files: r.get::<_, i64>(12)? as usize,
-        labels: serde_json::from_str(&r.get::<_, String>(13)?).unwrap_or_default(),
-        to: first_few(&r.get::<_, String>(14)?),
-        tags: serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or_default(),
+        unread: r.get(13)?,
+        flagged: r.get(8)?,
+        answered: r.get(9)?,
+        files: r.get::<_, i64>(10)? as usize,
+        labels: serde_json::from_str(&r.get::<_, String>(11)?).unwrap_or_default(),
+        to: first_few(&r.get::<_, String>(12)?),
+        tags: serde_json::from_str(&r.get::<_, String>(14)?).unwrap_or_default(),
         rest: Vec::new(),
     })
 }
@@ -1468,11 +1467,13 @@ pub fn in_spam(conn: &Connection, id: i64) -> Result<bool> {
     )?)
 }
 
-/// Remember that a mail was opened in PM, or (`false`) that it wasn't.
+/// Remember that the person read a mail in PM, or (`false`) marked it unread. What the server says already
+/// needs no telling.
 pub fn put_opened(conn: &Connection, id: i64, opened: bool) -> Result<()> {
     conn.execute(
         "UPDATE mail_messages SET opened_at = \
-             CASE WHEN ?2 THEN COALESCE(opened_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')) END \
+             CASE WHEN ?2 THEN COALESCE(NULLIF(opened_at, ''), strftime('%Y-%m-%dT%H:%M:%fZ','now')) \
+                  WHEN seen = 1 THEN '' END \
           WHERE id = ?1",
         params![id, opened],
     )?;
