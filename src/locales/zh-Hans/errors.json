@@ -692,7 +692,6 @@
   "PM couldn't hold that file.": "PM 无法保留该文件。",
   "PM couldn't identify that drive — pick a folder on a local disk": "PM 无法识别该驱动器，请选择本地磁盘上的文件夹",
   "PM couldn't keep a copy of that contact.": "PM 无法保留该联系人的副本。",
-  "PM couldn't keep that chat.": "PM 无法保存该聊天。",
   "PM couldn't keep the key on this account ({e}) — you'll be asked for the passphrase again next launch.": "PM 无法在此账户上保存密钥（{e}）。下次启动时会再次要求输入口令。",
   "PM couldn't keep the line of the day: {e}": "PM 无法保存今日一句：{e}",
   "PM couldn't keep the line on Focus: {e}": "PM 无法在“专注”中保留该行：{e}",
@@ -2241,5 +2240,10 @@
   "{who} was skipped ({0}).": "{who} 已跳过（{0}）。",
   "{who}'s safety system stopped this reply.": "{who} 的安全系统停止了此回复。",
   "{why} Nothing was deleted.": "{why}没有删除任何内容。",
-  "{words_for_it} Leave one out, or send it from another account.": "{words_for_it}请去掉一个，或从其他账户发送。"
+  "{words_for_it} Leave one out, or send it from another account.": "{words_for_it}请去掉一个，或从其他账户发送。",
+  "Links can only be saved from PM's main window.": "链接只能在 PM 的主窗口中保存。",
+  "PM saved the link, but its document is gone.": "PM 已保存链接，但它的文档不见了。",
+  "That link only works on your own computer or network, so PM doesn't save it.": "该链接只在你自己的电脑或网络中有效，所以 PM 不会保存它。",
+  "There is no link in that. It should begin with https://.": "其中没有链接。链接应以 https:// 开头。",
+  "This link is saved already, and its document can't take the note. Open the document to write it there.": "这个链接已经保存过，但它的文档无法加入备注。请打开文档直接写在里面。"
 }

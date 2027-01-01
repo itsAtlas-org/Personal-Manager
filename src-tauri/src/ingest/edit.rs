@@ -1034,7 +1034,21 @@ pub fn create_document(
 ) -> Result<DocumentWrite> {
     answer((|| {
         check_vault_is_ours(state)?;
-        create_with(state, &engine(state)?, title, project, text, copy_of)
+        let by = WrittenBy::NotKnown;
+        create_with(state, &engine(state)?, title, project, text, by, copy_of)
+    })())
+}
+
+/// A new document in Unsorted whose text PM knows to be by `by`.
+pub fn create_document_by(
+    state: &AppState,
+    title: &str,
+    text: &str,
+    by: WrittenBy,
+) -> Result<DocumentWrite> {
+    answer((|| {
+        check_vault_is_ours(state)?;
+        create_with(state, &engine(state)?, title, "", text, by, None)
     })())
 }
 
@@ -1109,6 +1123,7 @@ fn create_with(
     title: &str,
     project: &str,
     text: &str,
+    by: WrittenBy,
     copy_of: Option<i64>,
 ) -> Step<DocumentWrite> {
     let text = canonical_text(text);
@@ -1152,6 +1167,7 @@ fn create_with(
         source_id,
         file_name: written_file_name(&uuid),
         content_hash,
+        by,
         copied,
     };
     let document = write_new(state, &mut conn, &new, &text, &chunks, &embeddings)?;
@@ -1171,6 +1187,8 @@ struct NewDocument {
     source_id: String,
     file_name: String,
     content_hash: String,
+    /// A copy is by who wrote the original.
+    by: WrittenBy,
     copied: Option<Copied>,
 }
 
@@ -1206,7 +1224,7 @@ fn write_new(
         let filed = project != UNSORTED;
         let (tags, importance, written_by) = match &new.copied {
             Some(c) => (c.tags.clone(), c.importance.clone(), c.written_by),
-            None => (Vec::new(), None, WrittenBy::NotKnown),
+            None => (Vec::new(), None, new.by),
         };
         let front = Frontmatter {
             title: &new.title,
