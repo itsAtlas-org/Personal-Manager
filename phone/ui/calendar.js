@@ -231,8 +231,8 @@ export function fillHours(slot, L, z) {
     stuck(why) {
       app.say(why, { icon: "lock" });
     },
-    high(h) {
-      S.hh = h;
+    high() {
+      S.hh = grid.chosen();
       remember();
     },
   });

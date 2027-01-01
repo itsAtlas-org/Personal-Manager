@@ -232,11 +232,13 @@ const PARTS = {
       went.every((x, k) => x[0] > (went[k - 1] ?? before)[0] && x[1] === before[1]),
       went.map((x) => x.slice(0, 2).join(" ")).join(", "),
     );
-    await swipe(600, 1000, 600, 1600, 300);
+    // Just after midnight the day begins at the top, with nothing above it.
+    const early = side[1] < 200;
+    await swipe(600, early ? 1600 : 1000, 600, early ? 1000 : 1600, 300);
     const up = await spot();
     check(
-      "a swipe down moves the hours only",
-      up[0] === side[0] && up[1] < side[1],
+      "a swipe up or down moves the hours only",
+      up[0] === side[0] && (early ? up[1] > side[1] : up[1] < side[1]),
       up.slice(0, 2).join(" "),
     );
     await press("!hours:1", 0);
@@ -276,7 +278,8 @@ const PARTS = {
     await press("back");
     for (const look of ["sky", "strip", "margin"]) {
       await page(`(window.pm.S.look = ${JSON.stringify(look)}, window.pm.press("Focus"))`);
-      await wait(900);
+      // Without a graphics chip the sky's soft light takes its time.
+      await wait(4000);
       picture(`look-${look}`);
     }
     await page(`(window.pm.S.look = "daybook", window.pm.press("Focus"))`);

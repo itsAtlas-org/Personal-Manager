@@ -307,6 +307,8 @@ input:focus-visible {
   opacity: 0.8;
 }
 .gutter .hours .is {
+  /* Whole also in the first and the last minutes of a day, when half of it would be cut off. */
+  top: clamp(9px, var(--at) * var(--h), 24 * var(--h) - 9px);
   z-index: 1;
   right: 2px;
   padding: 2px 3px;

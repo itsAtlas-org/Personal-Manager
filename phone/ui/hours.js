@@ -153,11 +153,13 @@ export function hours(then) {
     cal.style.setProperty("--strip", strip.style.height);
     const next = head() + shown * LANE + (shown ? 3 : 0);
     if (next !== top) {
-      // The hours stay where they are, only the part above them grows.
+      // The hours stay where they are, only the part above them grows. A whole day stays whole.
+      const all = whole();
       const by = next - top;
       top = next;
       const was = cal.scrollTop;
       cal.style.setProperty("--top", `${top}px`);
+      if (all && cal.clientHeight) setHigh(1);
       if (was > 0) cal.scrollTop = was + by;
     }
   }
@@ -233,6 +235,9 @@ export function hours(then) {
     high = Math.min(140, Math.max(least, h));
     cal.style.setProperty("--h", `${high}px`);
   }
+
+  /** Whether the whole day is in sight, and no more. */
+  const whole = () => high <= api.least() + 0.5;
 
   let settled;
   let was = [0, 0];
@@ -445,7 +450,15 @@ export function hours(then) {
       const [i, hour] = [first < 0 ? null : first, (cal.scrollTop + 1) / high];
       L = l;
       zoom = z;
-      if (key === look && cal.clientHeight === api.tall) return;
+      if (key === look && cal.clientHeight === api.tall) {
+        // The height of an hour was chosen while another view was on the screen.
+        if (S.hh === api.asked) return;
+        api.asked = S.hh;
+        setHigh(S.hh);
+        cal.scrollTop = hour * high;
+        return clockNow();
+      }
+      api.asked = S.hh;
       const same = many === days;
       const anew = key !== look;
       look = key;
@@ -532,8 +545,10 @@ export function hours(then) {
       setHigh(h || 1);
       cal.scrollTop = hour * high + top - cal.clientHeight / 2;
       clockNow();
-      return high;
+      return (api.asked = api.chosen());
     },
+    /** The height to remember: 1 for the whole day, whatever the screen is like then. */
+    chosen: () => (whole() ? 1 : high),
     /** How low an hour is when the whole day is in sight. */
     least: () => (cal.clientHeight - top - under) / 24,
     /** Where a new event would go, while its sheet is open. */

@@ -66,6 +66,8 @@ class CopyService : Service() {
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setContentIntent(WatchService.open(this, 0))
+      // Else Android shows it only ten seconds later.
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .build()
 
   override fun onDestroy() {
