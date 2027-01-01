@@ -157,7 +157,8 @@ async fn hold(
     let end = began + Duration::from_secs(seconds);
     let (mut sent, mut refused, mut got) = (0u64, 0u64, 0u64);
     let open = AtomicBool::new(lab.status().phase == Phase::Open);
-    let body = vec![b'x'; 20_000];
+    let size = std::env::var("TRIAL_BODY").map_or(Ok(20_000), |n| n.parse())?;
+    let body = vec![b'x'; size];
     while Instant::now() < end {
         tokio::select! {
             note = notes.recv() => match note {

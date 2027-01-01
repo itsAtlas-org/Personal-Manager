@@ -59,7 +59,7 @@ up)
     at r$r iptables -A FORWARD -i w$r -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
   done
   ;;
-in) ip netns exec "$(ns "$3")" "${@:4}" ;;
+in) exec ip netns exec "$(ns "$3")" "${@:4}" ;;
 cut)
   at ra iptables -I FORWARD -d 203.0.113.20 -j DROP
   at ra iptables -I FORWARD -s 203.0.113.20 -j DROP
