@@ -4753,6 +4753,14 @@ export interface EventMilestone {
 /** Which occurrences a choice of project is for; on an event that doesn't repeat they mean the same. */
 export type EventProjectReach = "every" | "only_this";
 
+/** Someone a task is for, or about (#1506): beside the task, never in `Task`, which a mod's frame gets.
+ *  Mirrors `TaskPerson` in src-tauri/src/people/on_tasks.rs. */
+export interface TaskPerson {
+  id: number;
+  uid: string;
+  name: string;
+}
+
 /** Someone the user put on an event, in PM alone. Mirrors `EventPerson` in src-tauri/src/people/on_events.rs. */
 export interface EventPerson {
   id: number;

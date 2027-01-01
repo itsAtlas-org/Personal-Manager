@@ -77,6 +77,7 @@ mod routes;
 mod shared;
 mod snapchat;
 mod spend;
+mod task_people;
 mod tasks;
 // Not re-exported: the DB-transaction ⊕ vault-file tail is machinery for the
 // modules above, never a command, and `super::vault_writes::…` is how they name it.
@@ -153,6 +154,7 @@ pub use review_undo::*;
 pub use routes::*;
 pub use snapchat::*;
 pub use spend::*;
+pub use task_people::*;
 pub use tasks::*;
 pub use vaults::*;
 pub use voice::*;

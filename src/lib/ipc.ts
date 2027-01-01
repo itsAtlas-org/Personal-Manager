@@ -339,6 +339,7 @@ import type {
   PersonSaved,
   Task,
   TaskInput,
+  TaskPerson,
   TaskLane,
   TaskStack,
   TaskStackKind,
@@ -1769,8 +1770,26 @@ export const reorderMilestones = (project: string, orderedIds: number[]) =>
 export const listTasks = (project?: string | null) =>
   invoke<Task[]>("list_tasks", { project: project ?? null });
 
-/** Add a task. A milestone link fills in the project when none is given. Resolves to the new id. */
-export const addTask = (input: TaskInput) => invoke<number>("add_task", { ...input });
+/** Add a task, with the people it is for if any. A milestone link fills in the project when none is given.
+ *  Resolves to the new id. */
+export const addTask = (input: TaskInput, people: readonly number[] = []) =>
+  invoke<number>("add_task", { ...input, ...(people.length > 0 && { people }) });
+
+/** Who is on each task that has somebody, by the task's id: of one task, or of every one (#1506). Main
+ *  window or the pop-out Calendar. */
+export const peopleOnTasks = (task?: number) =>
+  invoke<Record<string, TaskPerson[]>>("people_on_tasks", { task: task ?? null });
+
+/** Put people on a task and take others off; whoever is named in neither stays. */
+export const changePeopleOnTask = (
+  task: number,
+  add: readonly number[],
+  takeOff: readonly number[],
+) => invoke<void>("change_people_on_task", { task, add, takeOff });
+
+/** The open tasks somebody is on, for their record. */
+export const openTasksOfPerson = (person: number) =>
+  invoke<Task[]>("open_tasks_of_person", { person });
 
 /** Rewrite a task's editable fields (not its status: see `changeTaskStatus`). */
 export const updateTask = (id: number, input: TaskInput) =>

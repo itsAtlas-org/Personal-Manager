@@ -2196,6 +2196,18 @@ export const HELP: Record<string, HelpEntry> = {
       "The people linked to this project. Click one to open their record in People, where the same link shows under Projects. Add a person looks through the people you have; × takes one off the project and changes nothing else.",
     ),
   },
+  "task-people": {
+    title: say("People on a task"),
+    body: say(
+      "Who this task is for, or about. Their names show on the task in its project, and the task shows on their record in People until it is done. Only PM knows: nobody is told, and mods and connected apps that read your tasks don't see it.",
+    ),
+  },
+  "person-tasks": {
+    title: say("Open tasks"),
+    body: say(
+      "The tasks you put this person on that aren't done yet, parked ones too. Click one to open it: that is also where you put people on a task or take them off.",
+    ),
+  },
   "project-entries": {
     title: say("From documents you watch"),
     body: say(

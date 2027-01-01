@@ -90,7 +90,7 @@ release remain the open post-v1 work.
     and in the small always-on-top window, `PopoverRoot.tsx`: the briefing, `panel/`'s tasks and upcoming, and the
     assistant, whichever were asked for; the words for them are in `src/lib/panelParts.ts` and
     `open_anywhere/panel.rs`, held together by a Rust test), `ProjectView`
-    (per-project files + scoped chat, with its milestones, linked meetings and tasks), `ChatView` / `Composer` (+ `ContextMeter`,
+    (per-project files + scoped chat, with its milestones, linked meetings, tasks and people), `ChatView` / `Composer` (+ `ContextMeter`,
     `RetrievalExplainPanel`), `DocumentsView` (All files, Folders, Projects and `ReviewQueue`, the files that
     wait for a yes) + `DocumentReader`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
@@ -315,6 +315,9 @@ release remain the open post-v1 work.
     `event_kept.rs` (who is coming to an event, who isn't invited by it, and PM's own reminder: kept the
     same way, by person id alone; `people/on_events.rs` joins the names on for the user's own screens,
     `commands/event_people.rs` is the commands, and no model path reads either);
+    `task_people.rs` (who a task is for, or about: the user's own links, by id, beside the task and never in
+    `tasks::Task`, so neither the mods' API nor a connected app's `tasks` tool can carry one (I-40);
+    `people/on_tasks.rs` joins the names on for the user's own screens, `commands/task_people.rs` is the commands);
     `people/expected.rs` (who a new meeting would have, for the guest field and Google Meet: worked out from
     the year's calendars and People, no model; it only offers, and invites nobody);
     `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from

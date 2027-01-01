@@ -1913,6 +1913,16 @@ versions. It has no way out of this computer, no model reads what it is told, an
 nothing but that it should ask again.
 The MCP server has no such tool, and the fence's rule 9 fails the build when another file names one of the reads.
 
+**Who a task is for stays in PM** (#1506). A task can have people on it: who it is for, or about. Tasks leave PM
+through two doors, the mods' API (`tasks.read`) and a connected app's `tasks` tool (I-39), and neither carries a
+person, or says that there is one, because a task now has one: whoever was allowed the tasks was not allowed the
+contacts. So the links stand beside the task (`task_people`, by ids), `tasks::Task` has no field for them, and their
+names are joined on only for the user's own screens (`people/on_tasks.rs`, `commands/task_people.rs`). The fence
+keeps the table, the module and its commands off every model path, mod and the MCP server, and a test at each door
+asks for the tasks before and after people are put on them and wants the same answer
+(`mods/api/task_tests.rs`, `mods/mcp/dispatch_tests.rs`). A linked device and the assistant aren't told either. A
+mod, an app or a model that should know is a new decision, made here.
+
 **Why.** Contacts are third parties' personal data. Each step that would let model output edit or
 read someone's address book is small and plausible on its own: a chat helper that imports a wrapper
 "to add a number", a briefing that calls a People command, a model path that builds a People URL and

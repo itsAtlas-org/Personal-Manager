@@ -2965,6 +2965,19 @@ const MIGRATIONS: &[&str] = &[
         size     INTEGER NOT NULL               -- of the person's file
     ) WITHOUT ROWID;
     "#,
+    // v104: who a task is for, or about (`task_people.rs`, #1506). Beside the task and not a column of it, so
+    // that nothing that hands out a task hands out a person (I-40). One new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE task_people (
+        task_id    INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        person_id  INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        PRIMARY KEY (task_id, person_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_task_people_person ON task_people(person_id);
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3074,6 +3087,7 @@ mod tests {
              DROP TABLE mail_tidy_left;
              DROP TABLE document_edits;
              DROP TABLE document_versions;
+             DROP TABLE task_people;
              DROP TABLE health_files;
              DROP TABLE sync_marks;
              DROP TABLE sync_ids;
@@ -3424,7 +3438,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 103,
+            version, 104,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3478,7 +3492,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, who a task is for v104)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6861,6 +6875,31 @@ mod tests {
             .to_uppercase();
         assert_eq!(sql.matches("CREATE TABLE").count(), 2);
         assert_eq!(sql.matches("CREATE ").count(), 3);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// Who a task is for: one new table that goes with the task and with the person, and nothing else is
+    /// touched.
+    #[test]
+    fn the_task_people_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE task_people"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+        assert_eq!(sql.matches("CREATE ").count(), 2);
+        assert_eq!(sql.matches("ON DELETE CASCADE").count(), 2);
         for forbidden in [
             "UPDATE ",
             "ALTER ",
