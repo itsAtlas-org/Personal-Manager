@@ -128,7 +128,9 @@ export function UninstallDialog({
   // The model isn't the mod's, and is a long download.
   if (leaves.voiceInput) {
     goes.push(
-      say("The microphone on PM's text boxes. A speech model stays: Settings → Storage removes it"),
+      say(
+        "The microphone on PM's text boxes, and Talk on Focus. Speech models and voices stay: Settings → Storage removes them",
+      ),
     );
   }
   if (leaves.voiceMeetings) {

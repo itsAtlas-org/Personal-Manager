@@ -60,6 +60,9 @@ const subscribe = (reader: () => void) => {
   return () => void readers.delete(reader);
 };
 
+/** The same for who isn't on the page (`talk/controller.ts`), while a box is there and keeps it current. */
+export const answers = { now: () => state, subscribe };
+
 /** The state, read again when a box comes on the page and at each change in any window. */
 export function useFocusTalk(): TalkState {
   useEffect(() => {
@@ -72,12 +75,13 @@ export function useFocusTalk(): TalkState {
   return useSyncExternalStore(subscribe, () => state);
 }
 
-/** Ask, and show the words as they come. False when it was stopped. `send` is how the line is asked, when it
- *  isn't the assistant's to answer from what PM holds. */
+/** Ask, and show the words as they come. False when it was stopped. `aloud`: the answer is read to them.
+ *  `send` is how the line is asked, when it isn't the assistant's to answer from what PM holds. */
 export async function ask(
   text: string,
+  aloud = false,
   send: (onWords: (words: string) => void) => Promise<FocusExchange | null> = (onWords) =>
-    askInFocus(text, onWords),
+    askInFocus(text, onWords, aloud),
 ): Promise<boolean> {
   set({ running: text, words: "" });
   try {

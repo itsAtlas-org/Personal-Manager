@@ -15,6 +15,11 @@ const ABOVE_THE_ROOM: f64 = 9.0;
 const NOTHING: f64 = -58.0;
 /// The room may get louder, so what counts as quiet follows it, this much in each window.
 const FOLLOWS: f64 = 0.1;
+/// So many windows of speech are a word, and not a key or a chair.
+const A_WORD: usize = 3;
+/// Somebody in front of the microphone is hardly ever this much quieter than at their loudest, in decibels.
+/// Whoever is, is somebody else in the room.
+const SOMEBODY_ELSE: f64 = 14.0;
 
 #[derive(Default)]
 pub struct Pauses {
@@ -25,6 +30,10 @@ pub struct Pauses {
     quiet: usize,
     /// Whether anything was said since [`Self::forget`].
     spoken: bool,
+    /// The loudest windows since then with speech in them, loudest first, and samples since the last one that
+    /// was about as loud.
+    loudest: Vec<f64>,
+    apart: usize,
 }
 
 impl Pauses {
@@ -41,8 +50,18 @@ impl Pauses {
             if loud > NOTHING && (loud > room + ABOVE_THE_ROOM || loud > -30.0) {
                 self.quiet = 0;
                 self.spoken = true;
+                let at = self.loudest.partition_point(|other| *other >= loud);
+                self.loudest.insert(at, loud);
+                self.loudest.truncate(A_WORD);
+                // Not the loudest of all: a door that shuts is louder than anybody.
+                let own = self.loudest[self.loudest.len() - 1];
+                self.apart = match loud > own - SOMEBODY_ELSE {
+                    true => 0,
+                    false => self.apart + WINDOW,
+                };
             } else {
                 self.quiet += WINDOW;
+                self.apart += WINDOW;
             }
         }
     }
@@ -57,9 +76,17 @@ impl Pauses {
         self.spoken
     }
 
+    /// How long the one who speaks into the microphone has been quiet, in seconds, whoever else there is to be
+    /// heard. `None` before they have said a word.
+    pub fn they_are_quiet_for(&self) -> Option<f64> {
+        let spoke = self.loudest.len() == A_WORD;
+        spoke.then_some(self.apart as f64 / SAMPLE_RATE as f64)
+    }
+
     /// A new piece begins.
     pub fn forget(&mut self) {
         self.spoken = false;
+        self.loudest.clear();
     }
 }
 
@@ -112,6 +139,22 @@ mod tests {
         p.take(&tone(1.0, 20.0));
         p.take(&tone(60.0, 100.0));
         assert!(p.quiet_for() > 30.0, "{}", p.quiet_for());
+    }
+
+    #[test]
+    fn a_click_is_no_word_and_a_television_is_somebody_else() {
+        let mut p = Pauses::default();
+        p.take(&tone(1.0, 20.0));
+        p.take(&tone(0.1, 9000.0));
+        p.take(&tone(2.0, 20.0));
+        assert!(p.spoken() && p.they_are_quiet_for().is_none());
+        p.take(&tone(1.0, 3000.0));
+        p.take(&tone(0.2, 1500.0));
+        assert!(p.they_are_quiet_for().unwrap() < 0.01);
+        p.take(&tone(1.5, 300.0));
+        assert!(p.quiet_for() < 0.01);
+        let quiet = p.they_are_quiet_for().unwrap();
+        assert!((quiet - 1.5).abs() < 0.11, "{quiet}");
     }
 
     #[test]

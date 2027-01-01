@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // One line with its two answers beside it, or under it in a narrow window: what the Focus box asks before
-// it does something (FocusBox.tsx, FocusAnswer.tsx).
+// it does something (FocusBox.tsx, FocusAnswer.tsx). In a talk it is read out and answered by voice
+// (lib/talk/screen.ts).
 
 import type { ReactNode } from "react";
 import { Button } from "./ui";
@@ -33,6 +34,7 @@ export function ConfirmRow({
       }`}
     >
       <span
+        data-aloud=""
         // In the briefing window at its smallest, a long title gives way to the two answers under it.
         className={`min-w-0 [overflow-wrap:anywhere] ${
           compact ? "[@media(max-height:16rem)]:line-clamp-2" : ""
@@ -46,6 +48,9 @@ export function ConfirmRow({
           size="sm"
           onClick={onYes}
           disabled={busy}
+          data-say="yes"
+          data-ask={`${yes.label}?`}
+          data-either={no.equal ? "" : undefined}
         >
           {yes.label}
         </Button>
@@ -54,6 +59,7 @@ export function ConfirmRow({
           size="sm"
           onClick={onNo}
           disabled={busy || no.disabled}
+          data-say="no"
         >
           {no.label}
         </Button>

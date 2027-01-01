@@ -112,6 +112,11 @@ impl HealthYes {
         Self::read(conn, device)
     }
 
+    /// Whether this company may be told the figures, by a question or by reading an answer with them aloud.
+    pub fn lets(&self, provider: CloudProvider) -> bool {
+        self.on && Company::of(provider).is_some_and(|c| self.companies.contains(&c))
+    }
+
     /// The models that may be told the figures, or `Err` with the whole plan when none may. `handed_on`: the
     /// person's own server says that it hands its model on to somebody else's.
     pub fn narrow(&self, plan: Plan, handed_on: bool) -> std::result::Result<Plan, Box<Plan>> {
@@ -121,9 +126,7 @@ impl HealthYes {
                     && (!(handed_on || names_a_cloud_model(model))
                         || self.companies.contains(&Company::Ollama))
             },
-            |provider| {
-                self.on && Company::of(provider).is_some_and(|c| self.companies.contains(&c))
-            },
+            |provider| self.lets(provider),
         )
     }
 }

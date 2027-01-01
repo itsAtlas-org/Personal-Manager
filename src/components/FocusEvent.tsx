@@ -48,6 +48,7 @@ export function FocusEvent({
   onGo,
   onNo,
   compact,
+  spoken = false,
 }: {
   asked: AskedOfCalendar;
   /** The line. */
@@ -55,7 +56,10 @@ export function FocusEvent({
   onGo: (ask: CalendarAsk) => void;
   onNo: () => void;
   compact: boolean;
+  /** PM reads it out itself, in a talk: a screen reader would say it into the microphone. */
+  spoken?: boolean;
 }) {
+  const live = spoken ? "off" : undefined;
   // Where the line fits one event, that one.
   const [picked, setPicked] = useState(0);
   const several = asked.result === "move_event" && asked.events.length > 1;
@@ -99,12 +103,15 @@ export function FocusEvent({
         role="group"
         aria-label={say("Which event do you mean?")}
       >
-        <p role="status">{say("Which event do you mean?")}</p>
+        <p role="status" aria-live={live} data-aloud="">
+          {say("Which event do you mean?")}
+        </p>
         <div className="mt-2 flex flex-wrap gap-2">
           {asked.events.map((event, i) => (
             <Button
               key={event.id}
               size="sm"
+              data-say="pick"
               className="max-w-full text-left [overflow-wrap:anywhere] whitespace-normal"
               onClick={() => {
                 setPicked(i);
@@ -114,7 +121,7 @@ export function FocusEvent({
               {event.summary.trim() || say("(no title)")}, {whenText(event)}
             </Button>
           ))}
-          <Button variant="tertiary" size="sm" onClick={onNo}>
+          <Button variant="tertiary" size="sm" data-say="no" onClick={onNo}>
             {say("None of these")}
           </Button>
         </div>
@@ -131,7 +138,7 @@ export function FocusEvent({
   );
   if (!to) {
     return (
-      <p role="status" className="mt-2 text-sm text-ink3">
+      <p role="status" aria-live={live} data-aloud="" className="mt-2 text-sm text-ink3">
         {sayWith("{title} is there already: {event}.", { title, event: whenText(event) })}
       </p>
     );

@@ -55,11 +55,12 @@ addresses up in them on your computer and sends none), the model that reads Hind
 pictures, once, when photo text recognition is installed and a photo needs it (from Hugging Face, `huggingface.co`; the
 photo stays on your computer), the speech model you press Download for in
 Settings → Voice, and the one that tells voices apart in Meetings (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
-you; what you say stays on your computer unless you choose a company there, PM opens the microphone only when
-you press its button or shortcut and shows it while it is open, and doesn't save the sound; for a meeting you
+you), and the voice PM answers you with in a talk (from there too; the sound of what you say, and the reading aloud, stay on your computer unless you choose a company there, PM opens the microphone only when
+you press its button or shortcut, and in a talk again after each answer until you pause or end it, shows it while it is open, and doesn't save the sound; for a meeting you
 record it also hears what your computer plays, unless you turn that off, and keeps the sound, encrypted, until
 it is written down), what you say into
-PM's text boxes once you have chosen OpenRouter, OpenAI or ElevenLabs in Settings → Voice (see "Speech" below), a read-only sync of the
+PM's text boxes, or to the assistant in a talk, once you have chosen OpenRouter, OpenAI or ElevenLabs in Settings → Voice, and what the assistant answers you
+aloud once you have chosen OpenRouter or ElevenLabs for that (see "Speech" below), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), which PM changes in one case only:
 you open a document from there for editing, allow it for that account when PM asks, and press Save (Google's
 Docs API, `docs.googleapis.com`, joins the hosts then), and encrypted backups to your
@@ -164,6 +165,17 @@ what you send unless you turn that off in your account, which PM says before you
 ElevenLabs key by opening a connection and sending no sound. The key stays in PM's Rust side, the "Listening" sign names the company, and each request is
 in your usage and counts towards your daily limit for that company. PM never moves from your computer to a
 company, or from one company to another, by itself.
+
+In a talk with the assistant (the Talk button beside the Focus box) what you say goes to the assistant as if you
+had typed it, when you pause or press Done: as words, to the model you chose for it, which may be in the cloud.
+The microphone opens again after each answer, until you pause or end the talk. PM's answer is spoken by a voice you download, on your computer, unless you choose
+a company for that too. That is a question of its own, because an answer can hold anything PM knows, such as your
+mail and your calendar: choosing who writes down what you say sends no answers anywhere. Your health figures
+are in it only if you also let the assistant send those to that company, which ElevenLabs can't be. After your yes each
+sentence goes, as text and as it is said, to OpenRouter (with zero data retention asked for every time, and only
+models OpenRouter lists as having it) or to ElevenLabs (`api.elevenlabs.io`, with your key and under your account's
+terms, as above). The bar shows the company's name while it speaks. Without a voice, or when a company fails, PM
+is silent and you read the answer. Neither your voice nor PM's is kept.
 
 If you turn on "Tidy up what you said" there, off until you do, your Background AI model is sent the words you
 spoke into a text box, once you have stopped, and nothing else from the box or from PM. That is one request, under

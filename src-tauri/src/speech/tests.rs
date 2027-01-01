@@ -204,6 +204,29 @@ fn removing_the_last_model_takes_the_engine_with_it() {
 }
 
 #[test]
+fn a_voice_goes_by_itself_and_the_engine_stays_for_the_others() {
+    let (speech, _, _tmp) = speech(fine);
+    let (voice, model) = (&catalogue::voices()[0], catalogue::first());
+    for (part, files) in [
+        (voice.part_dir(&speech.models_dir()), &voice.files),
+        (model.part_dir(&speech.models_dir()), &model.files),
+    ] {
+        let file = part.join(&files[0].path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, b"abc").unwrap();
+    }
+    assert!(!speech.status().voices.is_empty());
+    speech.remove(&voice.id).unwrap();
+    settle(&speech);
+    assert_eq!(speech.status().trouble, None);
+    assert!(!voice.part_dir(&speech.models_dir()).exists());
+    assert!(model.part_dir(&speech.models_dir()).exists());
+    speech.remove(&model.id).unwrap();
+    settle(&speech);
+    assert!(!speech.dir().exists());
+}
+
+#[test]
 fn nothing_is_removed_while_somebody_is_listened_to() {
     let (speech, _, _tmp) = speech(fine);
     let model = catalogue::first();

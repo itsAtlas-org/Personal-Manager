@@ -147,6 +147,7 @@ fn what_the_web_said_steers_nothing() {
         earlier,
         profile: None,
         web: Some("WHAT A CHAT FOUND"),
+        aloud: false,
     };
     let all = turn.messages(&text);
     let whole: String = all.iter().map(|m| m.content.as_str()).collect();
@@ -315,7 +316,21 @@ fn turn(earlier: Vec<Exchange>) -> Turn<'static> {
         earlier,
         profile: None,
         web: None,
+        aloud: false,
     }
+}
+
+/// How to write for somebody who listens stands among the rules, before what PM learned about them, and only
+/// then.
+#[test]
+fn an_answer_that_is_heard_is_asked_for_as_one() {
+    let mut turn = turn(Vec::new());
+    assert!(!turn.messages("")[0].content.contains(ALOUD));
+    turn.aloud = true;
+    turn.profile = Some("THEY LIKE IT SHORT");
+    let rules = turn.messages("")[0].content.clone();
+    assert!(rules.starts_with(HOW));
+    assert!(rules.find(ALOUD).unwrap() < rules.find("THEY LIKE IT SHORT").unwrap());
 }
 
 /// PM's words are the same for everybody, what was read stays in the user's message, and the line itself

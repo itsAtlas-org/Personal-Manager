@@ -564,7 +564,9 @@ impl Picker<'_> {
             Reader::Chat => "\nThe user's health figures are for PM's assistant in Focus, and no chat sees them.",
             Reader::Assistant => {
                 "\nThe user's health figures weren't looked at: they haven't let the assistant see them, or the \
-                 models they let see them can't be used now. Both are in Settings, under Assistant."
+                 models they let see them can't be used now. Both are in Settings, under Assistant. In a talk \
+                 there is one reason more: a company reads the answers aloud that may not have them. A voice on \
+                 this computer, in Settings under Voice, can read them."
             }
         }
     }

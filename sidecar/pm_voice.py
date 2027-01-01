@@ -1,16 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Bobby Yu
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""PM speech worker: sound in, words out, on this computer.
+"""PM speech worker: sound in and words out, or words in and sound out, on this computer.
 
 A second long-lived helper process beside `pm_sidecar.py`, with a virtual environment of its own
 (`requirements-voice.lock`). It is separate on purpose: words have to keep coming while the document
 engine works through a folder, its memory (about 1 GB with a model loaded) goes back the moment it
 is stopped, and the native code it loads never sits beside the code that parses documents.
 
-It turns 16 kHz sound that Rust hands it into words with a streaming speech model (sherpa-onnx),
-and nothing else. It never opens the microphone, never writes a file, and never reaches the network:
-Rust downloads the model and runs this process confined, like the document worker.
+It turns 16 kHz sound that Rust hands it into words with a streaming speech model (sherpa-onnx), and
+with another one reads a sentence aloud, and nothing else. It never opens the microphone or a
+loudspeaker, never writes a file, and never reaches the network: Rust downloads the models and runs
+this process confined, like the document worker.
 
 Protocol: newline-delimited JSON over stdio, the same as `pm_sidecar.py`. Methods:
 
@@ -21,19 +22,25 @@ Protocol: newline-delimited JSON over stdio, the same as `pm_sidecar.py`. Method
     feed             {session, audio}                      -> {"done": [...], "text", "words"}
     finish           {session}                             -> the same, with nothing left to say
     cancel           {session}                             -> {}
+    load_voice       {voice, kind, threads}                -> {"seconds"}
+    say              {voice, kind, threads, speaker, speed, language, text} -> {"rate", "audio"}
     stats            {}                                    -> {"cpu_seconds", "peak_bytes"}
 
 `audio` is base64 of 16-bit little-endian mono samples at 16 kHz. `done` holds the passages a pause
 has closed, each `{"text", "start", "end", "words"}` in seconds since the session began, and they
 never come again. `text` is the passage being spoken; it only grows until it is closed. `words` are
 the text once more, in pieces that put together are exactly it, each `[piece, when it was said]`.
+What `say` gives is base64 of 32-bit little-endian floats, one channel, `rate` of them a second.
 
-The words are untrusted data: whatever was said, or played into the room.
+The words are untrusted data: whatever was said, or played into the room, and whatever is read
+aloud.
 """
 
 import base64
+import contextlib
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -77,6 +84,32 @@ MODEL_FILES = {
     "joiner": ("joiner.int8.onnx",),
     "tokens": ("tokens.txt",),
 }
+
+# The same for a model that reads aloud, by its kind. The ones after the "," in a name go together.
+VOICE_FILES = {
+    "supertonic": {
+        "duration_predictor": "duration_predictor.int8.onnx",
+        "text_encoder": "text_encoder.int8.onnx",
+        "vector_estimator": "vector_estimator.int8.onnx",
+        "vocoder": "vocoder.int8.onnx",
+        "tts_json": "tts.json",
+        "unicode_indexer": "unicode_indexer.bin",
+        "voice_style": "voice.bin",
+    },
+    "kokoro": {
+        "model": "model.onnx",
+        "voices": "voices.bin",
+        "tokens": "tokens.txt",
+        "lexicon": "lexicon-us-en.txt,lexicon-zh.txt",
+        "rules": "date-zh.fst,number-zh.fst,phone-zh.fst",
+    },
+}
+# A sentence, and a long one. Rust sends one at a time, so that the first can be heard while the
+# next is made.
+MAX_TEXT = 600
+# How often Supertonic goes over the sound. With 2 the words slur, and 8 take half as long again and
+# sound the same (measured by having Nemotron 3.5 write down what was said).
+STEPS = 5
 
 
 class NoSession(Exception):
@@ -156,6 +189,8 @@ class Session:
 _recognizer = None
 _loaded = None
 _sessions = {}
+_speaker = None
+_speaks = None
 
 
 # Scripts written without spaces between words, where every token is a piece of its own. (Hangul
@@ -233,19 +268,65 @@ def samples_of(audio):
     return [s / 32768.0 for s in ints]
 
 
-def model_paths(model):
-    """The files of the model folder called `model`, all of them there. Checked here because
-    sherpa-onnx ends the whole process over a missing or damaged file instead of raising."""
+def sound_of(samples):
+    """The engine's floats in base64, little-endian."""
+    floats = array("f", samples)
+    if sys.byteorder == "big":
+        floats.byteswap()
+    return base64.b64encode(floats.tobytes()).decode()
+
+
+def model_dir(model):
+    """The folder called `model`."""
     root = os.environ.get("PM_MODELS_DIR") or ""
     if not root or not model or os.path.basename(model) != model or model in (".", ".."):
         raise NoModel("no such speech model")
-    paths = {}
-    for part, names in MODEL_FILES.items():
-        here = (os.path.join(root, model, name) for name in names)
-        paths[part] = next((p for p in here if os.path.isfile(p) and os.path.getsize(p) > 0), None)
-        if paths[part] is None:
-            raise NoModel(f"the speech model is missing {names[0]}")
-    return paths
+    return os.path.join(root, model)
+
+
+def one_of(folder, names):
+    """The first of `names` that is in `folder`. Checked here because sherpa-onnx ends the whole
+    process over a missing or damaged file instead of raising."""
+    for name in names:
+        path = os.path.join(folder, name)
+        if os.path.isfile(path) and os.path.getsize(path) > 0:
+            return name
+    raise NoModel(f"the speech model is missing {names[0]}")
+
+
+@contextlib.contextmanager
+def inside(folder):
+    """Work from inside a model's folder, by the files' plain names: on Windows a path with a letter
+    outside the system's own code page, as somebody's name can have, may not open in native code."""
+    before = os.getcwd()
+    os.chdir(folder)
+    try:
+        yield
+    finally:
+        os.chdir(before)
+
+
+@contextlib.contextmanager
+def without_a_word():
+    """Keep what the native code prints off stderr, which PM passes on and a desktop may keep in
+    its log: it prints each word that a voice doesn't know, and with an error the whole sentence."""
+    try:
+        before = os.dup(2)
+    except OSError:  # There is no stderr, as in an app without a console.
+        yield
+        return
+    try:
+        # A pipe that nobody reads, as the sandbox may keep /dev/null from the worker. Python
+        # ignores the signal for it, so that writing there fails and nothing else happens.
+        end, nowhere = os.pipe()
+        os.close(end)
+        sys.stderr.flush()
+        os.dup2(nowhere, 2)
+        os.close(nowhere)
+        yield
+    finally:
+        os.dup2(before, 2)
+        os.close(before)
 
 
 def get_recognizer(model, threads):
@@ -255,16 +336,13 @@ def get_recognizer(model, threads):
     threads = max(1, min(int(threads or 2), 8))
     if _recognizer is not None and _loaded == (model, threads):
         return _recognizer
-    paths = model_paths(model)
+    folder = model_dir(model)
+    files = {part: one_of(folder, names) for part, names in MODEL_FILES.items()}
     import sherpa_onnx
 
     _sessions.clear()
     _recognizer = None  # let go of the old one first: two at once would need twice the memory
-    # From inside the folder, by the files' plain names: on Windows a path with a letter outside the
-    # system's own code page, as somebody's name can have, may not open in native code.
-    before = os.getcwd()
-    os.chdir(os.path.dirname(paths["tokens"]))
-    try:
+    with inside(folder):
         _recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
             num_threads=threads,
             sample_rate=SAMPLE_RATE,
@@ -274,12 +352,49 @@ def get_recognizer(model, threads):
             rule1_min_trailing_silence=10.0,
             rule2_min_trailing_silence=PAUSE_SECONDS,
             rule3_min_utterance_length=NEVER,
-            **{part: os.path.basename(path) for part, path in paths.items()},
+            **files,
         )
-    finally:
-        os.chdir(before)
     _loaded = (model, threads)
     return _recognizer
+
+
+def get_speaker(voice, kind, threads):
+    """The model that reads aloud, loaded once. Another one replaces it."""
+    global _speaker, _speaks
+    threads = max(1, min(int(threads or 2), 8))
+    if _speaker is not None and _speaks == (voice, kind, threads):
+        return _speaker
+    parts = VOICE_FILES.get(kind)
+    if parts is None:
+        raise NoModel("no such kind of voice")
+    folder = model_dir(voice)
+    for names in parts.values():
+        for name in names.split(","):
+            one_of(folder, (name,))
+    import sherpa_onnx as engine
+
+    _speaker = None
+    with inside(folder):
+        if kind == "supertonic":
+            one = engine.OfflineTtsSupertonicModelConfig(**parts)
+            model = engine.OfflineTtsModelConfig(supertonic=one, num_threads=threads)
+            config = engine.OfflineTtsConfig(model=model)
+        else:
+            own = {part: names for part, names in parts.items() if part != "rules"}
+            one = engine.OfflineTtsKokoroModelConfig(**own)
+            model = engine.OfflineTtsModelConfig(kokoro=one, num_threads=threads)
+            config = engine.OfflineTtsConfig(model=model, rule_fsts=parts["rules"])
+        _speaker = engine.OfflineTts(config)
+    _speaks = (voice, kind, threads)
+    return _speaker
+
+
+def readable(text):
+    """`text` as it may be read aloud: on one line, no longer than a long sentence, and with nothing
+    in it that a model takes for an order, as Supertonic does with `<laugh>`."""
+    text = "".join(" " if c.isspace() else c for c in text if c.isspace() or c.isprintable())
+    text = re.sub(r"</?[A-Za-z][^<>]{0,40}>", " ", text).replace("<", " ").replace(">", " ")
+    return " ".join(text.split())[:MAX_TEXT]
 
 
 def do_ping(_params):
@@ -334,6 +449,36 @@ def do_cancel(params):
     return {}
 
 
+def do_load_voice(params):
+    began = time.monotonic()
+    get_speaker(params.get("voice"), params.get("kind"), params.get("threads"))
+    return {"seconds": round(time.monotonic() - began, 3)}
+
+
+def do_say(params):
+    kind = params.get("kind")
+    speaker = get_speaker(params.get("voice"), kind, params.get("threads"))
+    text = readable(params["text"])
+    # A text with nothing in it to say comes out as a murmur.
+    if not any(c.isalnum() for c in text):
+        return {"rate": speaker.sample_rate, "audio": ""}
+    import sherpa_onnx
+
+    how = sherpa_onnx.GenerationConfig()
+    how.sid = max(0, min(int(params.get("speaker") or 0), speaker.num_speakers - 1))
+    how.speed = max(0.5, min(float(params.get("speed") or 1.0), 2.0))
+    if kind == "supertonic":
+        how.num_steps = STEPS
+        how.extra = {"lang": params.get("language") or "en"}
+    with without_a_word():
+        try:
+            made = speaker.generate(text, how)
+        except Exception as failed:
+            # Its own message may have the sentence in it.
+            raise RuntimeError(f"the voice failed ({type(failed).__name__})") from None
+    return {"rate": speaker.sample_rate, "audio": sound_of(made.samples)}
+
+
 def peak_bytes():
     """The most memory this process has used, or None where the system doesn't say."""
     if sys.platform == "win32":
@@ -382,6 +527,8 @@ HANDLERS = {
     "feed": do_feed,
     "finish": do_finish,
     "cancel": do_cancel,
+    "load_voice": do_load_voice,
+    "say": do_say,
     "stats": do_stats,
 }
 

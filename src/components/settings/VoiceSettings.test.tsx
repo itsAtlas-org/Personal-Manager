@@ -25,6 +25,11 @@ const ipc = vi.hoisted(() => ({
   saveVoiceKey: vi.fn(),
   clearVoiceKey: vi.fn(),
   setDailyLimit: vi.fn(),
+  // PM's own voice: VoiceAloud.test.tsx.
+  talkOn: () => Promise.resolve(false),
+  voiceInputOn: () => Promise.resolve(true),
+  onModsChanged: () => Promise.resolve(() => {}),
+  onVoiceInputChanged: () => Promise.resolve(() => {}),
 }));
 vi.mock("../../lib/ipc", () => ipc);
 vi.mock("../../kit/theme", async (importOriginal) => ({
@@ -65,6 +70,16 @@ const model: VoiceModel = {
 const nothing: VoiceStatus = {
   models: [model],
   model: "m-1",
+  voices: [],
+  aloud: {
+    by: "here",
+    sounds: {},
+    openrouter: null,
+    elevenlabs: null,
+    speed: 1,
+    patience: "normal",
+    headphones: false,
+  },
   speakers: { ...model, id: "s-1", name: "Nemotron 3 Diarization" },
   language: "auto",
   by: "here",
@@ -123,6 +138,11 @@ const noKey: VoiceKeyState = {
 const aKey: VoiceKeyState = { ...noKey, key: "present" };
 
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+/** A choice of who writes down what is said, and not of who reads aloud. */
+const who = (name: RegExp) =>
+  within(
+    screen.getByRole("group", { name: "Who writes down what you say" }),
+  ).getByLabelText<HTMLInputElement>(name);
 const press = (name: string) => act(async () => void fireEvent.click(button(name)));
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const words = () => document.body.textContent!.replace(/\s+/g, " ");
@@ -386,7 +406,7 @@ describe("Settings → Voice", () => {
     await open({ ...nothing, by: "openai" });
     let done: (s: VoiceStatus) => void = () => {};
     ipc.setVoiceBy.mockReturnValue(new Promise((r) => (done = r)));
-    const here = () => screen.getByLabelText<HTMLInputElement>(/^This computer/);
+    const here = () => who(/^This computer/);
     await act(async () => void fireEvent.click(here()));
     expect(ipc.setVoiceBy).toHaveBeenCalledWith("here");
     expect(here().disabled).toBe(true);
@@ -396,47 +416,47 @@ describe("Settings → Voice", () => {
 
   it("sends speech to a company only after a yes that says so", async () => {
     await open(nothing);
-    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^OpenAI/)));
+    expect(who(/^This computer/).checked).toBe(true);
+    await act(async () => void fireEvent.click(who(/^OpenAI/)));
     expect(ipc.setVoiceBy).not.toHaveBeenCalled();
     expect(words()).toContain("leave this computer: they go to OpenAI while you speak");
     ipc.setVoiceBy.mockResolvedValue({ ...nothing, by: "openai" });
     await press("Send it there");
     expect(ipc.setVoiceBy).toHaveBeenCalledWith("openai");
-    expect(screen.getByLabelText<HTMLInputElement>(/^OpenAI/).checked).toBe(true);
+    expect(who(/^OpenAI/).checked).toBe(true);
     // Back again needs no question.
     ipc.setVoiceBy.mockResolvedValue(nothing);
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^This computer/)));
+    await act(async () => void fireEvent.click(who(/^This computer/)));
     expect(ipc.setVoiceBy).toHaveBeenLastCalledWith("here");
   });
 
   it("stays on this computer when there is no key", async () => {
     await open(nothing);
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^OpenRouter/)));
+    await act(async () => void fireEvent.click(who(/^OpenRouter/)));
     ipc.setVoiceBy.mockRejectedValue("PM has no key for OpenRouter.");
     await press("Send it there");
     expect(screen.getByRole("alert").textContent).toBe("PM has no key for OpenRouter.");
-    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    expect(who(/^This computer/).checked).toBe(true);
   });
 
   it("asks for ElevenLabs' key first, and then the same question as for the others", async () => {
     await open(nothing);
     const field = () => screen.queryByLabelText<HTMLInputElement>("ElevenLabs API key");
     expect(field()).toBeNull();
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^ElevenLabs/)));
+    await act(async () => void fireEvent.click(who(/^ElevenLabs/)));
     expect(document.activeElement).toBe(field());
     expect([screen.queryByRole("dialog"), ipc.setVoiceBy.mock.calls.length]).toEqual([null, 0]);
     // It shows as the one that was pressed, and says who it is until there is a key.
-    const isOn = (name: RegExp) => screen.getByLabelText<HTMLInputElement>(name).checked;
+    const isOn = (name: RegExp) => who(name).checked;
     expect([isOn(/^ElevenLabs\s*Your/), isOn(/^This computer/)]).toEqual([true, false]);
     expect(words()).toContain("Until then, this computer writes down what you say.");
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^This computer/)));
+    await act(async () => void fireEvent.click(who(/^This computer/)));
     expect([field(), isOn(/^This computer/), ipc.setVoiceBy.mock.calls.length]).toEqual([
       null,
       true,
       0,
     ]);
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^ElevenLabs/)));
+    await act(async () => void fireEvent.click(who(/^ElevenLabs/)));
 
     // A key that was refused stays in the field.
     ipc.saveVoiceKey.mockRejectedValueOnce("Not saved. ElevenLabs doesn't accept your key.");
@@ -469,7 +489,7 @@ describe("Settings → Voice", () => {
     expect(words()).not.toContain("Save a key below");
     await press("Cancel");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    expect(who(/^This computer/).checked).toBe(true);
   });
 
   it("doesn't ask about ElevenLabs once the user went back while its key was looked at", async () => {
@@ -479,11 +499,11 @@ describe("Settings → Voice", () => {
     await act(async () => void fireEvent.click(screen.getByLabelText(/^ElevenLabs\s*Your/)));
     fireEvent.change(screen.getByLabelText(/ElevenLabs API key/), { target: { value: "sk_1" } });
     await press("Save key");
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^This computer/)));
+    await act(async () => void fireEvent.click(who(/^This computer/)));
     ipc.voiceKey.mockResolvedValue(aKey);
     await act(async () => saved());
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    expect(who(/^This computer/).checked).toBe(true);
   });
 
   it("is back on this computer when ElevenLabs' key goes", async () => {
@@ -493,7 +513,7 @@ describe("Settings → Voice", () => {
     ipc.clearVoiceKey.mockResolvedValue(nothing);
     ipc.voiceKey.mockResolvedValue(noKey);
     await press("Remove ElevenLabs key");
-    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    expect(who(/^This computer/).checked).toBe(true);
     expect(screen.queryByTestId("daily-limit-elevenlabs")).toBeNull();
     // The field stays for this visit: the focus is in it, and beside it is that the key is gone.
     expect(document.activeElement).toBe(screen.getByLabelText("ElevenLabs API key"));

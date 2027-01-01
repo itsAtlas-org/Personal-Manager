@@ -23,7 +23,7 @@ use crate::mods::tab::device;
 use crate::mods::voice::{self, Switch};
 use crate::notes::{self, Namespace};
 use crate::openrouter::ChatMessage;
-use crate::speech::dictation::Dictation;
+use crate::speech::hang_up;
 use crate::speech::microphone::Microphone;
 use crate::speech::recorder::{self, Desk, Ears, Kept, Recorder, Stage, View, Voices};
 use crate::speech::speakers::{self, Said};
@@ -316,7 +316,7 @@ pub async fn start_meeting(
             false => name.chars().take(NAME_LENGTH).collect(),
         };
         let kept = Kept::new(began, name, keep_sound, summary, speakers).map_err(other)?;
-        app.state::<Dictation>().drop_any();
+        hang_up(app);
         let computer = computer.then_some(move || SystemSound::open(headphones));
         recorder
             .begin(&dir(app)?, kept, Arc::new(desk), Microphone::open, computer)

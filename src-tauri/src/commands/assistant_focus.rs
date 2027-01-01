@@ -29,12 +29,15 @@ use crate::blocking::spawn_blocking_result;
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
 use crate::google_live;
-use crate::llm_gateway::{self, ChatDelta, LlmOutcome, LocalArm, Plan, Provider, Role};
+use crate::llm_gateway::{
+    self, ChatDelta, CloudProvider, LlmOutcome, LocalArm, Plan, Provider, Role,
+};
 use crate::openai_compat;
 use crate::own_record::asked::{self, Step};
 use crate::preferences::{self, PrefContext};
 use crate::retrieval::{Citation, RetrievedChunk};
 use crate::secret::Secret;
+use crate::speech::Speech;
 use crate::{chat, db, tags, AppState};
 
 use super::assistant_changes::require_changes_window;
@@ -168,11 +171,12 @@ pub async fn focus_talk(window: tauri::Window) -> Result<Talk> {
 }
 
 /// Answer one line, streaming the words as they come. `None` when the person stopped it: nothing is kept
-/// then.
+/// then. `aloud`: it was said in a talk with PM, which reads the answer to them.
 #[tauri::command]
 pub async fn ask_in_focus(
     window: tauri::Window,
     text: String,
+    aloud: bool,
     on_words: Channel<String>,
 ) -> Result<Option<Exchange>> {
     require_changes_window(&window)?;
@@ -181,7 +185,12 @@ pub async fn ask_in_focus(
     let say = |words: &str| {
         let _ = on_words.send(words.to_owned());
     };
-    in_turn(&app, &typed, answer(&app, &typed, None, Utc::now(), &say)).await
+    let how = How {
+        web: None,
+        aloud,
+        asked_at: Utc::now(),
+    };
+    in_turn(&app, &typed, answer(&app, &typed, how, &say)).await
 }
 
 /// Take the turn for one line and let `work` answer it. `None` when the person stopped it.
@@ -265,9 +274,30 @@ fn with_health(plan: Plan, about_health: bool, yes: &HealthYes, handed_on: bool)
     }
 }
 
-/// Look in all the person lets the assistant read, for one line. Not `for_the_web`: then nothing of a mail is in
-/// it, nor what a chat wrote that was told of one, and no health figure.
-async fn look(app: &AppHandle, typed: &str, for_the_web: bool) -> Result<Looked> {
+/// What a line is looked up for.
+#[derive(Clone, Copy)]
+enum Use {
+    /// The words of a search on the web.
+    Web,
+    Answer {
+        /// The company that reads it aloud, where one does.
+        voice: Option<CloudProvider>,
+    },
+}
+
+impl Use {
+    /// Whether the person's health figures may be in it. Who reads them aloud is told them too.
+    fn lets_health(self, yes: &HealthYes) -> bool {
+        match self {
+            Use::Web => false,
+            Use::Answer { voice } => yes.on && voice.is_none_or(|by| yes.lets(by)),
+        }
+    }
+}
+
+/// Look in all the person lets the assistant read, for one line. For the web, nothing of a mail is in it, nor what
+/// a chat wrote that was told of one, and no health figure.
+async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
     let state = app.state::<AppState>();
     let now = Utc::now();
     let device = crate::location::commands::this_device(app)?;
@@ -294,14 +324,14 @@ async fn look(app: &AppHandle, typed: &str, for_the_web: bool) -> Result<Looked>
             HealthYes::read(&conn, &device)?,
         )
     };
-    let about_health = about_health && yes.on && !for_the_web;
+    let about_health = about_health && what_for.lets_health(&yes);
     let handed_on = match plan.own_server().filter(|_| about_health) {
         Some(own) => hands_on(own).await,
         None => false,
     };
     let (plan, health) = with_health(plan, about_health, &yes, handed_on);
     let may = May {
-        mail: !for_the_web,
+        mail: !matches!(what_for, Use::Web),
         health,
     };
     let files = retrieve_grounding(
@@ -355,7 +385,7 @@ async fn look(app: &AppHandle, typed: &str, for_the_web: bool) -> Result<Looked>
 pub(super) async fn words_for(app: &AppHandle, typed: &str) -> Result<Option<String>> {
     let state = app.state::<AppState>();
     // Nothing from a mail may end up in a search.
-    let Looked { plan, read, chunks } = look(app, typed, true).await?;
+    let Looked { plan, read, chunks } = look(app, typed, Use::Web).await?;
     let room = match llm_gateway::prompt_ceiling_for(app, &plan) {
         Some(ceiling) => {
             let empty = lookup::words_request(typed, "");
@@ -390,22 +420,38 @@ pub(super) async fn words_for(app: &AppHandle, typed: &str) -> Result<Option<Str
     }
 }
 
-/// Answer one line from what PM knows, and from what a chat found on the web for it, where it did.
+/// How one line is answered.
+pub(super) struct How<'a> {
+    /// What a chat found on the web for it, where it did.
+    pub web: Option<(&'a str, &'a FromWeb)>,
+    /// The answer is read aloud.
+    pub aloud: bool,
+    pub asked_at: DateTime<Utc>,
+}
+
+/// Answer one line from what PM knows.
 pub(super) async fn answer(
     app: &AppHandle,
     typed: &str,
-    web: Option<(&str, &FromWeb)>,
-    asked_at: DateTime<Utc>,
+    how: How<'_>,
     say: &(impl Fn(&str) + Send + Sync),
 ) -> Result<Exchange> {
+    let How {
+        web,
+        aloud,
+        asked_at,
+    } = how;
     let state = app.state::<AppState>();
-    let Looked { plan, read, chunks } = look(app, typed, false).await?;
+    let speech = app.state::<Speech>();
+    let voice = aloud.then(|| speech.aloud().by.company()).flatten();
+    let Looked { plan, read, chunks } = look(app, typed, Use::Answer { voice }).await?;
     let health = read.health;
     let mut turn = Turn {
         typed,
         earlier: read.earlier,
         profile: read.profile.as_deref(),
         web: web.map(|(text, _)| text),
+        aloud,
     };
     let room: Room = turn.room(llm_gateway::prompt_ceiling_for(app, &plan));
     let (beside, tokens) = focus::beside(read.plan, read.watched, focus::passages(&chunks));
@@ -667,6 +713,24 @@ mod tests {
         // Nor is one that Ollama hands on under another name.
         assert!(!with_health(plan("mine"), true, &yes(true, &[]), true).1);
         assert!(with_health(plan("mine"), true, &yes(true, &[Company::Ollama]), true).1);
+    }
+
+    /// A company that reads an answer aloud is told what is in it, so it needs its own yes.
+    #[test]
+    fn health_is_read_aloud_only_by_who_may_have_it() {
+        use crate::assistant::health_yes::Company;
+        let yes = |on: bool, companies: &[Company]| HealthYes {
+            on,
+            companies: companies.to_vec(),
+        };
+        let by = |voice: Option<CloudProvider>| Use::Answer { voice };
+        let all = yes(true, &[Company::OpenRouter, Company::Gemini]);
+        assert!(by(None).lets_health(&yes(true, &[])));
+        assert!(!by(None).lets_health(&yes(false, &[])));
+        assert!(!by(Some(CloudProvider::OpenRouter)).lets_health(&yes(true, &[Company::Gemini])));
+        assert!(by(Some(CloudProvider::OpenRouter)).lets_health(&all));
+        assert!(!by(Some(CloudProvider::ElevenLabs)).lets_health(&all));
+        assert!(!Use::Web.lets_health(&all));
     }
 
     /// The chat starts with the whole of what was said, in turns, without the links, and allowed to see

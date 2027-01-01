@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Speech to words (#1268): the speech engine on this computer, the models it can use, and the sessions
-//! that listen with it. A company on the internet can do it instead, once the user chooses one ([`cloud`]).
+//! Speech to words (#1268), and words to speech: the speech engine on this computer, the models it can use,
+//! the sessions that listen with it, and what reads aloud with it ([`reader`]). A company on the internet can
+//! do either instead, once the user chooses one ([`cloud`], [`online_voice`]).
 //!
 //! The engine is a second Python worker ([`crate::sidecar_engine::SPEECH`]) in a virtual environment and
 //! a sandbox of its own. **Nothing of it is here until the user asks for it**, and nothing starts it by
@@ -12,20 +13,26 @@
 //! What the user chose is this computer's, in `voice.json`, not the vault's: whether a computer keeps up,
 //! and whether it has the model, is about the computer.
 
+pub mod aloud;
 mod awake;
 pub mod catalogue;
+pub mod choice;
 pub mod cloud;
 pub mod dictation;
 pub mod download;
 pub(crate) mod line;
+pub mod loudspeaker;
 #[cfg(test)]
 pub(crate) mod made_up;
 pub mod microphone;
 pub mod minutes;
+pub mod online_voice;
 pub mod pauses;
+pub mod reader;
 pub mod recorder;
 mod resample;
 pub mod speakers;
+mod spoken;
 mod spread;
 pub mod system_sound;
 mod tape;
@@ -42,7 +49,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
-use self::catalogue::{Model, OnDisk, Weights, AUTO};
+use self::catalogue::{Model, OnDisk, Voice, Weights, AUTO};
+use self::choice::{AloudChoice, AloudView};
 use self::cloud::By;
 use self::trial::Trial;
 use crate::error::Error;
@@ -53,7 +61,7 @@ use crate::sidecar_engine::SPEECH;
 pub const SAMPLE_RATE: usize = 16_000;
 
 /// Said instead of ending the engine under somebody who speaks.
-const LISTENING: &str = "PM is listening right now. Stop that first.";
+const LISTENING: &str = "PM is listening or speaking right now. Stop that first.";
 /// How long the engine stays loaded after the last word. Loading takes a few seconds and holding it takes
 /// about 1 GB, so it waits for somebody who only paused, and no longer.
 const REST_AFTER: Duration = Duration::from_secs(5 * 60);
@@ -151,6 +159,8 @@ struct Settings {
     /// Whether PM's Background model tidies up what was said into a text box ([`tidy`]).
     tidy: bool,
     pill: PillChoice,
+    /// How PM speaks to the user.
+    aloud: AloudChoice,
 }
 
 /// The pill that floats while a meeting is recorded ([`crate::pill`]).
@@ -255,6 +265,8 @@ struct Inner {
     /// The model of the last job, and why it failed, until the next one begins.
     went_wrong: Mutex<Option<(&'static str, String)>>,
     listening: Mutex<Listening>,
+    /// The voice that read aloud last.
+    read_last: Mutex<Option<&'static Voice>>,
 }
 
 /// PM's speech engine: managed state, one for the app.
@@ -270,6 +282,9 @@ pub struct Status {
     model: String,
     /// The one that tells a meeting's voices apart.
     speakers: WeightsView,
+    /// The ones that read aloud, and how the user wants that done.
+    voices: Vec<VoiceView>,
+    aloud: AloudView,
     language: String,
     by: By,
     /// OpenRouter's id for the chosen one, whether or not OpenRouter does the work now.
@@ -313,6 +328,17 @@ struct ModelView {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct VoiceView {
+    #[serde(flatten)]
+    weights: WeightsView,
+    about: &'static str,
+    memory_mb: u64,
+    languages: &'static [String],
+    sounds: &'static [catalogue::Sound],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct JobView {
     kind: JobKind,
     model: &'static str,
@@ -335,6 +361,7 @@ impl Speech {
             job_ended: Condvar::new(),
             went_wrong: Mutex::default(),
             listening: Mutex::default(),
+            read_last: Mutex::default(),
         }))
     }
 
@@ -405,7 +432,7 @@ impl Speech {
     }
 
     pub fn choose_model(&self, id: &str) -> Result<(), Trouble> {
-        let model = known(id)?;
+        let model = hears(id)?;
         self.change_settings(|s| s.model = Some(model.id.clone()))
     }
 
@@ -484,6 +511,17 @@ impl Speech {
                 catalogue::speakers(),
                 catalogue::speakers().on_disk(&self.speakers_dir()),
             ),
+            voices: catalogue::voices()
+                .iter()
+                .map(|v| VoiceView {
+                    weights: WeightsView::of(v, v.on_disk(&models)),
+                    about: &v.about,
+                    memory_mb: v.memory_mb,
+                    languages: &v.languages,
+                    sounds: &v.sounds,
+                })
+                .collect(),
+            aloud: self.aloud(),
             language: self.language(model),
             by: self.by(),
             cloud_model: self.cloud_model(),
@@ -514,14 +552,16 @@ impl Speech {
     /// Download the engine and the model, whatever of them isn't here, and see that it loads. Returns once
     /// it has begun; [`Self::status`] tells the rest.
     pub fn install(&self, id: &str) -> Result<(), Trouble> {
-        let model = known(id)?;
-        self.begin(JobKind::Install, model, |speech, job| {
+        let which = known(id)?;
+        self.begin(JobKind::Install, which.weights(), move |speech, job| {
             job.at(Phase::Engine, 0)?;
             speech.set_up()?;
             job.fetch(&speech.models_dir())?;
             job.at(Phase::Loading, 0)?;
-            speech.load(model)?;
-            Ok(())
+            match which {
+                Known::Hears(model) => speech.load(model).map(drop),
+                Known::Reads(voice) => speech.load_voice(voice),
+            }
         })
     }
 
@@ -586,14 +626,21 @@ impl Speech {
 
     /// Take `id`'s files off this computer, a part of a download too, and the engine with the last of them.
     pub fn remove(&self, id: &str) -> Result<(), Trouble> {
-        let model = known(id)?;
-        self.begin(JobKind::Remove, model, |speech, _| speech.delete(&[model]))
+        let which = known(id)?;
+        self.begin(JobKind::Remove, which.weights(), move |speech, _| {
+            speech.delete(&[which.weights()])?;
+            match which {
+                Known::Hears(_) => speech.change_settings(|s| s.trial = None),
+                Known::Reads(_) => Ok(()),
+            }
+        })
     }
 
     /// Take all of it off this computer. Returns when it is gone.
     pub fn remove_all(&self) -> Result<(), Trouble> {
         self.begin(JobKind::Remove, self.model(), |speech, _| {
-            speech.delete(&catalogue::models().iter().collect::<Vec<_>>())?;
+            speech.delete(&in_the_folder().collect::<Vec<_>>())?;
+            speech.change_settings(|s| s.trial = None)?;
             gone(&speech.speakers_dir())
         })?;
         self.wait_for_the_job();
@@ -603,7 +650,7 @@ impl Speech {
         }
     }
 
-    fn delete(&self, these: &[&Model]) -> Result<(), Trouble> {
+    fn delete(&self, these: &[&Weights]) -> Result<(), Trouble> {
         // Held until the files are gone: whoever is listened to would have the engine started again on them.
         let listening = self.0.listening.lock().unwrap();
         if !listening.sessions.is_empty() {
@@ -615,13 +662,10 @@ impl Speech {
             gone(&model.dir(&models))?;
             gone(&model.part_dir(&models))?;
         }
-        let others = catalogue::models()
-            .iter()
-            .any(|m| m.on_disk(&models) != OnDisk::Nothing);
-        if !others {
-            gone(&self.dir())?;
+        if in_the_folder().any(|m| m.on_disk(&models) != OnDisk::Nothing) {
+            return Ok(());
         }
-        self.change_settings(|s| s.trial = None)
+        gone(&self.dir())
     }
 
     /// Stop the download or the try that runs. It ends a moment later.
@@ -721,6 +765,14 @@ impl Speech {
         Ok(began.elapsed())
     }
 
+    /// The same for one that reads aloud.
+    fn load_voice(&self, voice: &Voice) -> Result<(), Trouble> {
+        let params = json!({ "voice": voice.id, "kind": voice.kind, "threads": voice.threads });
+        let loaded = self.call("load_voice", params);
+        self.rest_later();
+        loaded.map(drop)
+    }
+
     fn call(&self, method: &str, params: Value) -> Result<Value, Trouble> {
         self.manager().call(method, params).map_err(trouble)
     }
@@ -743,21 +795,12 @@ impl Speech {
     }
 
     fn listen_in(&self, model: &Model, language: &str) -> Result<Session, Trouble> {
-        let id = {
-            let mut listening = self.0.listening.lock().unwrap();
-            listening.last += 1;
-            listening.moves += 1;
-            let id = listening.last;
-            listening.sessions.insert(id);
-            id
-        };
         let mut session = Session {
-            speech: self.clone(),
-            id,
+            held: self.hold(),
             open: false,
         };
         let params = json!({
-            "session": id,
+            "session": session.held.id,
             "model": model.id,
             "threads": model.threads,
             "language": language,
@@ -765,6 +808,19 @@ impl Speech {
         self.call("start", params)?;
         session.open = true;
         Ok(session)
+    }
+
+    /// Keep the engine from being stopped or taken away for as long as what this returns is there.
+    fn hold(&self) -> Held {
+        let mut listening = self.0.listening.lock().unwrap();
+        listening.last += 1;
+        listening.moves += 1;
+        let id = listening.last;
+        listening.sessions.insert(id);
+        Held {
+            speech: self.clone(),
+            id,
+        }
     }
 
     /// Stop the engine in a while, unless somebody listens again before then.
@@ -790,8 +846,37 @@ impl Speech {
     }
 }
 
-fn known(id: &str) -> Result<&'static Model, Trouble> {
+/// What the engine can use.
+#[derive(Clone, Copy)]
+enum Known {
+    Hears(&'static Model),
+    Reads(&'static Voice),
+}
+
+impl Known {
+    fn weights(self) -> &'static Weights {
+        match self {
+            Self::Hears(model) => model,
+            Self::Reads(voice) => voice,
+        }
+    }
+}
+
+fn known(id: &str) -> Result<Known, Trouble> {
+    match catalogue::voice(id) {
+        Some(voice) => Ok(Known::Reads(voice)),
+        None => hears(id).map(Known::Hears),
+    }
+}
+
+fn hears(id: &str) -> Result<&'static Model, Trouble> {
     catalogue::model(id).ok_or_else(|| Trouble::Other("PM doesn't know that speech model.".into()))
+}
+
+/// Everything that has a folder beside the engine ([`Speech::models_dir`]).
+fn in_the_folder() -> impl Iterator<Item = &'static Weights> {
+    let models = catalogue::models().iter().map(|m| &m.weights);
+    models.chain(catalogue::voices().iter().map(|v| &v.weights))
 }
 
 impl WeightsView {
@@ -825,6 +910,30 @@ impl ModelView {
     }
 }
 
+/// Close the microphone that is open for a text box or a talk, and stop speaking: whoever it was for is gone,
+/// or wants something else now.
+pub fn hang_up(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(dictation) = app.try_state::<dictation::Dictation>() {
+        dictation.drop_any();
+    }
+    if let Some(aloud) = app.try_state::<aloud::Aloud>() {
+        aloud.hush_any();
+    }
+}
+
+/// Nobody sees `window` any more: a talk in it is over, so that no microphone is open and nothing is said by
+/// what isn't there. Its page isn't told by every system that it is hidden.
+pub fn out_of_sight(app: &tauri::AppHandle, window: &str) {
+    use tauri::Manager;
+    if let Some(dictation) = app.try_state::<dictation::Dictation>() {
+        dictation.drop_talk_in(window);
+    }
+    if let Some(aloud) = app.try_state::<aloud::Aloud>() {
+        aloud.hush_in(window);
+    }
+}
+
 /// Take a folder away, whatever it holds. On Windows an engine that has just ended holds its files for a
 /// moment longer.
 fn gone(dir: &Path) -> Result<(), Trouble> {
@@ -835,10 +944,26 @@ fn gone(dir: &Path) -> Result<(), Trouble> {
         })
 }
 
-/// Somebody is being listened to. Dropping it forgets what was said and not yet returned.
-pub struct Session {
+/// Somebody needs the engine.
+struct Held {
     speech: Speech,
     id: u64,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        {
+            let mut listening = self.speech.0.listening.lock().unwrap();
+            listening.sessions.remove(&self.id);
+            listening.moves += 1;
+        }
+        self.speech.rest_later();
+    }
+}
+
+/// Somebody is being listened to. Dropping it forgets what was said and not yet returned.
+pub struct Session {
+    held: Held,
     /// The engine has it. Not once the engine failed: asking it anything more would start a new one.
     open: bool,
 }
@@ -849,12 +974,12 @@ impl Session {
         use base64::Engine as _;
         let bytes: Vec<u8> = sound.iter().flat_map(|s| s.to_le_bytes()).collect();
         let audio = base64::engine::general_purpose::STANDARD.encode(bytes);
-        self.ask("feed", json!({ "session": self.id, "audio": audio }))
+        self.ask("feed", json!({ "session": self.held.id, "audio": audio }))
     }
 
     /// The sound has ended: the last words.
     pub fn finish(&mut self) -> Result<Heard, Trouble> {
-        let heard = self.ask("finish", json!({ "session": self.id }));
+        let heard = self.ask("finish", json!({ "session": self.held.id }));
         self.open = false;
         heard
     }
@@ -864,6 +989,7 @@ impl Session {
             return Err(Trouble::Lost);
         }
         let reply = self
+            .held
             .speech
             .call(method, params)
             .inspect_err(|_| self.open = false)?;
@@ -878,14 +1004,9 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         if self.open {
-            let _ = self.speech.call("cancel", json!({ "session": self.id }));
+            let session = json!({ "session": self.held.id });
+            let _ = self.held.speech.call("cancel", session);
         }
-        {
-            let mut listening = self.speech.0.listening.lock().unwrap();
-            listening.sessions.remove(&self.id);
-            listening.moves += 1;
-        }
-        self.speech.rest_later();
     }
 }
 
@@ -899,7 +1020,7 @@ impl trial::Engine for Session {
     }
 
     fn used(&mut self) -> Result<(f64, Option<u64>), Trouble> {
-        let stats = self.speech.call("stats", json!({}))?;
+        let stats = self.held.speech.call("stats", json!({}))?;
         let cpu = stats["cpu_seconds"].as_f64().unwrap_or(0.0);
         Ok((cpu, stats["peak_bytes"].as_u64()))
     }
