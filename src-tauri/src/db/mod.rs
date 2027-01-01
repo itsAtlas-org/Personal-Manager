@@ -1686,6 +1686,8 @@ mod tests {
              DROP TABLE sync_clashes; \
              DROP TABLE sync_aliases; \
              DROP TABLE health_files; \
+             DROP TABLE tracked_rows; \
+             DROP TABLE tracked_sources; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
@@ -1984,6 +1986,8 @@ mod tests {
              DROP TABLE sync_clashes; \
              DROP TABLE sync_aliases; \
              DROP TABLE health_files; \
+             DROP TABLE tracked_rows; \
+             DROP TABLE tracked_sources; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \

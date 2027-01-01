@@ -404,6 +404,10 @@ import type {
   WebSearchState,
   WatchSorting,
   WatchedEntry,
+  TrackedList,
+  TrackedMapping,
+  TrackedPart,
+  TrackedTaken,
   Watching,
   EntriesInProject,
   EntriesWaiting,
@@ -4809,6 +4813,33 @@ export const entriesInProject = (project: string) =>
 /** Fires after what is watched, what was found in it, or where that is filed changed. */
 export const onWatchChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("watch://changed", () => handler());
+
+/** The tabs of a connected spreadsheet, read where it lives, with what PM takes their columns for (#1706). */
+export const trackedLook = (document: number) =>
+  invoke<TrackedPart[]>("tracked_look", { document });
+/** Track a tab's rows as milestones from now on, or change how it is tracked. */
+export const trackedSave = (
+  document: number,
+  part: string,
+  project: string,
+  mapping: TrackedMapping,
+) => invoke<TrackedTaken>("tracked_save", { document, part, project, mapping });
+/** The lists with milestones in a project. */
+export const trackedIn = (project: string) => invoke<TrackedList[]>("tracked_in", { project });
+/** Which of these documents look like a list to track, and aren't tracked. Nothing is fetched. */
+export const trackedOffers = (documents: number[]) =>
+  invoke<number[]>("tracked_offers", { documents });
+/** Read one list again now. */
+export const trackedRead = (list: number) => invoke<void>("tracked_read", { list });
+/** Stop tracking a list; its milestones stay as the person's own, or go. */
+export const trackedStop = (list: number, keep: boolean) =>
+  invoke<void>("tracked_stop", { list, keep });
+/** The answer about rows that aren't in the list any more: keep their milestones, or remove them. */
+export const trackedSettle = (list: number, keep: boolean) =>
+  invoke<void>("tracked_settle", { list, keep });
+/** Fires after a list was read, chosen or let go of. */
+export const onTrackedChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("tracked://changed", () => handler());
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>

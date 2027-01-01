@@ -132,6 +132,8 @@ import {
   deadSources,
 } from "./DeleteDocumentDialog";
 import { WatchDialog } from "./WatchDialog";
+import { TrackDialog } from "./TrackDialog";
+import { trackItem, type TrackAsk } from "../lib/tracking";
 import { OldVersionBadge } from "./DocumentVersion";
 import {
   ResetConnectorDocumentsDialog,
@@ -300,6 +302,7 @@ export function DocumentsView({
   const [deletingDoc, setDeletingDoc] = useState<Document | null>(null);
   const watching = useWatching();
   const [watchAsk, setWatchAsk] = useState<WatchAsk | null>(null);
+  const [trackAsk, setTrackAsk] = useState<TrackAsk | null>(null);
   // The bulk "delete every file PM can't reach" confirmation is open (#1017).
   const [deletingDead, setDeletingDead] = useState(false);
   // The connector reset's confirmation is open (#1019), and how many it removed once it has run — the
@@ -405,6 +408,7 @@ export function DocumentsView({
         approve: canApprove(doc) ? () => void review.approve([doc]) : undefined,
         importFully: promoting == null ? () => void promote(doc.id) : undefined,
         watch: watchItem(doc, watching, setWatchAsk),
+        track: trackItem(doc, setTrackAsk),
         askDelete: () => setDeletingDoc(doc),
       }),
       { withFallback: true },
@@ -1635,6 +1639,7 @@ export function DocumentsView({
               <ReviewQueue
                 queue={review}
                 watched={watched}
+                onTrack={setTrackAsk}
                 projectList={RECLASSIFY_PROJECTS_LIST_ID}
                 onOpenSettings={onOpenSettings}
               />
@@ -2161,6 +2166,7 @@ export function DocumentsView({
       {watchAsk && (
         <WatchDialog ask={watchAsk} on={watching?.on ?? false} onClose={() => setWatchAsk(null)} />
       )}
+      {trackAsk && <TrackDialog ask={trackAsk} onClose={() => setTrackAsk(null)} />}
       {deletingDoc && (
         <DeleteDocumentDialog
           doc={deletingDoc}

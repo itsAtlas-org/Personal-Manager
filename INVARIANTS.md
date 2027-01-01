@@ -553,6 +553,12 @@ indexed but answers nothing.
    write carries it even across a crash (the open renames it in the file before reading the file as
    truth, and a Rebuild applies it to its snapshot); none is made while a Rebuild runs, by the
    watcher, a walk, a Drive sync or the open's Drive sweeps.
+   The rows of a list PM tracks as milestones (#1706) are the same case: a spreadsheet has no id for a
+   row, so PM gives each one an id and finds it again by comparing the list with the last reading
+   (`tracked/same_row.rs`): the same cells, else the same title, else the same cells but for the title
+   beside the same neighbour. Equal or not, never a likeness, and never the name of a milestone. A row
+   that is gone leaves its milestone until the person answers, and a list read in part says nothing
+   about the rest (points 2 and 3).
 2. **A reachability state**, not a deletion. Enumeration that no longer sees an item marks it
    unreachable; it does not delete the row. "We never saw it" and "the user deleted it" are
    different facts and must stay distinguishable. Disconnecting is a third fact: a Google Drive account

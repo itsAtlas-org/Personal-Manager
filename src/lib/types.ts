@@ -7171,6 +7171,68 @@ export interface Watch {
   sorting: WatchSorting;
 }
 
+/** Which column of a list is what (#1706), by the columns' names. */
+export interface TrackedMapping {
+  title: string;
+  status: string | null;
+  date: string | null;
+  project: string | null;
+  /** A status as the list has it, and PM's word for it. */
+  statuses: Record<string, MilestoneStatus>;
+}
+
+/** A tab of a spreadsheet, for choosing what its columns are. What is in it is outside text. */
+export interface TrackedPart {
+  part: string;
+  rows: number;
+  /** PM couldn't read all of it. */
+  cut: boolean;
+  columns: TrackedColumn[];
+  guess: TrackedMapping | null;
+  /** PM tracks it already, with these choices. */
+  tracked: { id: number; project: string; mapping: TrackedMapping } | null;
+}
+
+export interface TrackedColumn {
+  name: string;
+  examples: string[];
+  /** How many cells say something, and how many of them name a day. */
+  filled: number;
+  dates: number;
+  /** Its different values, or none when there are too many for a status. */
+  values: { value: string; rows: number; progress: MilestoneStatus }[];
+}
+
+/** What a reading came to. */
+export interface TrackedTaken {
+  made: number;
+  changed: number;
+  gone: number;
+}
+
+/** A list PM tracks, as a project's page shows it. */
+export interface TrackedList {
+  id: number;
+  name: string;
+  part: string;
+  project: string;
+  /** The spreadsheet in PM, while it is there. */
+  document: number | null;
+  read_at: string | null;
+  error: string | null;
+  rows: TrackedRow[];
+}
+
+/** One of its milestones in this project. */
+export interface TrackedRow {
+  milestone: number;
+  /** The row isn't in the list any more. */
+  gone: boolean;
+  /** What the row says, where the milestone says something else. */
+  status: MilestoneStatus | null;
+  due: string | null;
+}
+
 /** What PM does with a new entry: nothing, suggest a project and wait for the user, or file it at once. */
 export type WatchSorting = "off" | "ask" | "itself";
 

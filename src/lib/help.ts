@@ -1149,6 +1149,18 @@ export const HELP: Record<string, HelpEntry> = {
       "New entries PM found in documents you watch, with the project it suggests. Choose another one if it's wrong, then press File: the entry is on that project's page from then on, and PM learns from it. Leave out files it nowhere. A question about a name comes from the work log of your other AI apps: answer it once. What PM does with each document's new entries is chosen under Watching, where the assistant's other choices are.",
     ),
   },
+  "review-track": {
+    title: say("Track its rows"),
+    body: say(
+      "This spreadsheet has a column for a status or a deadline. PM can make each row that isn't done a milestone and keep it in step with the sheet. It shows what it takes each column for, and nothing happens before you press Track. To do it later, right-click the file in Documents.",
+    ),
+  },
+  "track-rows": {
+    title: say("Track the rows of a spreadsheet"),
+    body: say(
+      "Choose the project, and which column holds the name, the deadline and the status. PM guesses what each status means: a row whose status means Done is left out. To track the rows, PM keeps their names, dates and statuses on this computer, encrypted, with the milestones.",
+    ),
+  },
   "review-row": {
     title: say("Reviewing a document"),
     body: say(
@@ -2200,6 +2212,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Milestones"),
     body: say(
       "The project's deadlines. Set progress from each one's menu; the nearest not Done drives 'Due soon'. One in progress for over two weeks says so, here and in the briefing; Not now quiets it for a week. Reorder with the arrows; × removes, after asking. One linked to a calendar event (📅) takes its date; Unlink makes the date yours to edit, but you can't link it again. Right-click (Shift+F10) for the same.",
+    ),
+  },
+  "project-tracked": {
+    title: say("Lists you track"),
+    body: say(
+      "Spreadsheets whose rows are milestones in this project. PM reads one again after a sync finds it changed, or with Read now. A row that changes changes its milestone; what you changed in PM stays until then. When rows go from the list, PM asks whether to keep their milestones. Change… sets the columns and the project, Stop… ends it. PM never writes in the spreadsheet.",
     ),
   },
   "project-entries": {

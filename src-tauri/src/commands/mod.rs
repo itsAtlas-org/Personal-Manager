@@ -81,6 +81,7 @@ mod shared;
 mod snapchat;
 mod spend;
 mod tasks;
+mod tracked;
 // Not re-exported: the DB-transaction ⊕ vault-file tail is machinery for the
 // modules above, never a command, and `super::vault_writes::…` is how they name it.
 // `pub(crate)`: a save in the document editor (`crate::ingest::edit`) ends in the same tail.
@@ -160,6 +161,7 @@ pub use routes::*;
 pub use snapchat::*;
 pub use spend::*;
 pub use tasks::*;
+pub use tracked::*;
 pub use vaults::*;
 pub use voice::*;
 pub use watch::*;

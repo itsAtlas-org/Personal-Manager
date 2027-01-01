@@ -3063,6 +3063,44 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE assistant_batches ADD COLUMN model TEXT;
     ALTER TABLE assistant_changes ADD COLUMN revised INTEGER NOT NULL DEFAULT 0;  -- rewritten before the yes
     "#,
+    // v107: lists kept somewhere else whose rows are milestones here (`tracked/`, where the rules are). Two new
+    // tables and nothing else: a milestone has had its `source_type` and `external_id` since v42. The second is
+    // there because a sheet has no id for a row, so PM has to know what each one was to find it again.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE tracked_sources (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_type TEXT NOT NULL CHECK (source_type IN ('sheets', 'notion')),
+        source_id   TEXT NOT NULL,                  -- assistant::source::key_of, or the data source's id
+        part        TEXT NOT NULL DEFAULT '',       -- the sheet's tab
+        name        TEXT NOT NULL,
+        project     TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        mapping     TEXT NOT NULL,                  -- JSON: tracked::columns::Mapping
+        columns     TEXT NOT NULL DEFAULT '[]',     -- JSON: their names at the last reading
+        sync_mode   TEXT NOT NULL DEFAULT 'read_only' CHECK (sync_mode IN ('read_only', 'two_way')),
+        version     TEXT,                           -- the source's word for what was read last
+        read_at     TEXT,
+        tried_at    TEXT,
+        error       TEXT,
+        created_at  TEXT NOT NULL,
+        UNIQUE (source_type, source_id, part)
+    );
+    CREATE INDEX idx_tracked_sources_project ON tracked_sources(project);
+    CREATE TABLE tracked_rows (
+        source_id   INTEGER NOT NULL REFERENCES tracked_sources(id) ON DELETE CASCADE,
+        external_id TEXT NOT NULL,                  -- the milestone's
+        place       INTEGER NOT NULL,
+        marks       TEXT NOT NULL,                  -- a mark per cell (tracked::same_row::mark)
+        title       TEXT NOT NULL,                  -- this and the next three: what the row said
+        status      TEXT,
+        due         TEXT,
+        project     TEXT,
+        made        INTEGER NOT NULL,               -- it has had a milestone
+        gone_at     TEXT,                           -- it isn't in the list any more
+        PRIMARY KEY (source_id, external_id)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3179,6 +3217,8 @@ mod tests {
              DROP TABLE sync_clashes;
              DROP TABLE sync_aliases;
              DROP TABLE health_files;
+             DROP TABLE tracked_rows;
+             DROP TABLE tracked_sources;
              DROP TABLE filing_answers;
              ALTER TABLE corrections DROP COLUMN model;
              ALTER TABLE document_proposals DROP COLUMN pipeline_version;
@@ -3534,7 +3574,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 106,
+            version, 107,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3588,7 +3628,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, lists whose rows are milestones v107)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7259,6 +7299,28 @@ mod tests {
             sql.matches("ALTER TABLE").count(),
             sql.matches("ADD COLUMN").count()
         );
+    }
+
+    #[test]
+    fn the_tracked_lists_step_only_adds_two_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE tracked_sources"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
     }
 
     #[test]

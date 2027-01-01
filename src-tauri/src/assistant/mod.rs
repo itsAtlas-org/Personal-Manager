@@ -31,7 +31,7 @@ pub mod changes;
 pub mod cite;
 pub mod daily;
 pub mod drafts;
-mod entries;
+pub(crate) mod entries;
 pub mod entry_filing;
 mod event_times;
 pub mod events;
