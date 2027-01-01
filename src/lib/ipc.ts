@@ -22,6 +22,7 @@ import type {
   DocumentCopyHere,
   DocumentVersions,
   EditAnswer,
+  FileBroughtIn,
   FileCopies,
   HealthCompany,
   HealthYes,
@@ -156,6 +157,7 @@ import type {
   CalendarAccount,
   Attendee,
   CalendarEvent,
+  CalendarFile,
   CalendarOverlay,
   FocusLineOpened,
   FocusModPanel,
@@ -3042,6 +3044,27 @@ export const createCalendarEvent = (
   asked: GuestNotice | null = null,
 ) =>
   invoke<CreatedEvent>("create_calendar_event", { calendarId, draft, retryToken, notify, asked });
+
+/** Ask for a calendar file (.ics) in PM's own file window, and read it. The backend holds what it read
+ *  and the answer's `token` names it; the page never hands an event back. Null when none was picked. */
+export const pickCalendarFile = () => invoke<CalendarFile | null>("pick_calendar_file");
+
+/** How many of the held file's events are in this calendar already, as far as PM's copy of it says. */
+export const calendarFileThere = (token: string, calendarId: string) =>
+  invoke<number>("calendar_file_there", { token, calendarId });
+
+/** Bring the held file's events into a calendar, one request for each. Called again it goes on where it
+ *  stopped; nothing is made twice, and nobody is invited. */
+export const bringInCalendarFile = (token: string, calendarId: string) =>
+  invoke<FileBroughtIn>("bring_in_calendar_file", { token, calendarId });
+
+/** Stop after the event it is at, or, with `close`, let the file go. */
+export const stopCalendarFile = (token: string, close: boolean) =>
+  invoke<void>("stop_calendar_file", { token, close });
+
+/** How many of the file's events are behind, while it is being brought in. */
+export const onCalendarFileProgress = (handler: (done: number) => void): Promise<UnlistenFn> =>
+  listen<number>("calendar://file-import", (e) => handler(e.payload));
 
 /** Delete a mirrored event after an Undo window held by the backend. It goes to Google when the
  *  window ends, only if Google still holds what the user saw (`seen`); `onCalendarDeleteSettled`

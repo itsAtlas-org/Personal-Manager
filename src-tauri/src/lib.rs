@@ -3240,6 +3240,10 @@ pub fn run() {
             commands::turn_on_mod_calendar_sync,
             commands::run_mod_calendar_sync,
             commands::turn_off_mod_calendar_sync,
+            commands::pick_calendar_file,
+            commands::calendar_file_there,
+            commands::bring_in_calendar_file,
+            commands::stop_calendar_file,
             commands::recurrence_presets,
             commands::describe_recurrence,
             #[cfg(debug_assertions)]
