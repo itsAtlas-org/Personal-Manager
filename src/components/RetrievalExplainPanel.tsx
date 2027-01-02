@@ -5,8 +5,8 @@
 // the chat composer. It shows which chunks a query retrieves and how they scored, and exposes the one
 // lever that matters — the retrieval depth `k`, the size of the candidate POOL the reranker sees (not a
 // display count). Dragging the slider PREVIEWS a pool live; a distinct "Use this depth" button is the
-// only thing that commits it (no silent, one-drag change). A plain-language diagnostic reads the user's
-// own explain state and RECOMMENDS what to change — it never actuates; the user makes the change themselves.
+// only thing that commits it (no silent, one-drag change). Why PM doesn't find something is a question for the
+// Focus box, which searches for it and says what to change (`retrieval_diag.rs`).
 //
 // Gated by `devMode` (card #395): a retrieval inspector belongs with the other Developer-mode surfaces,
 // so it appears only when the Developer-mode toggle is on and is invisible otherwise. The component owns
@@ -14,9 +14,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DevRetrievalExplain, Message } from "../lib/types";
-import { getSettings, retrievalDiagnose, retrievalExplain, setRetrievalK } from "../lib/ipc";
+import { getSettings, retrievalExplain, setRetrievalK } from "../lib/ipc";
 import { useDevMode } from "../lib/capabilities";
-import { Markdown } from "../lib/markdown";
 import { RetrievalScoreTable } from "./RetrievalScoreTable";
 import { Button, Popover, SectionInfo } from "./ui";
 import { say, sayWith } from "../kit/lib/words";
@@ -45,17 +44,9 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
   const [savedK, setSavedK] = useState<number | null>(null);
   const [k, setK] = useState(6);
   const [explain, setExplain] = useState<DevRetrievalExplain | null>(null);
-  // The query the current `explain` was actually run with — passed to the diagnostic so it never reasons
-  // about a query the displayed rows didn't come from (the user may edit the box after Explain without re-running).
-  const [explainedQuery, setExplainedQuery] = useState("");
   const [running, setRunning] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
-
-  const [symptom, setSymptom] = useState("");
-  const [advice, setAdvice] = useState<string | null>(null);
-  const [diagnosing, setDiagnosing] = useState(false);
-  const [diagErr, setDiagErr] = useState<string | null>(null);
 
   // Default the query to the user's most recent turn, so opening the panel explains the retrieval
   // behind the answer they're looking at.
@@ -71,7 +62,6 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
       const text = q.trim();
       if (!text) {
         setExplain(null);
-        setExplainedQuery("");
         return;
       }
       setRunning(true);
@@ -79,11 +69,9 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
       retrievalExplain(text, project, depth, conversationId)
         .then((res) => {
           setExplain(res);
-          setExplainedQuery(text);
         })
         .catch((e) => {
           setExplain(null);
-          setExplainedQuery("");
           setErr(String(e));
         })
         .finally(() => setRunning(false));
@@ -131,20 +119,6 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
       .catch((e) => setErr(String(e)))
       .finally(() => setCommitting(false));
   }, [k]);
-
-  const diagnose = useCallback(() => {
-    const s = symptom.trim();
-    if (!s || !explain) return;
-    setDiagnosing(true);
-    setDiagErr(null);
-    setAdvice(null);
-    // Use the query the explain actually ran with, NOT the live box (which may have been edited since),
-    // so the model reasons about the same query/rows pair it's shown.
-    retrievalDiagnose(s, explainedQuery, explain)
-      .then(setAdvice)
-      .catch((e) => setDiagErr(String(e)))
-      .finally(() => setDiagnosing(false));
-  }, [symptom, explain, explainedQuery]);
 
   if (!devMode) return null;
 
@@ -278,44 +252,9 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
           </div>
         )}
 
-        {/* The recommend-don't-actuate diagnostic. It reads the state above and advises; any change
-              is the user's to make on the slider — there is deliberately no apply button here. */}
-        <div className="mt-3 border-t border-rule pt-3">
-          <label className="text-xs text-ink3" htmlFor="retrieval-symptom">
-            {say("Not finding what you expect? Describe it and PM will suggest what to try.")}
-          </label>
-          <div className="mt-1 flex flex-wrap items-end gap-2">
-            <input
-              id="retrieval-symptom"
-              value={symptom}
-              onChange={(e) => setSymptom(e.target.value)}
-              placeholder={say("e.g. it keeps missing notes I know I wrote")}
-              className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-2 py-1 text-sm text-ink"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  diagnose();
-                }
-              }}
-            />
-            <Button
-              variant="secondary"
-              onClick={diagnose}
-              disabled={diagnosing || !symptom.trim() || !explain}
-              title={
-                explain ? "" : say("Run an explain first so the diagnostic has something to read")
-              }
-            >
-              {diagnosing ? say("Thinking…") : say("Diagnose")}
-            </Button>
-          </div>
-          {diagErr && <p className="mt-2 text-xs text-[var(--st-due)]">{diagErr}</p>}
-          {advice && (
-            <div className="pm-inline-md mt-2 rounded-[var(--radius-sm)] border border-border bg-surface px-3 py-2 text-xs leading-relaxed text-ink2">
-              <Markdown>{advice}</Markdown>
-            </div>
-          )}
-        </div>
+        <p className="mt-3 border-t border-rule pt-3 text-xs text-ink3">
+          {say("Not finding what you expect? Ask on Focus why PM doesn't find it.")}
+        </p>
       </div>
     </Popover>
   );

@@ -2102,7 +2102,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-record": {
     title: say("What PM records"),
     body: say(
-      "PM notes what failed, what took over a second, when its window stood still and whether it closed properly, on this computer only. If you say yes to it, it also notes which tabs you use, what you have PM do, and when, but not your words or names. It never sends any of it. 'Make a report' puts the last days together as text you can read, then save or copy. The report to send has nothing private in it, so anyone can send it to get a fault fixed. The one for yourself can also have what you did in PM and what errors said, which can name your files, projects and accounts. It is kept for 90 days, then only as daily counts, and isn't in backups.",
+      "PM notes what failed, what took over a second, when its window stood still and whether it closed properly, on this computer only. If you say yes to it, it also notes which tabs you use, what you have PM do, and when, but not your words or names. PM sends it nowhere. Only when you ask on Focus why something went wrong, the AI model behind PM's assistant is told which part of PM failed and on which day, without your names or words. 'Make a report' puts the last days together as text you can read, then save or copy. The report to send has nothing private in it, so anyone can send it to get a fault fixed. The one for yourself can also have what you did in PM and what errors said, which can name your files, projects and accounts. It is kept for 90 days, then only as daily counts, and isn't in backups.",
     ),
   },
   // Help mode highlighted the most destructive surface in Settings and then showed nothing on hover
@@ -2346,7 +2346,7 @@ export const HELP: Record<string, HelpEntry> = {
   "focus-box": {
     title: say("Say what you mean"),
     body: say(
-      "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. It moves an event or fills in a new one too, and the Calendar does the rest. Say email Ann that Thursday works and the Mail tab opens with it written, for you to read and send. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
+      "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. It moves an event or fills in a new one too, and the Calendar does the rest. Say email Ann that Thursday works and the Mail tab opens with it written, for you to read and send. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: what it can do, how something works, where it is, why something went wrong, or what you wish it could do.",
     ),
   },
   "focus-talk": {

@@ -65,7 +65,7 @@ pub(super) struct Source {
 }
 
 /// Every kind, in the order PM says how much there is of each.
-pub(super) const EVERY: [Kind; 24] = [
+pub(super) const EVERY: [Kind; 25] = [
     Kind::Calendar,
     Kind::Tasks,
     Kind::Projects,
@@ -88,6 +88,7 @@ pub(super) const EVERY: [Kind; 24] = [
     Kind::PutAway,
     Kind::Guide,
     Kind::Here,
+    Kind::Troubles,
     Kind::Public,
     Kind::Maker,
 ];
@@ -181,6 +182,8 @@ pub(super) fn of(kind: Kind) -> Source {
         Kind::Guide => (None, &[Focus], None),
         // What is switched on, installed and connected on this computer.
         Kind::Here => (None, &[Focus], None),
+        // What didn't work here, out of PM's own record of it.
+        Kind::Troubles => (None, &[Focus], None),
         // PM's public list on GitHub.
         Kind::Public => (None, &[Focus], None),
         // Whether the person makes PM.

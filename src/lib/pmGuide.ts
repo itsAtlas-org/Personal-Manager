@@ -21,6 +21,7 @@ import {
 import type { Depth } from "../theme";
 import { readConnectorGrouping, type ConnectorGrouping } from "./connectorGrouping";
 import { HELP } from "./help";
+import { HELP_WORDS } from "./helpWords";
 import { moreLanguages } from "./moreLanguages";
 import { CORE_NAV, readNavPlacement, resolveNav, type CoreView } from "./nav";
 import type { PmGuide, PmGuidePart } from "./types";
@@ -276,7 +277,8 @@ function fromHelp(devMode: boolean, by: ConnectorGrouping): PmGuidePart[] {
     .filter(([id]) => id !== FOR_LANGUAGES || moreLanguages())
     .map(([id, { title, body }]) => {
       const place = placeOfHelp(id, by) || null;
-      return { name: title, text: body, words: "", place, way: place && wayTo(place) };
+      const words = HELP_WORDS[id] ?? "";
+      return { name: title, text: body, words, place, way: place && wayTo(place) };
     });
 }
 

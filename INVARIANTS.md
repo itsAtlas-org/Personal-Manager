@@ -2768,6 +2768,11 @@ look at it, and can hand a report to whoever fixes PM.
   copy the person makes, after the whole text stood on their screen (`commands/own_record.rs`), and what is saved
   is that text. The one other way is a connected app the person ticked it for (I-39, `mods/mcp/report.rs`): off at
   first, with `words` and the assistant's log under a second tick.
+- **PM's assistant is told of failures only when somebody asks it why** (#151, `assistant/pm_troubles.rs`). A line in
+  the Focus box that asks why something went wrong goes to the assistant's model with the last seven days: what the
+  report to send has, and no time of day either. Of `words` it gets only the sentence PM itself wrote, known from the
+  list of PM's own messages, with "…" for whatever was filled in (`own_words`), and what PM's own codes mean. An
+  error that isn't a message of PM's is left out whole. What the person did and the assistant's log are never in it.
 - **An entry has two halves.** `what`, `place` and `screen` are names out of PM's code: a command, a format text as
   it stands in the source, a file and a line, a tab. `words` is what an error said, which can name a file, a
   project or an account. Only a report for the person themselves reads `words`, and the page's half is checked against
@@ -2803,8 +2808,9 @@ record of faults is only worth having if nobody has to wonder where it goes.
 
 **Co-signers.** `own_record/`, `commands/own_record.rs`, `src/components/dev/LogPanels.tsx`, `src/lib/ownRecord.ts`, `src/lib/ipc.ts` (every call goes
 through it), `backup/strip.rs`, `wipe.rs`. A new column or kind says in which half it is. The rules on what an
-error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model
-of PM's own and no mod gets the record; the first that does changes this entry in the same pull request.
+error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. Beside
+`assistant/pm_troubles.rs` no model and no mod gets the record; the first that does changes this entry in the same
+pull request.
 
 ### I-54 · What goes to another device has one id everywhere, and a mark for each change — **Enforced**
 

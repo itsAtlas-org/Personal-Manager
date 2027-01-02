@@ -2966,7 +2966,6 @@ pub fn run() {
             settings::set_onboarding_done,
             settings::set_setup_left,
             commands::retrieval_explain,
-            commands::retrieval_diagnose,
             settings::language_options,
             settings::set_vault_embedder,
             settings::set_time_zone,

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.534.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Ask Focus why something in PM failed, or how to do anything in PM, and it knows.",
+    ],
+  },
+  {
     version: "3.533.0-alpha",
     date: "2027-01-01",
     highlights: [
