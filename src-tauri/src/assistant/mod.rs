@@ -3,7 +3,8 @@
 
 //! The assistant (#1440). It thinks once over the whole picture, so PM's own code does the collecting:
 //! [`gather`] reads everything relevant and [`bundle`] cuts it to a size a model can hold and says what it
-//! left out (#1441). Once a day a model turns that into a plan: [`report`] is what it is asked and how its
+//! left out (#1441). [`sources`] is the list of everything that can be read, with the yes each needs and the
+//! places it may be used in (#1712). Once a day a model turns that into a plan: [`report`] is what it is asked and how its
 //! answer is read, [`daily`] when that happens and what it may cost (#1444). [`changes`] is the one way
 //! anything the assistant wants changed is changed: suggested, asked about, made, and undone (#1445). [`work_log`] is what the
 //! user's other AI apps say they are doing, and [`watch`] what was added to the documents and folders they asked
@@ -31,7 +32,7 @@ pub mod changes;
 pub mod cite;
 pub mod daily;
 pub mod drafts;
-mod entries;
+pub(crate) mod entries;
 pub mod entry_filing;
 mod event_times;
 pub mod events;
@@ -44,13 +45,18 @@ pub mod health_yes;
 pub mod letters;
 pub mod lookup;
 mod mail_found;
+pub mod mail_today;
+pub mod memories;
 mod mod_data;
+mod mood_found;
 pub mod orders;
 pub mod pick;
 pub mod question;
 pub mod report;
 pub mod rule_words;
 pub mod source;
+mod sources;
+mod trip_days;
 pub mod watch;
 pub mod watch_lines;
 pub mod work_log;

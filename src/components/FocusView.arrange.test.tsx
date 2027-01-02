@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
+    calendarBirthdays: vi.fn(async () => ({ people: [], asks: [] })),
     listProjectOverviews: vi.fn(async () => []),
     calendarOverview: vi.fn(async () => ({ calendars: [], accounts: [] })),
   };

@@ -3,9 +3,12 @@
 
 //! Structured preferences: the typed model that replaced the Learning-You blob.
 
-use tauri::{AppHandle, Manager, State};
+use rusqlite::Connection;
+use tauri::{AppHandle, Emitter, Manager, State};
 
-use super::resolve_zone;
+use super::{resolve_zone, ASSISTANT_CHANGED};
+use crate::assistant::changes::{self, From, Now, Origin};
+use crate::assistant::memories;
 use crate::error::{Error, Result};
 use crate::ingest;
 use crate::llm_gateway::{self, Role};
@@ -17,8 +20,8 @@ use crate::{clock, db, entities, preferences, AppState};
 /// records, so accumulated profile content isn't lost. Idempotent: guarded by the
 /// `preferences_migrated_at` flag and a no-op once it's set or the blob is empty. Background work —
 /// runs on the background key and never holds the DB lock across the model call (rule #4),
-/// best-effort. The legacy blob is kept ARCHIVED (never deleted). Records land `inferred` +
-/// unconfirmed, awaiting the user's vouch in the Teach tab.
+/// best-effort. The legacy blob is kept ARCHIVED (never deleted). What was found waits for the
+/// user's yes in the Teach tab.
 async fn migrate_preferences_once(app: AppHandle) -> Result<()> {
     let blob = {
         let state = app.state::<AppState>();
@@ -51,23 +54,15 @@ async fn migrate_preferences_once(app: AppHandle) -> Result<()> {
     let state = app.state::<AppState>();
     let conn = state.conn()?;
     let now = ingest::iso_now(&conn)?;
-    let tx = conn.unchecked_transaction()?;
-    for d in &drafts {
-        // The blob has no entity to resolve a project against, so distilled records are global/
-        // context (entity_id None) — see `preferences::distill_blob`.
-        preferences::add_preference(
-            &tx,
-            &d.scope,
-            None,
-            d.condition.as_deref(),
-            &d.value,
-            preferences::SOURCE_INFERRED,
-            preferences::inferred_seed_confidence(),
-            false,
-        )?;
-    }
-    db::set_setting(&tx, preferences::MIGRATED_FLAG_KEY, &now)?;
-    tx.commit()?;
+    suggest(
+        &conn,
+        From::Profile,
+        &drafts,
+        plan.primary_model_id(),
+        |tx| db::set_setting(tx, preferences::MIGRATED_FLAG_KEY, &now),
+    )?;
+    drop(conn);
+    let _ = app.emit(ASSISTANT_CHANGED, ());
     Ok(())
 }
 
@@ -141,14 +136,6 @@ pub fn update_preference(
     )
 }
 
-/// Mark an inferred preference as user-confirmed — the Teach-tab "✓ Confirm" that promotes a
-/// migrated/blob-derived record to a trusted one.
-#[tauri::command]
-pub fn confirm_preference(state: State<'_, AppState>, id: i64) -> Result<()> {
-    let conn = state.conn()?;
-    preferences::confirm_preference(&conn, id)
-}
-
 /// Delete a preference.
 #[tauri::command]
 pub fn delete_preference(state: State<'_, AppState>, id: i64) -> Result<()> {
@@ -206,15 +193,14 @@ pub async fn parse_preference_statement(
 }
 
 /// Import a memory/preferences export pasted from another AI (ChatGPT / Gemini / Claude): distil it
-/// into structured records and stage each as an UNCONFIRMED, `imported`-sourced preference the user
-/// reviews and keeps in Teach -> Preferences (withheld from live prompts until kept). The pasted text
-/// is untrusted DATA (the distil prompt hardens this). Returns how many NEW records were staged.
-/// Distillation yields global/context records only, so there is no project to resolve — this is
+/// into structured drafts and ask about each in Teach -> Preferences; none is kept before the user's
+/// yes. The pasted text is untrusted DATA (the distil prompt hardens this). Returns how many NEW ones
+/// wait. Distillation yields global/context records only, so there is no project to resolve — this is
 /// general "how I like things", not PM-project-specific.
 ///
 /// Re-importing the same export must stage nothing, and that takes two guards, because a second run
 /// is a fresh model call that words the same facts differently. The prompt is TOLD what is already on
-/// record so it can skip it; then every draft that survives is checked with `near_duplicate_exists`,
+/// record so it can skip it; then every draft that survives is checked by `memories::new_ones`,
 /// which compares meaning-bearing tokens rather than characters. The prompt hint catches the heavy
 /// rewrites; the pure guard is the backstop, since the model's cooperation is never assumed.
 #[tauri::command]
@@ -241,40 +227,35 @@ async fn import_memory(app: AppHandle, text: String) -> Result<usize> {
     let known = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        preferences::all_preference_values(&conn)?
+        memories::known_values(&conn)?
     };
     let shape = preferences::distill_shape();
     let drafts = preferences::distill_blob(&app, &plan, &text, &known, Some(&shape)).await?;
 
     let state = app.state::<AppState>();
     let conn = state.conn()?;
-    let tx = conn.unchecked_transaction()?;
-    let mut imported = 0usize;
-    for d in &drafts {
-        // distill_blob emits only global/context records (no project scope), so entity_id is None.
-        // Checked against the transaction, so two drafts that paraphrase EACH OTHER within one
-        // import also collapse to one — the second sees the first already inserted.
-        if preferences::near_duplicate_exists(
-            &tx,
-            &d.scope,
-            None,
-            d.condition.as_deref(),
-            &d.value,
-        )? {
-            continue;
-        }
-        preferences::add_preference(
-            &tx,
-            &d.scope,
-            None,
-            d.condition.as_deref(),
-            &d.value,
-            preferences::SOURCE_IMPORTED,
-            preferences::inferred_seed_confidence(),
-            false,
-        )?;
-        imported += 1;
-    }
-    tx.commit()?;
+    let new = memories::new_ones(&conn, drafts)?;
+    let imported = suggest(&conn, From::Import, &new, plan.primary_model_id(), |_| {
+        Ok(())
+    })?;
+    drop(conn);
+    let _ = app.emit(ASSISTANT_CHANGED, ());
     Ok(imported)
+}
+
+/// Ask about what a model found in a text from before PM, or from another AI.
+fn suggest(
+    conn: &Connection,
+    from: From,
+    found: &[preferences::DraftPreference],
+    model: &str,
+    also: impl FnOnce(&Connection) -> Result<()>,
+) -> Result<usize> {
+    let zone = resolve_zone(conn);
+    let now = Now {
+        today: clock::today_sql_in(zone),
+        zone,
+    };
+    let drafts = memories::drafts(conn, found)?;
+    changes::suggest(conn, Origin::of(from), drafts, &now, Some(model), also)
 }

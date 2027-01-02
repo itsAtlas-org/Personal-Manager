@@ -58,10 +58,9 @@ const OWN_VENV = new Set(["sidecar/requirements-voice.lock"]);
  *                    unless a file is marked "Incompatible With Secondary Licenses", and none here
  *                    is. Accepted knowingly, not by omission.
  *   LGPL-2.1-only, LGPL-2.1-or-later, LGPL-2.0-or-later, LGPL-3.0-only, LGPL-3.0-or-later
- *                    weak copyleft in libraries the wheels bundle: GEOS in shapely (2.1 only),
- *                    libquadmath in numpy, GNU libiconv linked statically into lxml,
- *                    libheif and libde265 in pi-heif, FFmpeg and LAME in OpenCV. All unmodified and
- *                    never conveyed by PM: pip fetches the wheels from PyPI onto the user's machine,
+ *                    weak copyleft in libraries the wheels bundle: libquadmath in numpy, GNU
+ *                    libiconv linked statically into lxml, libheif and libde265 in pi-heif. All
+ *                    unmodified and never conveyed by PM: pip fetches the wheels from PyPI onto the user's machine,
  *                    so the distribution duties (source, licence text, relinking for a static link)
  *                    sit with the wheel's publisher. LGPL-2.1 section 3 lets anyone apply GPL-2.0
  *                    or any later GPL instead, and LGPL-3.0 is GPL-3.0 plus permissions, so both are
@@ -84,8 +83,7 @@ const OWN_VENV = new Set(["sidecar/requirements-voice.lock"]);
  *                    LicenseRef-AGG-2.3 (Anti-Grain Geometry 2.3: copy, use, modify, sell and
  *                    distribute, keeping the notice), bzip2-1.0.6 (bzip2, linked statically into
  *                    the FreeType in pillow's Linux wheel: BSD-style, with an altered version to be
- *                    marked as such), OFL-1.1 (the SIL Open Font License, for fonts: OpenCV 5 compiles
- *                    its Rubik font into cv2, for putText, which PM never calls. A font under it may
+ *                    marked as such), OFL-1.1 (the SIL Open Font License, for fonts. A font under it may
  *                    be used, embedded and redistributed with any software; what it forbids is selling
  *                    the font on its own, and releasing a modified font under another licence.
  *                    Allowed for every package, Bobby 2026-11-06).
@@ -159,20 +157,9 @@ const SYSTEM_RUNTIMES = new Set(["LicenseRef-Microsoft-VC-Redistributable"]);
  * exception its package no longer needs, so none outlives the reason it was granted.
  */
 export const PACKAGE_EXCEPTIONS = {
-  // Photo OCR's image library, reached only through rapidocr for pixel work (colour conversion,
-  // resizing, contours): none of the video, network or GUI code below is reachable from PM. Its
-  // macOS arm64 wheel bundles Homebrew's FFmpeg built with --enable-gpl, with x264, x265,
-  // rubberband and vidstab (GPL-2.0-or-later; GPL-3.0-or-later as a whole); every x86_64 wheel
-  // links Intel's IPP ICV statically (binary-only terms); the Linux wheel carries OpenSSL 1.1.1
-  // (the old OpenSSL licence, and end-of-life upstream). Accepted for now, 2026-11-06 (Bobby chose
-  // "Accept now, look for a swap"); a board card looks for photo OCR without OpenCV. (Its fonts'
-  // OFL-1.1 is on the general list above, not here: it is a permissive font licence.)
-  "opencv-python-headless": [
-    "GPL-3.0-or-later",
-    "GPL-2.0-or-later",
-    "LicenseRef-Intel-ISSL",
-    "OpenSSL",
-  ],
+  // None. The last one was `opencv-python-headless` (GPL codecs, Intel's binary-only IPP and an
+  // OpenSSL without fixes), accepted 2026-11-06 until photo OCR could do without OpenCV, which it
+  // does since #1730 (sidecar/pm_ocr.py).
 };
 
 /** Fewest packages the locks can plausibly resolve to; below this the parse broke. */

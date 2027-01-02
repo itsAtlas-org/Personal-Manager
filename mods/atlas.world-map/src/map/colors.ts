@@ -118,8 +118,9 @@ export interface Palette {
   /** Where the person was, from now and then to very often; and the ways they flew. */
   heat: readonly [low: string, middle: string, high: string];
   route: string;
-  /** The places they saved. */
+  /** The places they saved, and their own. */
   saved: string;
+  own: string;
 }
 
 /** What is drawn with when PM's theme lacks a colour: the page's own first paint (style.css). */
@@ -169,7 +170,7 @@ export function readTheme(vars: Readonly<Record<string, string>>) {
   return { token, bg, ink, dark, far };
 }
 
-/** The warmth where the person was, the lines of their flights, and the places they saved. The warmth goes from
+/** The warmth where the person was, the lines of their flights, and their places. The warmth goes from
  *  PM's red to its amber in the dark, where more is brighter, and the other way in the light, where more is
  *  deeper. Of PM's own it has the hue alone: those are made to be read as words, and as a wash they are brown or pale. Neither is the pins'
  *  colour, since pins may stand on them. */
@@ -177,7 +178,7 @@ export function travelColors(
   vars: Readonly<Record<string, string>>,
   land: Lab,
   grounds: readonly Lab[],
-): Pick<Palette, "heat" | "route" | "saved"> {
+): Pick<Palette, "heat" | "route" | "saved" | "own"> {
   const { token, dark, far } = readTheme(vars);
   const hue = (color: Lab) => Math.atan2(color.b, color.a);
   const [red, amber] = [hue(token("--st-due")), hue(token("--st-look"))];
@@ -201,6 +202,8 @@ export function travelColors(
     ),
     // From PM's red on towards violet: the hue that nothing else on the map has.
     saved: css(standingOut(at(dark ? 0.76 : 0.5, 0.18, red - 1.1), far, grounds, 3.5)),
+    // And further on, past violet to blue.
+    own: css(standingOut(at(dark ? 0.74 : 0.48, 0.16, red - 2.35), far, grounds, 3.5)),
   };
 }
 

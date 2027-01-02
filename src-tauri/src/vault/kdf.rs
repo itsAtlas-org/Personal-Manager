@@ -319,6 +319,7 @@ mod tests {
     const STRENGTH_CALL_SITES: &[(&str, &str)] = &[
         ("vaults.rs", "create_shareable_vault"),
         ("vaults.rs", "change_vault_passphrase"),
+        ("vaults.rs", "clean_up_vault"),
         ("backups.rs", "create_local_backup"),
         ("backups.rs", "set_backup_passphrase"),
         ("backups.rs", "backup_to_proton"),
@@ -338,7 +339,7 @@ mod tests {
     ];
 
     #[test]
-    fn the_strength_floor_still_has_exactly_its_seven_create_change_call_sites() {
+    fn the_strength_floor_still_has_exactly_its_eight_create_change_call_sites() {
         // Rule 3, enforced instead of merely documented. `the_padding_rule_can_never_reach_an_unlock`
         // above proves the floor REFUSES what `derive_master` still accepts; that is only safe while
         // no read path calls the floor. Nothing in the type system says so, and the tempting edit —

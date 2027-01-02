@@ -11,8 +11,8 @@
 
 import { createContext } from "react";
 
-import { isCountryCode, isMapBounds } from "../../kit/mapData";
-import type { BookingHad, DocumentsWanted } from "../../lib/modsTypes";
+import { isCountryCode, isMapBounds, readOffered, type PlaceOffered } from "../../kit/mapData";
+import type { BookingHad, DocumentsWanted, ModEvent } from "../../lib/modsTypes";
 import type { MapAreaBounds } from "../../lib/types";
 
 /** An area of the map as a mod showed it, to fill in the "Map data" window's form with. */
@@ -60,6 +60,9 @@ export const BOOKINGS_MAX = 300;
 /** The same of documents (the backend's `DOCUMENTS_MAX`). */
 export const DOCUMENTS_MAX = 50;
 
+/** The same of people (the backend's `PEOPLE_MAX`). */
+export const PEOPLE_MAX = 60;
+
 /** What `ui.openTaskEditor` opens: an existing task by id, or a new one starting from text the mod
  *  prefilled (title, project, date) that the editor shows as the value of its own fields. */
 export type TaskEditorRequest =
@@ -89,6 +92,13 @@ export interface ModPageHooks {
   pickBookings?: (from: ModSource, session: string, have: readonly BookingHad[]) => boolean;
   /** Open PM's own list of the person's documents, likewise, with the ones that go with `wanted` first. */
   pickDocuments?: (from: ModSource, session: string, wanted: DocumentsWanted) => boolean;
+  /** The same list for one document, whose text the mod gets (`ui.pickDocumentText`). */
+  pickDocumentText?: (from: ModSource, session: string, wanted: DocumentsWanted) => boolean;
+  /** Open PM's own list of people, with whoever is at `event` first, and what PM knows of each to tick from. */
+  pickPeople?: (from: ModSource, session: string, event: ModEvent | null) => boolean;
+  /** Open PM's own list of the places `from` offers, where the person ticks the ones PM keeps. The mod is told
+   *  nothing of it. */
+  offerPlaces?: (from: ModSource, session: string, places: readonly PlaceOffered[]) => boolean;
   /** Open PM's own window for keeping `from`'s list in the person's Google Calendar, where they turn it on or
    *  off. Returns false while another of PM's dialogs is open. */
   openCalendarSync?: (from: ModSource) => boolean;
@@ -195,16 +205,35 @@ export function readBookingsHad(args: unknown): BookingHad[] {
   return have;
 }
 
-/** The backend's `ui.pickDocuments` arguments, read as untrusted: the words the documents are wanted for. */
+/** The backend's `ui.pickDocuments` and `ui.pickDocumentText` arguments, read as untrusted: the words the documents are wanted for. */
 export function readDocumentsWanted(args: unknown): DocumentsWanted {
   const a = (args ?? {}) as Record<string, unknown>;
   const words = (v: unknown): string[] => {
     if (!Array.isArray(v) || !v.every((word) => typeof word === "string")) {
-      throw new Error("ui.pickDocuments: not words to look for");
+      throw new Error("not words to look for");
     }
     return v as string[];
   };
   return { sure: words(a.sure), words: words(a.words) };
+}
+
+/** The backend's `ui.pickPeople` arguments, read as untrusted: the event they are wanted for, or null for none. */
+export function readPeopleWanted(args: unknown): ModEvent | null {
+  const event = (args as { event?: unknown } | null | undefined)?.event ?? null;
+  if (event === null) return null;
+  const { uid, start } = event as Record<string, unknown>;
+  if (!isText(uid, 2000) || !isText(start, 100)) {
+    throw new Error("ui.pickPeople: not an event");
+  }
+  return { uid, start };
+}
+
+/** The backend's `places.offer` arguments, read as untrusted: the places a mod offers. */
+export function readPlacesOffered(args: unknown): PlaceOffered[] {
+  const places = readOffered(args);
+  // Never what they were: it is where somebody lives.
+  if (places === null) throw new Error("places.offer: not places");
+  return places;
 }
 
 /** The backend's `ui.savePicture` arguments, read as untrusted: a file's name, and the picture as base64. */
