@@ -35,7 +35,7 @@ pub struct VersionFlags {
     pub labels: bool,
 }
 
-fn url(segments: &[&str], query: &[(&str, &str)]) -> String {
+pub(super) fn url(segments: &[&str], query: &[(&str, &str)]) -> String {
     let mut url = reqwest::Url::parse(CALENDAR_API).expect("the Calendar API base is a valid URL");
     url.path_segments_mut()
         .expect("the Calendar API base can take path segments")

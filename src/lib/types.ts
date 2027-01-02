@@ -3618,6 +3618,8 @@ export interface CalendarOverview {
   /** Whether PM may edit each account's calendars, keyed by account id (`gcal:<email>`,
    *  `outlook:<email>`, `icloudcal:<apple id>`). */
   editing: Record<string, EditingStatus>;
+  /** The Google accounts whose calendars PM may make, name, colour and share (#1724), by account id. */
+  managing?: string[];
   /** Google's default length for a new event, in minutes, keyed by account id like `editing`. An
    *  account missing here has none stored yet: a new event then lasts an hour. */
   default_length: Record<string, number>;
@@ -3631,6 +3633,22 @@ export interface CalendarOverview {
   /** Each Outlook account's categories, keyed by account id (`outlook:<email>`). One missing here has
    *  none PM could read. */
   categories?: Record<string, OutlookCategory[]>;
+}
+
+/** What PM gives somebody on a calendar (`manage::Access`): when it is busy, every event, or changing them. */
+export type CalendarAccess = "busy" | "see" | "change";
+
+/** One line of who sees a Google calendar (`manage::Shared`). */
+export interface CalendarShared {
+  /** Google's id of the line. */
+  id: string;
+  whom: "person" | "group" | "domain" | "everyone";
+  /** The address, or the domain; empty for everyone. */
+  who: string;
+  /** Google's word for what they may do. */
+  role: string;
+  /** The account itself, or another owner: PM changes neither. */
+  fixed: boolean;
 }
 
 /** Whom to ask for edit access to one calendar shared with you to view only (`calendar_ask`). */

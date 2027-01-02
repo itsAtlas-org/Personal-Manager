@@ -50,11 +50,14 @@ import {
   bringInCalendarFile,
   calendarFileThere,
   cancelCalendarDelete,
+  changeGoogleCalendar,
   createCalendarEvent,
+  createGoogleCalendar,
   keepForNewEvent,
   deleteCalendarEvent,
   getCalendarEventForEdit,
   getSeriesSummary,
+  googleCalendarSharing,
   listAllMilestones,
   listHeldDeletes,
   noteEventChange,
@@ -69,6 +72,8 @@ import {
   seriesChoices,
   setMilestoneEvent,
   settleSeriesSplit,
+  shareGoogleCalendar,
+  stopSharingGoogleCalendar,
   listWaitingCalendarChanges,
   answerWaitingCalendarChange,
   onCalendarWriteLanded,
@@ -77,7 +82,9 @@ import {
   updateCalendarEvent,
 } from "../../../lib/ipc";
 import type {
+  CalendarAccess,
   CalendarFile,
+  CalendarShared,
   CreatedEvent,
   CalendarEvent,
   DeleteSettled,
@@ -1768,6 +1775,32 @@ export const stopBringingIn = (token: string): Promise<void> => stopCalendarFile
 
 /** The window is closed: let the file go. */
 export const letFileGo = (token: string): Promise<void> => stopCalendarFile(token, true);
+
+// --- the calendars themselves (#1724) ---
+
+/** Make a calendar on a Google account. Every window hears of it through `calendar://synced`. */
+export const makeCalendar = (account: string, name: string, colour: string | null) =>
+  createGoogleCalendar(account, name, colour);
+
+/** Another name, another colour, or both; null leaves one as it is. */
+export const changeCalendar = (calendarId: string, name: string | null, colour: string | null) =>
+  changeGoogleCalendar(calendarId, name, colour);
+
+/** Who sees a calendar. */
+export const whoSees = (calendarId: string): Promise<CalendarShared[]> =>
+  googleCalendarSharing(calendarId);
+
+/** Let somebody see a calendar, or see it differently. Only after the person said yes to just that. */
+export const letSee = (
+  calendarId: string,
+  who: string,
+  access: CalendarAccess,
+  seen: string | null,
+): Promise<CalendarShared[]> => shareGoogleCalendar(calendarId, who, access, seen);
+
+/** Stop sharing a calendar with one line of its list, after the person's yes. */
+export const stopSeeing = (calendarId: string, line: CalendarShared): Promise<CalendarShared[]> =>
+  stopSharingGoogleCalendar(calendarId, line.id, line.role);
 
 /** Keep what a new event was made with beside it, now that it has an id of its own. The event is there
  *  whatever comes of this, so a failure is a notice of its own. */

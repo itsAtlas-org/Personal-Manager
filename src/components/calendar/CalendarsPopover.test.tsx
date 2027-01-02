@@ -155,4 +155,36 @@ describe("CalendarsPopover", () => {
     expect(screen.queryByRole("group", { name: "Calendars to show" })).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
+
+  it("opens the window for a calendar of your own, on an account PM edits, and closes for it", () => {
+    const onManage = vi.fn();
+    const own = (id: string, name: string, access_role: string) => ({
+      ...cal(id, name),
+      access_role,
+    });
+    const list = (status: "on" | "off") => (
+      <CalendarsPopover
+        accounts={ACCOUNTS}
+        calendars={[own("work", "Work", "owner"), own("team", "Team", "writer")]}
+        overlays={[]}
+        hidden={new Set()}
+        onToggle={vi.fn()}
+        colorOf={() => "var(--ink4)"}
+        editing={{ "gcal:me@x.com": status }}
+        onManage={onManage}
+      />
+    );
+    const { rerender } = render(list("off"));
+    fireEvent.click(screen.getByRole("button", { name: "Calendars 2/2" }));
+    // An account that said no to editing shows nothing new.
+    expect(screen.queryByRole("button", { name: /^New calendar|^Name, colour/ })).toBeNull();
+    rerender(list("on"));
+    expect(screen.queryByRole("button", { name: "Name, colour and sharing of Team" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Name, colour and sharing of Work" }));
+    expect(onManage.mock.calls[0][0].calendar.id).toBe("work");
+    expect(screen.queryByText("Team")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Calendars 2/2" }));
+    fireEvent.click(screen.getByRole("button", { name: "New calendar in me@x.com" }));
+    expect(onManage).toHaveBeenLastCalledWith({ account: ACCOUNTS[0] });
+  });
 });

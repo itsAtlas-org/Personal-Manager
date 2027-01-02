@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.542.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Google calendars: make a new one, change its name and colour, and share it, from the list of calendars. Google asks once for the permission.",
+    ],
+  },
+  {
     version: "3.541.0-alpha",
     date: "2027-01-01",
     highlights: [

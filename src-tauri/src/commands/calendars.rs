@@ -98,6 +98,8 @@ pub struct CalendarOverview {
     /// Whether PM may edit each Google account's calendars, keyed by account id (`gcal:<email>`).
     /// Computed here only, from the stored choice and the account's calendar token.
     pub editing: BTreeMap<String, EditingStatus>,
+    /// The Google accounts whose calendars PM may make, name, colour and share (#1724), by account id.
+    pub managing: Vec<String>,
     /// Google's default length for a new event, in minutes, keyed by account id (`gcal:<email>`)
     /// like `editing`. An account with none stored is missing: the editor then uses an hour.
     pub default_length: BTreeMap<String, u32>,
@@ -226,6 +228,8 @@ pub async fn calendar_overview(app: AppHandle) -> Result<CalendarOverview> {
         .filter_map(|a| a.email.as_deref())
         .collect();
     let ask_access = calendar_ask::ask_map(&calendars, &connected);
+    let chosen = calendar_editing::managing_accounts(&*state.conn()?)?;
+    let mut managing = Vec::new();
     // Token scopes come from the keychain, read with the DB lock released. Only an account with a
     // stored choice needs one: without it, editing is off whatever the token holds.
     let editing = accounts
@@ -238,7 +242,12 @@ pub async fn calendar_overview(app: AppHandle) -> Result<CalendarOverview> {
                     let scope = choice
                         .and_then(|_| google::token_scope(&google_calendar_token_key(email)).ok())
                         .flatten();
-                    calendar_editing::status(choice, scope.as_deref())
+                    let status = calendar_editing::status(choice, scope.as_deref());
+                    let said = calendar_editing::is_in(&chosen, email);
+                    if calendar_editing::may_manage(status, said, scope.as_deref()) {
+                        managing.push(a.id.clone());
+                    }
+                    status
                 }
                 "microsoft" => outlook_editing::status_of(
                     calendar_editing::lookup(&outlooks, email),
@@ -261,6 +270,7 @@ pub async fn calendar_overview(app: AppHandle) -> Result<CalendarOverview> {
         mirror_end,
         history_ready,
         editing,
+        managing,
         default_length,
         auto_meet,
         ask_access,
@@ -427,6 +437,10 @@ pub(super) async fn do_connect_google_calendar(
         .as_ref()
         .and_then(|t| t.scope.as_deref())
         .is_some_and(|s| google::scope_set_has(s, google::CALENDAR_EVENTS_SCOPE));
+    let managing = part
+        .as_ref()
+        .and_then(|t| t.scope.as_deref())
+        .is_some_and(google::manages_calendars);
     let token = match (part, &own, &saved_account) {
         (Some(part), ..) => part,
         (None, Some((id, secret)), _) => {
@@ -521,6 +535,7 @@ pub(super) async fn do_connect_google_calendar(
         // A read-only connect asked Google for reading only, so it turns editing off even when the
         // account had it: only the "Turn on editing" consent and the one for everything set the choice.
         calendar_editing::set_choice(&conn, &email, editing.then_some(Choice::On))?;
+        calendar_editing::set_managing(&conn, &email, managing)?;
         if editing {
             calendar_editing::mark_write_granted(&conn, &email)?;
         }
@@ -663,14 +678,16 @@ pub async fn enable_calendar_editing(
         ));
     }
     let token_key = google_calendar_token_key(&email);
-    let token = google::run_consent_for_key(
-        &app,
-        &token_key,
-        &email,
-        &google::calendar_editing_scopes(),
-        "Google Calendar editing",
-    )
-    .await?;
+    // A sign-in holds only what it asked for, so an account that let PM change its calendars themselves
+    // is asked for that again, and nobody else is.
+    let managing = calendar_editing::managing(&*state.conn()?, &email)?;
+    let scopes = match managing {
+        true => google::calendar_managing_scopes(),
+        false => google::calendar_editing_scopes(),
+    };
+    let token =
+        google::run_consent_for_key(&app, &token_key, &email, &scopes, "Google Calendar editing")
+            .await?;
     let granted = token.scope.clone().unwrap_or_default();
     // Which account signed in is read through the calendar list, so only with the read scope.
     let signed_in_as = if google::scope_set_has(&granted, google::CALENDAR_SCOPE) {
@@ -716,6 +733,62 @@ pub async fn enable_calendar_editing(
         calendar_editing::set_choice(&conn, &email, None)?;
         Ok(EditingStatus::Off)
     }
+}
+
+/// Ask Google for an account's calendars themselves (#1724): to make them, name them, colour them and share
+/// them. Asked when the person first uses one of those, on an account whose editing is on. Anything short of
+/// every box on Google's page changes nothing: the sign-in PM has stays, and editing goes on as it was.
+#[tauri::command]
+pub async fn allow_managing_calendars(
+    app: AppHandle,
+    window: tauri::Window,
+    email: String,
+) -> Result<()> {
+    require_calendar_window(&window)?;
+    require_vault_owner(&app)?;
+    let email = email.trim().to_string();
+    let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
+    let editing_on = |conn: &rusqlite::Connection| -> Result<()> {
+        if calendar_editing::choice(conn, &email)? == Some(Choice::On) {
+            return Ok(());
+        }
+        Err(Error::Other(
+            "Editing isn't turned on for this account.".into(),
+        ))
+    };
+    editing_on(&*state.conn()?)?;
+    let token_key = google_calendar_token_key(&email);
+    let token = google::run_consent_for_key(
+        &app,
+        &token_key,
+        &email,
+        &google::calendar_managing_scopes(),
+        "Google Calendar",
+    )
+    .await?;
+    let granted = token.scope.clone().unwrap_or_default();
+    if !google::scope_set_has(&granted, google::CALENDAR_SCOPE)
+        || !google::manages_calendars(&granted)
+    {
+        return Err(Error::Other(
+            "Google didn't give PM every permission for this, so nothing changed. Editing events works as \
+             before. Try again and leave every box ticked."
+                .into(),
+        ));
+    }
+    let signed_in_as = calendar::fetch_primary_calendar_id_with_token(&token).await?;
+    if !signed_in_as.eq_ignore_ascii_case(&email) {
+        return Err(wrong_account(&email, &signed_in_as));
+    }
+    // As `enable_calendar_editing`: the key's refresh lock, then the DB guard, then the check again.
+    let _refresh = crate::oauth_loopback::refresh_lock(&token_key).await;
+    let conn = state.conn()?;
+    store_unchanged(&state, epoch, "Google")?;
+    editing_on(&conn)?;
+    google::save_token(&token_key, &token)?;
+    calendar_editing::set_managing(&conn, &email, true)?;
+    Ok(())
 }
 
 /// Switch editing off (`paused`) or back on for an account that has it turned on, without asking

@@ -1245,27 +1245,25 @@ fn parse_calendars(value: &serde_json::Value) -> Vec<RawCalendar> {
     value
         .get("items")
         .and_then(|v| v.as_array())
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|it| {
-                    let id = it.get("id").and_then(|v| v.as_str())?;
-                    let summary = it.get("summary").and_then(|v| v.as_str()).unwrap_or(id);
-                    let primary = it.get("primary").and_then(|v| v.as_bool()).unwrap_or(false);
-                    Some(RawCalendar {
-                        id: id.to_string(),
-                        summary: summary.to_string(),
-                        primary,
-                        color: it
-                            .get("backgroundColor")
-                            .and_then(|v| v.as_str())
-                            .map(str::to_string),
-                        facts: calendar_facts(it),
-                    })
-                })
-                .collect()
-        })
+        .map(|items| items.iter().filter_map(listed_calendar).collect())
         .unwrap_or_default()
+}
+
+/// One entry of Google's `calendarList`.
+pub fn listed_calendar(it: &serde_json::Value) -> Option<RawCalendar> {
+    let id = it.get("id").and_then(|v| v.as_str())?;
+    let summary = it.get("summary").and_then(|v| v.as_str()).unwrap_or(id);
+    let primary = it.get("primary").and_then(|v| v.as_bool()).unwrap_or(false);
+    Some(RawCalendar {
+        id: id.to_string(),
+        summary: summary.to_string(),
+        primary,
+        color: it
+            .get("backgroundColor")
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
+        facts: calendar_facts(it),
+    })
 }
 
 /// A `calendarList` entry's editing facts (v57). A malformed reminder is skipped, not guessed.

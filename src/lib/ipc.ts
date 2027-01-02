@@ -190,7 +190,9 @@ import type {
   FocusLineOpened,
   FocusModPanel,
   FocusStripLine,
+  CalendarAccess,
   CalendarOverview,
+  CalendarShared,
   ChatEvent,
   ChunkSpan,
   CompressResult,
@@ -2389,6 +2391,11 @@ export const disconnectGoogleCalendarAccount = (email: string) =>
 export const enableCalendarEditing = (email: string) =>
   invoke<EditingStatus>("enable_calendar_editing", { email });
 
+/** Ask Google for an account's calendars themselves (#1724): to make, name, colour and share them. Rejects,
+ *  with nothing changed, when a box on Google's page was left unticked. */
+export const allowManagingCalendars = (email: string) =>
+  invoke<void>("allow_managing_calendars", { email });
+
 /** Switch editing off (`paused`) or back on for an account that has it turned on, without asking
  *  Google. Main window only. */
 export const setCalendarEditingPaused = (email: string, paused: boolean) =>
@@ -3403,6 +3410,34 @@ export const listWaitingCalendarChanges = () =>
 /** What the person says to one of them. `rev`: the version they saw. */
 export const answerWaitingCalendarChange = (id: string, rev: number, answer: WaitingAnswer) =>
   invoke<void>("answer_waiting_calendar_change", { id, rev, answer });
+
+/** Make a calendar on a Google account (`gcal:<email>`). Resolves to PM's id of it. */
+export const createGoogleCalendar = (account: string, name: string, colour: string | null) =>
+  invoke<string>("create_google_calendar", { account, name, colour });
+
+/** Another name or colour (`#rrggbb`) for a Google calendar of the account's own; null leaves it. */
+export const changeGoogleCalendar = (
+  calendarId: string,
+  name: string | null,
+  colour: string | null,
+) => invoke<void>("change_google_calendar", { calendarId, name, colour });
+
+/** Who sees a Google calendar of the account's own, as Google has it now. */
+export const googleCalendarSharing = (calendarId: string) =>
+  invoke<CalendarShared[]>("google_calendar_sharing", { calendarId });
+
+/** Share a Google calendar with one address, or change what it may do there. `seen`: the role shown for
+ *  that address before, null for none. Google emails them. Resolves to who sees it afterwards. */
+export const shareGoogleCalendar = (
+  calendarId: string,
+  who: string,
+  access: CalendarAccess,
+  seen: string | null,
+) => invoke<CalendarShared[]>("share_google_calendar", { calendarId, who, access, seen });
+
+/** Take one line away; `seen` is the role it was shown with. Resolves to who sees it afterwards. */
+export const stopSharingGoogleCalendar = (calendarId: string, rule: string, seen: string) =>
+  invoke<CalendarShared[]>("stop_sharing_google_calendar", { calendarId, rule, seen });
 
 /** How many of the file's events are behind, while it is being brought in. */
 export const onCalendarFileProgress = (handler: (done: number) => void): Promise<UnlistenFn> =>

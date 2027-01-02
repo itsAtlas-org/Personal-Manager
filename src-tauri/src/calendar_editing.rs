@@ -187,14 +187,59 @@ pub fn lookup(choices: &BTreeMap<String, Choice>, email: &str) -> Option<Choice>
     choices.get(&account_key(email)).copied()
 }
 
-/// Store (or with `None`, clear) one account's choice. Clearing the last one removes the key.
+/// Store (or with `None`, clear) one account's choice. Clearing the last one removes the key. Without
+/// editing there is no changing the calendars themselves either ([`managing`]).
 pub fn set_choice(conn: &Connection, email: &str, choice: Option<Choice>) -> Result<()> {
+    if choice.is_none() {
+        set_managing(conn, email, false)?;
+    }
     write_account_entry(conn, SETTINGS_KEY, email, choice)
 }
 
 /// Forget every account's choice (the Google sign-in was cleared, so every Google account went).
 pub fn clear_all(conn: &Connection) -> Result<()> {
+    crate::db::delete_setting(conn, MANAGING_KEY)?;
     crate::db::delete_setting(conn, SETTINGS_KEY)
+}
+
+// --- the calendars themselves ---
+
+/// `settings` key: the (lowercased) accounts whose calendars PM may make, name, colour and share (#1724),
+/// as a JSON list. Their own yes, on Google's page for it or the one for everything.
+pub const MANAGING_KEY: &str = "calendar_managing";
+
+/// Whether the person said yes to it for `email`'s account. It counts only with the permission and while
+/// editing is on ([`may_manage`]).
+pub fn managing(conn: &Connection, email: &str) -> Result<bool> {
+    Ok(read_account_set(conn, MANAGING_KEY)?.contains(&account_key(email)))
+}
+
+/// Every account that said yes to it, for [`is_in`].
+pub fn managing_accounts(conn: &Connection) -> Result<std::collections::BTreeSet<String>> {
+    read_account_set(conn, MANAGING_KEY)
+}
+
+/// Whether `email` is one of them, whatever its spelling.
+pub fn is_in(accounts: &std::collections::BTreeSet<String>, email: &str) -> bool {
+    accounts.contains(&account_key(email))
+}
+
+pub fn set_managing(conn: &Connection, email: &str, yes: bool) -> Result<()> {
+    let mut all = read_account_set(conn, MANAGING_KEY)?;
+    let changed = match yes {
+        true => all.insert(account_key(email)),
+        false => all.remove(&account_key(email)),
+    };
+    if !changed {
+        return Ok(());
+    }
+    write_account_set(conn, MANAGING_KEY, &all)
+}
+
+/// Whether PM may change an account's calendars themselves: editing is on, so "Turn off editing" stops
+/// this too, the person said yes, and the sign-in holds every permission for it.
+pub fn may_manage(editing: EditingStatus, chosen: bool, token_scope: Option<&str>) -> bool {
+    editing == EditingStatus::On && chosen && token_scope.is_some_and(google::manages_calendars)
 }
 
 // --- what Google granted, which outlives the choice ---
@@ -277,6 +322,43 @@ mod tests {
         for (choice, scope, want) in cases {
             assert_eq!(status(choice, scope), want, "{choice:?} {scope:?}");
         }
+    }
+
+    #[test]
+    fn calendars_are_managed_only_when_chosen_granted_and_editing_is_on() {
+        use EditingStatus::*;
+        let all = google::calendar_managing_scopes();
+        assert!(may_manage(On, true, Some(&all)));
+        for editing in [Off, Paused, NeedsConsent] {
+            assert!(!may_manage(editing, true, Some(&all)));
+        }
+        assert!(!may_manage(On, false, Some(&all)));
+        assert!(!may_manage(On, true, None));
+        // A box left empty on Google's page.
+        for missing in google::CALENDAR_MANAGING_SCOPES.iter().chain([&EVENTS]) {
+            let some = all.replace(missing, "");
+            assert!(!may_manage(On, true, Some(&some)), "{missing}");
+        }
+    }
+
+    /// It goes wherever editing goes, and comes back with no choice of its own.
+    #[test]
+    fn managing_ends_with_editing() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let (a, b) = ("a@example.com", "b@example.com");
+        for email in [a, b] {
+            set_choice(&conn, email, Some(Choice::On)).unwrap();
+            set_managing(&conn, email, true).unwrap();
+        }
+        set_choice(&conn, a, Some(Choice::Paused)).unwrap();
+        assert!(managing(&conn, "A@Example.com").unwrap());
+        set_choice(&conn, a, None).unwrap();
+        set_choice(&conn, a, Some(Choice::On)).unwrap();
+        assert!(!managing(&conn, a).unwrap() && managing(&conn, b).unwrap());
+        clear_all(&conn).unwrap();
+        assert!(!managing(&conn, b).unwrap());
+        assert_eq!(crate::db::get_setting(&conn, MANAGING_KEY).unwrap(), None);
     }
 
     #[test]

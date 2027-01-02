@@ -14,8 +14,10 @@
 // calendar keeps this list in a sidebar too, so the popover is a deviation made for a narrow window
 // meant to sit beside other apps, where a side panel would take a third of its width.
 
+import { useState } from "react";
 import { rosterCount } from "../../lib/calendarPrefs";
-import type { Calendar, CalendarAccount, CalendarOverlay } from "../../lib/types";
+import type { Managed } from "../../lib/calendarEdit/manage";
+import type { Calendar, CalendarAccount, CalendarOverlay, CalendarOverview } from "../../lib/types";
 import { Button, Popover } from "../ui";
 import { CalendarSourceList } from "./CalendarSourceList";
 import { say } from "../../kit/lib/words";
@@ -29,6 +31,9 @@ interface Props {
   onToggle: (calendarIds: readonly string[], shown: boolean) => void;
   colorOf: (calendarId: string) => string;
   shapeOf?: (calendarId: string) => number | undefined;
+  editing?: CalendarOverview["editing"];
+  /** Opens the window for a calendar or a new one; this list closes for it. */
+  onManage?: (what: Managed) => void;
 }
 
 export function CalendarsPopover({
@@ -39,10 +44,15 @@ export function CalendarsPopover({
   onToggle,
   colorOf,
   shapeOf,
+  editing,
+  onManage,
 }: Props) {
+  const [open, setOpen] = useState(false);
   const { shown, total } = rosterCount(calendars, hidden);
   return (
     <Popover
+      open={open}
+      onOpenChange={setOpen}
       align="right"
       escapeClipping
       ariaLabel={say("Calendars to show")}
@@ -70,6 +80,14 @@ export function CalendarsPopover({
         colorOf={colorOf}
         shapeOf={shapeOf}
         hideUnselected
+        editing={editing}
+        onManage={
+          onManage &&
+          ((what) => {
+            setOpen(false);
+            onManage(what);
+          })
+        }
       />
     </Popover>
   );
