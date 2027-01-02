@@ -2363,7 +2363,7 @@ async fn a_label_rename_goes_through_group_update_and_a_delete_never_deletes_peo
     script.finished();
     assert_eq!(
         env.text("SELECT etag FROM label_sources").as_deref(),
-        Some("ge77b")
+        Some(r#"{"etag":"ge77b","seen":"Bouldering"}"#)
     );
 
     // Deleting the label: `deleteContacts=false`, always, and before the groups are read.

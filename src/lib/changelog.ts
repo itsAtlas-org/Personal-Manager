@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.522.0-alpha",
+    date: "2027-01-01",
+    highlights: ["A label you renamed in PM no longer jumps back to its old name from Google."],
+  },
+  {
     version: "3.521.0-alpha",
     date: "2027-01-01",
     highlights: [
