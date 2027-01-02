@@ -4367,7 +4367,7 @@ dependencies = [
 
 [[package]]
 name = "pm"
-version = "3.518.0-alpha"
+version = "3.519.0-alpha"
 dependencies = [
  "argon2",
  "async-io",
@@ -4379,6 +4379,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "cpal",
+ "dom_query",
  "file-id",
  "flate2",
  "futures-util",
@@ -7058,6 +7059,7 @@ dependencies = [
  "getrandom 0.4.4",
  "js-sys",
  "serde_core",
+ "sha1_smol",
  "wasm-bindgen",
 ]
 

@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.518.0-alpha"
+version = "3.519.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -130,7 +130,7 @@ blake3 = "1"
 # with a per-chunk counter + last-block flag — nonce-reuse-free, and truncation/reorder
 # of the archive is cryptographically detectable on restore.
 chacha20poly1305 = { version = "0.10", features = ["stream"] }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v5"] }
 # Passphrase strength floor for every vault/backup create-or-change entry point
 # (`vault::kdf::validate_passphrase_strength`, M-4): the same zxcvbn model the UI meter
 # shows, so the backend gate and the frontend hint agree. `default-features = false` drops
@@ -162,6 +162,8 @@ tzf-rs = { version = "2.3.0", default-features = false, features = ["bundled"] }
 # vowel signs keep theirs. Licence: (MIT OR Apache-2.0) AND Unicode-3.0 (its tables); each is already
 # allowed in deny.toml and about.toml.
 unicode-normalization = "0.1.26"
+# Reads the pages of a Notion export (`notion/html.rs`). Tauri's own build tools have it already. MIT.
+dom_query = { version = "0.30", default-features = false }
 # The letters behind "xn--…" in a link's host (lookalike.rs). In the tree already, through url.
 idna = "1.1"
 

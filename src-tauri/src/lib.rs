@@ -214,6 +214,7 @@ mod mood_reminder;
 mod net_screen;
 mod network_export;
 mod notes;
+mod notion;
 mod oauth_loopback;
 // "Not working, use something else": the card a failed chat reply shows, and the one-click offers on it.
 mod offers;
@@ -876,6 +877,9 @@ pub struct AppState {
     pub whatsapp: Mutex<held_export::Held<whatsapp::Export>>,
     /// The same for somebody's connections on LinkedIn, or followers on Instagram.
     pub network_export: Mutex<held_export::Held<network_export::Export>>,
+    /// A Notion export that is being read or brought over (`notion::run`). Never locked while the DB guard is
+    /// taken: only after it, or without it.
+    pub notion: notion::run::Runtime,
     /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
     /// for its search twice. In memory only, for minutes, bound to the store epoch.
     pub web_unanswered: websearch::Unanswered,
@@ -1298,6 +1302,7 @@ impl AppState {
             snapchat: Mutex::default(),
             whatsapp: Mutex::default(),
             network_export: Mutex::default(),
+            notion: notion::run::Runtime::default(),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
             links: linked::run::Links::default(),
@@ -1839,6 +1844,7 @@ impl AppState {
         if let Ok(mut held) = self.network_export.lock() {
             held.clear();
         }
+        self.notion.forget();
         // So is a search kept for a message in one of its chats, and the links under its answers.
         self.web_unanswered.vault_changed(self.store_epoch());
         self.web_links.vault_changed(self.store_epoch());
@@ -3160,6 +3166,13 @@ pub fn run() {
             commands::discard_whatsapp_chats,
             commands::read_link,
             commands::save_link,
+            commands::notion_status,
+            commands::pick_notion_export,
+            commands::bring_from_notion,
+            commands::stop_notion,
+            commands::discard_notion_export,
+            commands::choose_notion_folder,
+            commands::document_by_link,
             commands::export_people,
             commands::people_table_rows,
             commands::search_people,

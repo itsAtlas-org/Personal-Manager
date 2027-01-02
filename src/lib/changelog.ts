@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.519.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can bring your Notion pages and databases over as documents of your own, with their links, lists, tables and pictures. Export them in Notion, then press Bring in Notion pages in Documents.",
+    ],
+  },
+  {
     version: "3.518.0-alpha",
     date: "2027-01-01",
     highlights: [

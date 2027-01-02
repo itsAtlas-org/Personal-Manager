@@ -104,6 +104,7 @@ import type {
   Meeting,
   MeetingPill,
   RecordedMeeting,
+  NotionStatus,
   OpenedMail,
   OwnRecord,
   FoundPlace,
@@ -2597,6 +2598,34 @@ export const closeMoodQuestion = (later: boolean) => invoke<void>("close_mood_qu
 /** Takes out what came from one service's files, and the files of it that PM keeps. */
 export const removeHealthFiles = (kind: HealthSource) =>
   invoke<void>("remove_health_files", { kind });
+
+/** What PM is doing with a Notion export, and what came of the last one. */
+export const notionStatus = () => invoke<NotionStatus>("notion_status");
+
+/** Choose an export, as zips or as a folder, and begin to read it. PM opens the picker. False: closed without a
+ *  choice. */
+export const pickNotionExport = (folder: boolean) =>
+  invoke<boolean>("pick_notion_export", { folder });
+
+/** Bring these pages of an export and everything in them. It goes on by itself. */
+export const bringFromNotion = (id: string, pages: number[]) =>
+  invoke<void>("bring_from_notion", { export: id, pages });
+
+/** End what PM is doing with the export. What came stays. */
+export const stopNotion = () => invoke<void>("stop_notion");
+
+/** The window was closed: forget the export, unless its pages are on their way. */
+export const discardNotionExport = () => invoke<void>("discard_notion_export");
+
+/** Ask where files go that aren't pictures. False: closed without a choice. */
+export const chooseNotionFolder = () => invoke<boolean>("choose_notion_folder");
+
+/** Fires while PM reads an export or brings its pages over, and when it ends. */
+export const onNotionChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("notion://changed", () => handler());
+
+/** The document behind a link of PM's (`./doc-….md`), by the name in it. Null: it isn't there. */
+export const documentByLink = (name: string) => invoke<number | null>("document_by_link", { name });
 
 /** Fires when PM has read health data, or begins or ends reading it. */
 export const onHealthChanged = (handler: () => void): Promise<UnlistenFn> =>

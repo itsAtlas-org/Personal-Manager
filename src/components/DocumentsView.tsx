@@ -112,6 +112,7 @@ import {
 import { TONE_MIX, tintedBadge, toneMix } from "../kit/ui/tone";
 import { DevTableGrid } from "./dev/DevTableGrid";
 import { ImportancePicker } from "./ImportancePicker";
+import { NotionDialog } from "./imports/NotionDialog";
 import { SaveLinkDialog } from "./imports/SaveLinkDialog";
 import { WhatsappDialog } from "./imports/WhatsappDialog";
 import { TagEditor } from "./TagEditor";
@@ -357,6 +358,7 @@ export function DocumentsView({
   const [duplicates, setDuplicates] = useState<DuplicateReport | null>(null);
   const [showDuplicates, setShowDuplicates] = useState(false);
   const [whatsapp, setWhatsapp] = useState(false);
+  const [notion, setNotion] = useState(false);
   const [savingLink, setSavingLink] = useState(false);
   const duplicatePairs = duplicates?.pairs.length ?? 0;
 
@@ -1308,6 +1310,14 @@ export function DocumentsView({
             >
               {say("Bring in WhatsApp chats…")}
             </Button>
+            <Button
+              variant="tertiary"
+              size="sm"
+              onClick={() => setNotion(true)}
+              data-help="documents-notion"
+            >
+              {say("Bring in Notion pages…")}
+            </Button>
           </div>
 
           <PhotoTownsOffer busy={busy} />
@@ -1497,6 +1507,7 @@ export function DocumentsView({
             <SaveLinkDialog onClose={() => setSavingLink(false)} onOpen={openReaderById} />
           )}
           {whatsapp && <WhatsappDialog onClose={() => setWhatsapp(false)} />}
+          {notion && <NotionDialog onClose={() => setNotion(false)} />}
           {showDuplicates && (
             <DuplicatesPanel
               report={duplicates}

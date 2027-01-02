@@ -16,7 +16,7 @@
 import { act, cleanup, fireEvent, render, renderHook, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useExternalLinks } from "./useExternalLinks";
-import { openUrl } from "./ipc";
+import { documentByLink, openUrl } from "./ipc";
 import { Markdown } from "./markdown";
 import {
   dismissLinkFailure,
@@ -27,6 +27,12 @@ import {
 
 vi.mock("./ipc", () => ({
   openUrl: vi.fn(async () => undefined),
+  documentByLink: vi.fn(async () => 7),
+}));
+const opensTarget = vi.hoisted(() => vi.fn());
+vi.mock("./targets", async (real) => ({
+  ...(await real<typeof import("./targets")>()),
+  openTarget: opensTarget,
 }));
 
 const opened = vi.mocked(openUrl);
@@ -45,6 +51,7 @@ function mountWithAnchor(attrs: Record<string, string>) {
 
 beforeEach(() => {
   opened.mockClear();
+  opensTarget.mockClear();
 });
 
 afterEach(() => {
@@ -150,6 +157,31 @@ describe("useExternalLinks", () => {
       anchor.dispatchEvent(handled);
       expect(opened).not.toHaveBeenCalled();
     }
+  });
+
+  describe("a link from one document to another", () => {
+    const NAME = "doc-0b9f3c1e-6c58-4b0e-9a3e-2f1d7c5a8e40";
+
+    it("opens the document in PM", async () => {
+      renderHook(() => useExternalLinks());
+      const view = render(<Markdown>{`See [the list](./${NAME}.md).`}</Markdown>);
+      const link = within(view.container).getByRole("link", { name: "the list" });
+      const ev = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+      await act(async () => void link.dispatchEvent(ev));
+      expect(ev.defaultPrevented).toBe(true);
+      expect(documentByLink).toHaveBeenCalledWith(NAME.slice(4));
+      expect(opensTarget).toHaveBeenCalledWith("#pm-open/document/7");
+      expect(opened).not.toHaveBeenCalled();
+    });
+
+    it("says so when the document is gone", async () => {
+      vi.mocked(documentByLink).mockResolvedValueOnce(null);
+      const notice = renderHook(() => useLinkFailure());
+      const { anchor } = mountWithAnchor({ href: `./${NAME}.md` });
+      await act(async () => void fireEvent.click(anchor));
+      expect(notice.result.current).toMatch(/isn’t in PM any more/);
+      expect(opensTarget).not.toHaveBeenCalled();
+    });
   });
 
   it("removes the listener on unmount", () => {

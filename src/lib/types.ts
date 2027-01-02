@@ -8155,3 +8155,74 @@ export interface TickedPlace {
   place: OfferedAt;
   spot: boolean;
 }
+
+/** A page of Notion named in an outcome (Rust `notion::bring::Named`). */
+export interface NotionNamed {
+  title: string;
+  /** Its document, by its lasting name. */
+  doc: string | null;
+  why: string | null;
+}
+
+/** How far bringing pages over is, and what came of it (Rust `notion::bring::Progress`). */
+export interface NotionProgress {
+  done: number;
+  known: number;
+  now: string | null;
+  added: number;
+  /** In PM already. */
+  same: number;
+  /** Rows that are only in their database's table. */
+  inside: number;
+  pictures: number;
+  files: number;
+  failed: NotionNamed[];
+  failed_in_all: number;
+  /** Files that pages name and that aren't in the export. */
+  missed: number;
+  missed_in: NotionNamed[];
+}
+
+/** How the last run ended (Rust `notion::run::Outcome`). */
+export interface NotionOutcome {
+  ended: "done" | "stopped" | "failed" | "closed";
+  at: string;
+  why: string | null;
+  progress: NotionProgress;
+}
+
+/** A page at the top of an export (Rust `notion::run::RootRow`). */
+export interface NotionRoot {
+  /** Its place among all pages, which names it to Rust. */
+  n: number;
+  title: string;
+  database: boolean;
+  /** How many documents it and everything in it becomes, and how many of them are in PM. */
+  documents: number;
+  there: number;
+  /** Rows that are only a line in a table. */
+  rows: number;
+}
+
+/** An export to choose from (Rust `notion::run::Shown`). */
+export interface NotionExport {
+  id: string;
+  pages: NotionRoot[];
+  /** Files that no page names. */
+  unnamed: number;
+}
+
+/** What PM is doing with a Notion export (Rust `notion::run::Status`). */
+export interface NotionStatus {
+  doing: "nothing" | "reading" | "bringing";
+  /** How many of how many pages are read. */
+  read: number;
+  of: number;
+  progress: NotionProgress;
+  /** Why the last file couldn't be read. */
+  trouble: string | null;
+  export: NotionExport | null;
+  last: NotionOutcome | null;
+  /** Where files go that aren't pictures. */
+  folder: string | null;
+}

@@ -32,6 +32,8 @@ import {
 } from "../../lib/docEditor/clipboard";
 import { fitting } from "../../lib/docEditor/editing";
 import { canOpenLink } from "../../lib/docEditor/links";
+import { documentLinkName } from "../../lib/documentLinks";
+import { openDocumentLink } from "../../lib/openDocumentLink";
 import { itemAt } from "../../lib/docEditor/lists";
 import { isCode } from "../../lib/docEditor/schema";
 import type { DocumentSession } from "../../lib/docEditor/session";
@@ -404,7 +406,9 @@ export function RichDocEditor(props: Props) {
           const href = link?.getAttribute("data-href");
           if (!href || !(IS_MAC ? e.metaKey : e.ctrlKey)) return clickUnder(v, e);
           e.preventDefault();
-          if (canOpenLink(href)) openLink(href);
+          const name = documentLinkName(href);
+          if (name !== null) void openDocumentLink(name);
+          else if (canOpenLink(href)) openLink(href);
           return true;
         },
       },
