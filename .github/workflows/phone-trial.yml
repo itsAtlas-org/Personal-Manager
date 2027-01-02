@@ -46,6 +46,25 @@ jobs:
           name: computer
           path: computer
           retention-days: 1
+  page:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The page in a browser
+        working-directory: phone
+        run: |
+          npm ci
+          for t in test test:page; do
+            npm run "$t" > ../test.log 2>&1 || { sed -n '/failing tests/,$p' ../test.log | head -c 9000 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g;s/^/::error::/'; exit 1; }
+          done
   phone:
     permissions:
       contents: read
@@ -60,15 +79,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: The page in a browser
-        working-directory: phone
-        run: |
-          npm ci
-          for t in test test:page; do
-            npm run "$t" > ../test.log 2>&1 || { grep -E "not ok|✖|error|[+] " ../test.log | head -40 | sed 's/^/::error::/'; exit 1; }
-          done
       - name: Android toolkit
         run: |
+          (cd phone && npm ci)
           yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865" "emulator" "platform-tools" "system-images;android-36;google_apis;x86_64" > sdk.log 2>&1 || { tail -c 600 sdk.log; exit 1; }
           echo "NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
           # OpenSSL's own build looks for a name the toolkit no longer has.
