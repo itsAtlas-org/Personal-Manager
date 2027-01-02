@@ -7,6 +7,7 @@
 import type { Mark, MarkType, Node as PMNode, ResolvedPos } from "prosemirror-model";
 import { Plugin } from "prosemirror-state";
 
+import { spelled } from "./picture";
 import { docSchema as S } from "./schema";
 
 /** In a table a bar has to be written `\|`, in code too, so code with a backslash in front of a bar can't
@@ -32,7 +33,8 @@ const spaceFor = (br: PMNode) =>
 
 /** What each piece of a text block can keep of its formatting; null when that is all of it. */
 function keeps(block: PMNode): (readonly Mark[])[] | null {
-  const kids = block.children;
+  // (A picture can have on it what any image can.)
+  const kids = spelled(block).children;
   const mark = (k: PMNode | undefined, type: MarkType) => k?.marks.find((m) => m.type === type);
   const raw = (k: PMNode | undefined) => mark(k, S.marks.raw);
   const code = (k: PMNode | undefined) => !raw(k) && !!mark(k, S.marks.code);

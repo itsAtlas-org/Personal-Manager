@@ -11,6 +11,7 @@ use chrono_tz::Tz;
 use rusqlite::Connection;
 use tauri::AppHandle;
 
+use super::file_import::FileBroughtIn;
 use super::icloud_events::IcloudWire;
 use super::outlook_io::{Account, OutlookWire};
 use super::{GoogleWire, Sent, Wire};
@@ -178,6 +179,15 @@ impl Worded for WriteOutcome {
                 note: Some(note), ..
             } => each(note),
             _ => {}
+        }
+    }
+}
+
+impl Worded for FileBroughtIn {
+    fn words(&mut self, each: &mut dyn FnMut(&mut String)) {
+        let whys = self.not_added.iter_mut().map(|not| &mut not.why);
+        for text in self.problem.iter_mut().chain(whys) {
+            each(text);
         }
     }
 }

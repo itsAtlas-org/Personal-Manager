@@ -43,6 +43,7 @@ const account = (over: Partial<HealthAccount> = {}): HealthAccount => ({
     sleeps: 1,
     workouts: 1204,
     days: 2500,
+    moods: 0,
     first: "2019-03-02",
     last: "2025-12-29",
   },

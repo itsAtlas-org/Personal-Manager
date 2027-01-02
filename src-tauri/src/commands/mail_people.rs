@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The mail with a person, on their page (#1506). The one place where the address book and the mailboxes meet:
-//! it takes somebody's addresses from People and asks `mail/store/with.rs` which conversations they are in.
+//! The mail with a person, on their page (#1506). One of the two places where the address book and the
+//! mailboxes meet (the other is `commands/adds_up.rs`): it takes somebody's addresses from People and asks
+//! `mail/store/with.rs` which conversations they are in.
 //!
 //! Only when the person switched it on, in PM's main window, and only for the vault's owner, as all mail is
 //! (INVARIANTS.md I-47). Nothing of the answer is kept, and nobody else gets it: not the assistant, which reads

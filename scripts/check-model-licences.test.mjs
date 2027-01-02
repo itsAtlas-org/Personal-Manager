@@ -148,12 +148,12 @@ describe("speechProblems", () => {
     expect(speechProblems({}).join()).toMatch(/lists no model/);
   });
 
-  it("holds the model that tells voices apart to the same", () => {
+  it.each(["speakers", "own_voice"])("holds the model under `%s` to the same", (key) => {
     const models = [speechModel()];
-    const speakers = (over) => speechModel({ id: "voices", ...over });
-    expect(speechProblems({ models, speakers: speakers() })).toEqual([]);
-    expect(speechProblems({ models, speakers: speakers({ licence: null }) })).not.toEqual([]);
-    expect(speechProblems({ models, speakers: speechModel() }).join()).toMatch(/twice/);
+    const one = (over) => ({ [key]: speechModel({ id: "voices", ...over }) });
+    expect(speechProblems({ models, ...one() })).toEqual([]);
+    expect(speechProblems({ models, ...one({ licence: null }) })).not.toEqual([]);
+    expect(speechProblems({ models, [key]: speechModel() }).join()).toMatch(/twice/);
   });
 
   it("holds the ones that read aloud to the same", () => {

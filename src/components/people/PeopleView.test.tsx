@@ -1193,6 +1193,8 @@ describe("Import…", () => {
     expect(button().getAttribute("aria-expanded")).toBe("true");
     expect(choices()).toEqual([
       "From a vCard file…",
+      "From a LinkedIn export…",
+      "From an Instagram export…",
       "From a Snapchat export…",
       "From the mail you sent…",
     ]);
@@ -1218,6 +1220,8 @@ describe("Import…", () => {
     await openMenu();
     expect(choices()).toEqual([
       "From a vCard file…",
+      "From a LinkedIn export…",
+      "From an Instagram export…",
       "From a Snapchat export…",
       "From the mail you sent…",
       "Link Google Contacts… Opens Settings",
@@ -1288,6 +1292,8 @@ describe("Import…", () => {
     await openMenu();
     expect(choices()).toEqual([
       "From a vCard file…",
+      "From a LinkedIn export…",
+      "From an Instagram export…",
       "From a Snapchat export…",
       "From the mail you sent…",
       "Google Contacts settings… Opens Settings",

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::card::{Card, CardDetail};
 use super::fold::{email_key, fold_key};
-use super::from_snapchat::SameName;
+use super::from_network::SameName;
 use super::import::{apply_card, ImportResult};
 use super::meet::{match_address, my_addresses};
 use super::{create_person_in, in_tx, refuse, KIND_EMAIL};

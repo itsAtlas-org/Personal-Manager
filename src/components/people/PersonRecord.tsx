@@ -934,7 +934,7 @@ function ContactLine({ d, action }: { d: PersonDetail; action?: ReactNode }) {
           copyViaHost(
             shown,
             name === d.value
-              ? copiedWords(d.kind)
+              ? copiedWords(d.kind === "web" && href === null ? "custom" : d.kind)
               : name.startsWith("+")
                 ? say("Phone number copied")
                 : say("Username copied"),

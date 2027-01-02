@@ -52,7 +52,7 @@ import { NowLine } from "../parts/NowLine";
 import { AllDayBand, type BandDrag } from "../parts/AllDayBand";
 import { DragGhost, type GhostView } from "../parts/DragGhost";
 import { whenText } from "../parts/whenText";
-import { eventColour } from "../../../theme/eventPalette";
+import { ownColour } from "../../../theme/eventPalette";
 import { isDeclined } from "../../../lib/calendarEdit/rsvp";
 
 interface Props {
@@ -516,7 +516,7 @@ export function TimeGridView({
                     key={card.ev.id}
                     summary={drawnTitle(card.ev)}
                     color={colorOf(drawnSource(card.ev))}
-                    own={eventColour(card.ev.color_id)}
+                    own={ownColour(card.ev)}
                     timeLabel={card.timeLabel}
                     startLabel={card.startLabel}
                     location={card.ev.location}

@@ -12,9 +12,11 @@ import { ContextMenuHost, ErrorBoundary, TitleBar } from "./components/ui";
 import { UnsavedQuestion } from "./components/docEditor/UnsavedQuestion";
 import { LinkNotice } from "./components/LinkNotice";
 import { DictationHost } from "./components/DictationHost";
+import { AppLockCover } from "./components/AppLockCover";
 import { PowerSign } from "./components/PowerSign";
 import { RecordingSign } from "./components/meetings/RecordingSign";
 import { UnderVaultChangeCover, VaultChangeCover } from "./components/VaultChange";
+import { watchAppLock } from "./lib/appLock";
 import { recordWindowReady, showMainWindow } from "./lib/ipc";
 import { watchThisWindow } from "./lib/ownRecord";
 import { pointerFeedback } from "./kit/lib/pointerFeedback";
@@ -24,6 +26,7 @@ import { watchRegionFormat } from "./lib/regionFormat";
 import { watchVaultChange } from "./lib/vaultChangeWatch";
 import { PopoverRoot } from "./PopoverRoot";
 import { PillRoot } from "./PillRoot";
+import { MoodRoot } from "./MoodRoot";
 import "./theme/fonts";
 import "./index.css";
 import { say } from "./kit/lib/words";
@@ -42,6 +45,8 @@ const windowKind = new URLSearchParams(window.location.search).get("window");
 const isBriefingWindow = windowKind === "briefing";
 const isCalendarWindow = windowKind === "calendar";
 const isPillWindow = windowKind === "pill";
+// And so has the daily question how the day was (`?window=mood`, mood_reminder.rs).
+const isMoodWindow = windowKind === "mood";
 if (isPillWindow) document.documentElement.dataset.window = "pill";
 const App = lazy(() => {
   if (isCalendarWindow) return import("./CalendarWindow");
@@ -51,6 +56,8 @@ const App = lazy(() => {
   });
 });
 
+// First of all that listens for keys: while PM is locked it keeps them from the rest.
+watchAppLock();
 // Before anything below sends a command: a window that loads while PM is changing the vault waits for it.
 watchVaultChange();
 watchThisWindow(windowKind === null ? "start" : `${windowKind}-window`);
@@ -73,6 +80,8 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <PopoverRoot />
     ) : isPillWindow ? (
       <PillRoot />
+    ) : isMoodWindow ? (
+      <MoodRoot />
     ) : (
       <ThemeProvider>
         {/* The main window keeps the stored time zone following this computer (Auto); the pop-out
@@ -94,9 +103,11 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                 }
               >
                 <RecordingSign />
-                <PowerSign />
+                <span data-under-app-lock className="contents">
+                  <PowerSign />
+                </span>
               </TitleBar>
-              <UnderVaultChangeCover className="min-h-0 flex-1">
+              <UnderVaultChangeCover className="min-h-0 flex-1" data-under-app-lock="">
                 {/* INSIDE the providers (the fallback's Button reads useTheme, which throws without
                     one) and OUTSIDE Suspense, so a failed `./App` chunk load is caught too — today
                     that is a permanently blank, unclosable frameless window. TitleBar stays outside
@@ -125,6 +136,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
               </UnderVaultChangeCover>
             </div>
             <VaultChangeCover canQuit={!isCalendarWindow} />
+            <AppLockCover />
           </CapabilityProvider>
         </UserTimeProvider>
       </ThemeProvider>

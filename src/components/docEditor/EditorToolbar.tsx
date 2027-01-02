@@ -37,6 +37,7 @@ import {
   RedoIcon,
   RuleIcon,
   SideIcon,
+  PictureIcon,
   TableIcon,
   TextColourIcon,
   UndoIcon,
@@ -46,7 +47,7 @@ import { say, sayAs } from "../../kit/lib/words";
 
 /** The buttons that open a menu of choices. */
 export type ToolbarMenu = "styles" | "colour" | "highlight" | "side";
-export type ToolbarKey = FormatKey | ToolbarMenu | "link" | "table" | "find";
+export type ToolbarKey = FormatKey | ToolbarMenu | "link" | "table" | "picture" | "find";
 const MENUS = new Set<ToolbarKey>(["styles", "colour", "highlight", "side"]);
 
 interface ToolbarButton {
@@ -212,6 +213,7 @@ const GROUPS: readonly (readonly ToolbarButton[])[] = [
     { key: "quote", label: say("Quote"), icon: <QuoteIcon />, toggle: true },
     { key: "codeBlock", label: say("Code block"), icon: <CodeBlockIcon />, toggle: true },
     { key: "table", label: say("Table"), icon: <TableIcon /> },
+    { key: "picture", label: say("Picture"), icon: <PictureIcon /> },
     { key: "rule", label: say("Line across"), icon: <RuleIcon /> },
   ],
   [{ key: "find", label: say("Find and replace"), icon: <FindIcon />, ...mod("F") }],
@@ -233,6 +235,8 @@ const NOTE_KEYS = new Set<ToolbarKey>([
 const NOTE = GROUPS.map((g) => g.filter((b) => NOTE_KEYS.has(b.key))).filter((g) => g.length > 0);
 const SETS = { all: GROUPS, words: WORDS_ONLY, note: NOTE } as const;
 
+const WITHOUT_PICTURES = GROUPS.map((group) => group.filter((b) => b.key !== "picture"));
+
 export interface ToolbarHandle {
   focus: () => void;
 }
@@ -240,6 +244,8 @@ export interface ToolbarHandle {
 interface Props {
   /** All of it, what there is in a plain text file (nothing in it is formatting), or a note's. */
   set: keyof typeof SETS;
+  /** The document can hold pictures. */
+  pictures: boolean;
   /** What the place the cursor is in has, and what can be done there. */
   now: FormatState;
   /** The link panel is open. */
@@ -255,8 +261,8 @@ interface Props {
 }
 
 export function EditorToolbar(props: Props) {
-  const { set, now, linking, finding, onPress, onTable, onLeave, ref } = props;
-  const groups = SETS[set];
+  const { set, pictures, now, linking, finding, onPress, onTable, onLeave, ref } = props;
+  const groups = set === "all" && !pictures ? WITHOUT_PICTURES : SETS[set];
   const ofDocument = set !== "note";
   const [sizing, setSizing] = useState(false);
   const [stop, setStop] = useState<ToolbarKey>(groups[0][0].key);
@@ -320,7 +326,7 @@ export function EditorToolbar(props: Props) {
             // An open link panel can be put away wherever the cursor is.
             const off = isLink
               ? !now.canLink && !linking
-              : isTable || isFind
+              : isTable || isFind || b.key === "picture"
                 ? false
                 : !now.enabled[CAN[b.key as ToolbarMenu] ?? (b.key as FormatKey)];
             const label = isTable && now.inTable ? say("Table: rows and columns") : b.label;

@@ -1,7 +1,7 @@
 {
   "name": "pm",
   "private": true,
-  "version": "3.459.0-alpha",
+  "version": "3.528.0-alpha",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
@@ -73,11 +73,13 @@
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
+    "fzstd": "0.1.1",
     "globals": "^17.15.0",
     "jsdom": "^31.3.0",
     "maplibre-gl": "6.23.1",
     "prettier": "^3.10.3",
     "tailwindcss": "^4.3.4",
+    "ts-fsrs": "5.2.3",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0",
     "vite": "^8.4.5",

@@ -371,6 +371,9 @@ fn settle_whatever_is_open(state: &AppState, data_dir: &Path) {
         return;
     };
     let done = state.conn().and_then(|conn| settle(data_dir, &root, &conn));
+    if let Err(e) = super::clean_up::settle(data_dir, &root) {
+        eprintln!("vault: the clean-up's new key is settled at the next start: {e}");
+    }
     match done {
         Ok(told) => state.add_to_vault_notice(told),
         Err(e) => eprintln!("vault: the copy a change left stays for now: {e}"),
