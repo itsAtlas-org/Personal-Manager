@@ -190,6 +190,7 @@ ruff-fmt:
 sidecar-test:
     python sidecar/test_pm_sidecar.py
     python sidecar/test_pm_ocr.py
+    python sidecar/test_pm_page.py
     python sidecar/test_pm_view.py
     python sidecar/test_pm_edit.py
     python sidecar/test_pm_speakers.py

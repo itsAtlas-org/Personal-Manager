@@ -183,6 +183,7 @@ jobs:
           "$RUNNER_TEMP/sidecar-venv/bin/python" -m pip install --disable-pip-version-check \
             --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r sidecar/requirements.lock
           "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_sidecar.py
+          "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_page.py
           "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_view.py
           "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_edit.py
           "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_speakers.py

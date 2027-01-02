@@ -261,12 +261,12 @@ mod tests {
         let missing = || super::missing(&world.state.conn().unwrap()).unwrap();
         assert_eq!(missing(), [id]);
         let (read_by, shown, _, before) = world.kept(id);
-        assert_eq!((read_by.as_str(), shown), ("photo 1, ocr 1", None));
+        assert_eq!((read_by.as_str(), shown), ("photo 1, ocr 2", None));
 
         world.describe(id, SEEN).unwrap();
         let described = world.kept(id);
         let (read_by, shown, body, passages) = described.clone();
-        assert_eq!(read_by, "photo 1, ocr 1, describe 1");
+        assert_eq!(read_by, "photo 1, ocr 2, describe 1");
         assert_eq!(shown.as_deref(), Some(SEEN));
         assert!(body.contains("described by AI") && body.ends_with("## Text\n\nOpening hours"));
         assert_eq!(passages.len(), before.len() + 1);
@@ -312,7 +312,7 @@ mod tests {
         world.state.sidecar.pretend_describer();
         let id = world.add_photo("b.jpg");
         assert_eq!(shown(id).as_deref(), Some(SEEN));
-        assert_eq!(world.kept(id).0, "photo 1, ocr 1, describe 1");
+        assert_eq!(world.kept(id).0, "photo 1, ocr 2, describe 1");
         Choices::default()
             .write(&world.state.conn().unwrap())
             .unwrap();

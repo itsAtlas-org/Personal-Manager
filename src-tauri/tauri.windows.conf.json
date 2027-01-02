@@ -10,6 +10,7 @@
     "resources": {
       "../sidecar/pm_describe.py": "sidecar/pm_describe.py",
       "../sidecar/pm_ocr.py": "sidecar/pm_ocr.py",
+      "../sidecar/pm_page.py": "sidecar/pm_page.py",
       "../sidecar/pm_sidecar.py": "sidecar/pm_sidecar.py",
       "../sidecar/pm_edit.py": "sidecar/pm_edit.py",
       "../sidecar/pm_edit_google.py": "sidecar/pm_edit_google.py",

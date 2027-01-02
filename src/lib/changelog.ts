@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.499.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Scanned pages in columns are read one column after the other, and tables stay tables.",
+    ],
+  },
+  {
     version: "3.498.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -473,7 +473,7 @@ mod tests {
         let receipt = "## Text\n\nThe deposit is 45 euros.";
         let photo = document(&conn, "gdrive:a@example.com:photo");
         let file = document(&conn, "gdrive:a@example.com:file");
-        for (doc, by) in [(photo, "photo 1, ocr 1"), (file, "convert 1, ocr 1")] {
+        for (doc, by) in [(photo, "photo 1, ocr 2"), (file, "convert 1, ocr 2")] {
             conn.execute(
                 "UPDATE documents SET read_by = ?2 WHERE id = ?1",
                 params![doc, by],

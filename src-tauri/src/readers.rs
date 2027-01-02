@@ -58,8 +58,9 @@ impl Reader {
     /// file it took part in again, once, so not for a newer package that reads the same.
     fn version(self) -> u32 {
         match self {
+            // 2: a scanned page's columns and tables in order (`sidecar/pm_page.py`).
+            Self::Ocr => 2,
             Self::Convert
-            | Self::Ocr
             | Self::Rows
             | Self::Google
             | Self::Plain
@@ -192,7 +193,7 @@ mod tests {
 
     #[test]
     fn the_line_names_each_reader_and_its_version() {
-        assert_eq!(line(&[Reader::Convert, Reader::Ocr]), "convert 1, ocr 1");
+        assert_eq!(line(&[Reader::Convert, Reader::Ocr]), "convert 1, ocr 2");
         assert_eq!(line(&[]), "");
         let names: std::collections::HashSet<_> = Reader::ALL.iter().map(|r| r.name()).collect();
         assert_eq!(names.len(), Reader::ALL.len());
@@ -233,15 +234,19 @@ mod tests {
             };
             has_got_better(Some(by), seen)
         };
-        let (read, described) = ("photo 1, ocr 1", "photo 1, ocr 1, describe 1");
+        let (read, described) = ("photo 1, ocr 2", "photo 1, ocr 2, describe 1");
         assert!(again(read, true, Describing::All));
         assert!(!again(read, true, Describing::New));
         // Without the text recognition it would lose its text.
         assert!(!again(read, false, Describing::All));
         assert!(!again(described, true, Describing::All));
-        assert!(!again("convert 1, ocr 1", true, Describing::All));
+        assert!(!again("convert 1, ocr 2", true, Describing::All));
+        assert!(
+            again("convert 1, ocr 1", true, Describing::Off),
+            "a scan from before its columns"
+        );
         // A better text recognition, while the photo would lose its description.
-        let now = |r: Reader| if r == Reader::Ocr { 2 } else { 1 };
+        let now = |r: Reader| if r == Reader::Ocr { 3 } else { 1 };
         for (describe, is_better) in [(Describing::Off, false), (Describing::New, true)] {
             let seen = Pictures {
                 scans: true,
