@@ -50,7 +50,10 @@ import {
   BESIDE_PEOPLE_PLACES,
   BESIDE_PEOPLE_RELATIONS,
   BESIDE_HEALTH_READ,
+  BESIDE_PEOPLE_PICK,
+  BESIDE_PLACES_READ,
   CONTRIBUTIONS_BESIDE_PEOPLE,
+  CONTRIBUTIONS_BESIDE_PEOPLE_PICK,
   FIRST_PARTY_PERMISSIONS,
   PERMISSIONS,
 } from "./pack-mod.mjs";
@@ -94,7 +97,15 @@ const packageRs = (perms = PERMISSIONS, over = {}) =>
   rustList("BESIDE_PEOPLE_RELATIONS", over.besideRelations ?? BESIDE_PEOPLE_RELATIONS) +
   `pub const HEALTH_READ: &str = "${over.healthRead ?? "health.read"}";\n` +
   rustList("BESIDE_HEALTH_READ", over.besideHealth ?? BESIDE_HEALTH_READ) +
-  rustList("CONTRIBUTIONS_BESIDE_PEOPLE", over.contributions ?? CONTRIBUTIONS_BESIDE_PEOPLE);
+  `pub const PEOPLE_PICK: &str = "${over.peoplePick ?? "people.pick"}";\n` +
+  rustList("BESIDE_PEOPLE_PICK", over.besidePick ?? BESIDE_PEOPLE_PICK) +
+  `pub const PLACES_READ: &str = "${over.placesRead ?? "places.read"}";\n` +
+  rustList("BESIDE_PLACES_READ", over.besidePlacesRead ?? BESIDE_PLACES_READ) +
+  rustList("CONTRIBUTIONS_BESIDE_PEOPLE", over.contributions ?? CONTRIBUTIONS_BESIDE_PEOPLE) +
+  rustList(
+    "CONTRIBUTIONS_BESIDE_PEOPLE_PICK",
+    over.contributionsPick ?? CONTRIBUTIONS_BESIDE_PEOPLE_PICK,
+  );
 const policyRs = (api = "1, 0", oldest = 1) =>
   `pub const MOD_API_VERSION: (u16, u16) = (${api});\npub const MOD_API_OLDEST_MAJOR: u16 = ${oldest};\n`;
 
@@ -350,7 +361,12 @@ describe("the manifest", () => {
       ["BESIDE_PEOPLE_RELATIONS", { besideRelations: ["storage"] }],
       ["HEALTH_READ", { healthRead: "health.all" }],
       ["BESIDE_HEALTH_READ", { besideHealth: ["storage"] }],
+      ["PEOPLE_PICK", { peoplePick: "people.choose" }],
+      ["BESIDE_PEOPLE_PICK", { besidePick: ["storage"] }],
+      ["PLACES_READ", { placesRead: "places.all" }],
+      ["BESIDE_PLACES_READ", { besidePlacesRead: ["storage"] }],
       ["CONTRIBUTIONS_BESIDE_PEOPLE", { contributions: ["nav.tab"] }],
+      ["CONTRIBUTIONS_BESIDE_PEOPLE_PICK", { contributionsPick: ["nav.tab"] }],
     ]) {
       expectRefused(
         goodTree({ "src-tauri/src/mods/package.rs": packageRs(PERMISSIONS, over) }),
@@ -597,8 +613,13 @@ describe("rustConstants", () => {
     expect(c.besidePeopleRelations).toEqual(BESIDE_PEOPLE_RELATIONS);
     expect(c.healthRead).toBe("health.read");
     expect(c.besideHealthRead).toEqual(BESIDE_HEALTH_READ);
+    expect(c.peoplePick).toBe("people.pick");
+    expect(c.besidePeoplePick).toEqual(BESIDE_PEOPLE_PICK);
+    expect(c.placesRead).toBe("places.read");
+    expect(c.besidePlacesRead).toEqual(BESIDE_PLACES_READ);
     expect(c.contributionsBesidePeople).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE);
-    expect(c.api).toEqual([1, 19]);
+    expect(c.contributionsBesidePeoplePick).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE_PICK);
+    expect(c.api).toEqual([1, 26]);
   });
 
   it("throws, loudly, when a constant is renamed", () => {
@@ -622,7 +643,12 @@ describe("rustConstants", () => {
       "BESIDE_PEOPLE_RELATIONS",
       "HEALTH_READ",
       "BESIDE_HEALTH_READ",
+      "PEOPLE_PICK",
+      "BESIDE_PEOPLE_PICK",
+      "PLACES_READ",
+      "BESIDE_PLACES_READ",
       "CONTRIBUTIONS_BESIDE_PEOPLE",
+      "CONTRIBUTIONS_BESIDE_PEOPLE_PICK",
     ]) {
       const text = packageRs().replace(`const ${name}:`, `const GONE_${name}:`);
       expect(() =>

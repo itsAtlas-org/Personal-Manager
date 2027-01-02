@@ -312,7 +312,7 @@ async fn find(app: &AppHandle, one: &Looking) -> Result<Exchange> {
             aloud: false,
             asked_at: one.asked_at,
         };
-        let put_together = answer(app, &one.question, how, &|_: &str| {});
+        let put_together = answer(app, &one.question, how, &|_| {});
         match Box::pin(put_together).await {
             Ok(exchange) => return Ok(exchange),
             // The web's half is there and was paid for.
@@ -333,6 +333,7 @@ async fn find(app: &AppHandle, one: &Looking) -> Result<Exchange> {
             about_pm: None,
             web: Some(&FromWeb { both: false, ..web }),
             health: false,
+            typed: false,
         },
         Utc::now(),
     )

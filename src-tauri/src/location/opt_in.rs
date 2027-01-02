@@ -14,7 +14,7 @@
 //! "Let PM decide when to search" (`web_search_auto`, [`WEB_SEARCH_AUTO`]) is a third such record:
 //! with it, words can go to Brave for a message Web wasn't pressed for. The assistant has six more
 //! ([`ASSISTANT`], [`ASSISTANT_WITHOUT_CONTACTS`], #1441; [`ASSISTANT_SMALL_AT_ONCE`],
-//! [`ASSISTANT_SMALL_ASK`], #1445; [`ASSISTANT_HEALTH`], [`ASSISTANT_HEALTH_TO`]).
+//! [`ASSISTANT_SMALL_ASK`], #1445; [`ASSISTANT_HEALTH`], [`ASSISTANT_HEALTH_TO`], [`ASSISTANT_MOODS`]).
 //! (`place_lookup`, the online address search's record, was a third until #1306 took the search
 //! out. `SYNC-SET.md`: its key is never reused.)
 //!
@@ -114,8 +114,14 @@ pub(crate) const ASSISTANT_HEALTH_TO: Kind = Kind {
     credential_domain: "pm-assistant-health-to-v1",
 };
 
+/// And their moods too, once it may see the figures: what somebody felt is another thing than how far they walked.
+pub(crate) const ASSISTANT_MOODS: Kind = Kind {
+    setting: "assistant_moods",
+    credential_domain: "pm-assistant-moods-v1",
+};
+
 /// Every record this module keeps, for the restore's reset.
-const ALL: [Kind; 9] = [
+const ALL: [Kind; 10] = [
     LOCATION,
     BACKGROUND_CLOUD,
     WEB_SEARCH_AUTO,
@@ -125,6 +131,7 @@ const ALL: [Kind; 9] = [
     ASSISTANT_SMALL_ASK,
     ASSISTANT_HEALTH,
     ASSISTANT_HEALTH_TO,
+    ASSISTANT_MOODS,
 ];
 
 /// The location record's `settings` key (the tests name it; the code reads it through [`LOCATION`]).

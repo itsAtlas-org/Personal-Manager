@@ -18,11 +18,13 @@ import type {
   DocumentElsewhere,
 } from "../types";
 import { adopt, CantSay, outline, Reading, toBlocks } from "./connectedPage";
+import type { EditBlock } from "./connectedTypes";
 import type { PageKind } from "./editing";
 import {
   DocumentSession,
   type ElsewhereFile,
   type ElsewhereSaved,
+  pageAsText,
   projectShown,
   type TextStore,
 } from "./session";
@@ -99,7 +101,7 @@ class ConnectedPage implements ElsewhereFile {
   note?: string;
   readonly kind: PageKind;
   private reading!: Reading;
-  private mark = "";
+  mark = "";
   /** What each number of an earlier reading is now. */
   private names = new Map<string, string>();
 
@@ -110,10 +112,10 @@ class ConnectedPage implements ElsewhereFile {
     opened: ConnectedOpened,
   ) {
     this.kind = KINDS[of];
-    this.take(opened);
+    this.opened(opened);
   }
 
-  private take({ mark, page, edited }: ConnectedOpened): void {
+  private opened({ mark, page, edited }: ConnectedOpened): void {
     this.reading = new Reading(page!.pictures ?? []);
     this.base = this.page = this.reading.page(page!.blocks);
     this.mark = mark;
@@ -152,7 +154,7 @@ class ConnectedPage implements ElsewhereFile {
       text: remark(done, this.of, this.policy),
       joined: done.joined,
       adopt: (state) => {
-        this.take(done.opened);
+        this.opened(done.opened);
         const fresh = this.page;
         const now = new Map<string, string>();
         const tr = adopt(state, page, fresh, (from, to) => now.set(from, to));
@@ -166,9 +168,20 @@ class ConnectedPage implements ElsewhereFile {
   read = async (): Promise<PMNode> => {
     const got = await fetchIt(this.row.id);
     this.names.clear();
-    this.take(got);
+    this.opened(got);
     return this.page;
   };
+
+  toDraft = (page: PMNode): string | null => {
+    try {
+      return JSON.stringify(this.blocks(page));
+    } catch (e) {
+      if (e instanceof CantSay) return null;
+      throw e;
+    }
+  };
+
+  fromDraft = (written: string): PMNode => this.reading.page(JSON.parse(written) as EditBlock[]);
 }
 
 /** How long ago that was. */
@@ -201,6 +214,10 @@ const textStore = (row: Document, policy: DocumentEditPolicy, onlyText: boolean)
   },
   read: async () => editOf(row, policy, await fetchIt(row.id)),
 });
+
+/** What was typed in a page that no version of its file fits any more, as Markdown. */
+export const textOfPage = (written: string): string =>
+  pageAsText(new Reading([]).page(JSON.parse(written) as EditBlock[]));
 
 /** Open a connected document for editing. What it throws is said to the person. */
 export async function openConnected(row: Document): Promise<DocumentSession> {

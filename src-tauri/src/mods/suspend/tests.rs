@@ -750,6 +750,7 @@ fn every_path_that_closes_the_store_is_either_asked_first_or_has_a_reason() {
     for command in [
         "make_vault_private",
         "set_files_encrypted",
+        "clean_up_vault",
         "move_vault",
         "create_shareable_vault",
         "adopt_shared_vault",

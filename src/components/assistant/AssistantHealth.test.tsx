@@ -11,11 +11,13 @@ import type { HealthCompany, HealthYes } from "../../lib/types";
 
 const read = vi.fn<() => Promise<HealthYes>>();
 const turn = vi.fn<(on: boolean) => Promise<HealthYes>>();
+const moods = vi.fn<(on: boolean) => Promise<HealthYes>>();
 const allow = vi.fn<(company: HealthCompany, on: boolean) => Promise<HealthYes>>();
 const routes = vi.fn();
 vi.mock("../../lib/ipc", () => ({
   assistantHealth: () => read(),
   setAssistantHealth: (on: boolean) => turn(on),
+  setAssistantMoods: (on: boolean) => moods(on),
   setAssistantHealthCompany: (company: HealthCompany, on: boolean) => allow(company, on),
   routeStatus: () => routes(),
   onRouteChanged: () => Promise.resolve(() => {}),
@@ -28,8 +30,8 @@ const lists = (entries: ReturnType<typeof localRow>[]) =>
   routes.mockResolvedValue({ chat: routeView([]), assistant: routeView(entries) });
 
 beforeEach(() => {
-  for (const f of [read, turn, allow, routes]) f.mockReset();
-  read.mockResolvedValue({ on: false, companies: [] });
+  for (const f of [read, turn, moods, allow, routes]) f.mockReset();
+  read.mockResolvedValue({ on: false, moods: false, companies: [] });
   lists([localRow(), orRow("acme/large")]);
 });
 afterEach(cleanup);
@@ -46,8 +48,8 @@ describe("AssistantHealth", () => {
   });
 
   it("covers the person's own model alone, and each company on a switch with its name", async () => {
-    turn.mockResolvedValue({ on: true, companies: [] });
-    allow.mockResolvedValue({ on: true, companies: ["openrouter"] });
+    turn.mockResolvedValue({ on: true, moods: false, companies: [] });
+    allow.mockResolvedValue({ on: true, moods: false, companies: ["openrouter"] });
     render(<AssistantHealth on />);
     await waitFor(() => expect(main().hasAttribute("disabled")).toBe(false));
     fireEvent.click(main());
@@ -63,10 +65,21 @@ describe("AssistantHealth", () => {
     await waitFor(() => expect(checked(company)).toBe("true"));
   });
 
+  it("lets it see the moods on a switch of their own", async () => {
+    read.mockResolvedValue({ on: true, moods: false, companies: [] });
+    moods.mockResolvedValue({ on: true, moods: true, companies: [] });
+    render(<AssistantHealth on />);
+    const own = await screen.findByRole("switch", { name: "Let it see your moods too" });
+    expect(checked(own)).toBe("false");
+    fireEvent.click(own);
+    expect(moods).toHaveBeenCalledWith(true);
+    await waitFor(() => expect(checked(own)).toBe("true"));
+  });
+
   it("says when nobody in the list may answer, a model in Ollama's cloud included", async () => {
-    read.mockResolvedValue({ on: true, companies: [] });
+    read.mockResolvedValue({ on: true, moods: false, companies: [] });
     lists([localRow({ model: "big:cloud" })]);
-    allow.mockResolvedValue({ on: true, companies: ["ollama"] });
+    allow.mockResolvedValue({ on: true, moods: false, companies: ["ollama"] });
     render(<AssistantHealth on />);
     const ollama = await screen.findByRole("switch", {
       name: "Also send your health figures to Ollama's cloud",
@@ -80,7 +93,7 @@ describe("AssistantHealth", () => {
   });
 
   it("can't be switched while the assistant is off, and says why a change failed", async () => {
-    read.mockResolvedValue({ on: true, companies: [] });
+    read.mockResolvedValue({ on: true, moods: false, companies: [] });
     const page = render(<AssistantHealth on={false} />);
     await waitFor(() => expect(read).toHaveBeenCalled());
     expect(main().hasAttribute("disabled")).toBe(true);

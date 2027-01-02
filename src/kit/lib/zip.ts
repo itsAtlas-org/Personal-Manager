@@ -104,8 +104,12 @@ export async function zipEntries(
 /** Longer than the name and the extra field of any file Google puts in. */
 const HEADER_GUESS = 30 + 1024;
 
-/** The words of one file in the zip, or null when it is longer than `most` bytes or can't be read. */
-export async function zipText(file: Blob, entry: ZipEntry, most: number): Promise<string | null> {
+/** The bytes of one file as the zip holds them, or null when it is longer than `most` bytes or isn't there. */
+async function packedPart(
+  file: Blob,
+  entry: ZipEntry,
+  most: number,
+): Promise<Uint8Array<ArrayBuffer> | null> {
   if (entry.size > most || entry.packed > most + 1024) return null;
   const until = Math.min(file.size, entry.at + HEADER_GUESS + entry.packed);
   let part = await view(file, entry.at, until);
@@ -115,13 +119,44 @@ export async function zipText(file: Blob, entry: ZipEntry, most: number): Promis
     if (entry.at + begin + entry.packed > file.size) return null;
     part = await view(file, entry.at, entry.at + begin + entry.packed);
   }
-  const packed = new Uint8Array(part.buffer as ArrayBuffer, begin, entry.packed);
-  if (entry.method === 0) return new TextDecoder().decode(packed);
-  return entry.method === 8 ? unpacked(packed, most) : null;
+  return new Uint8Array(part.buffer as ArrayBuffer, begin, entry.packed);
 }
 
-/** Deflated bytes as words. It stops as soon as there is more than `most`, whatever the zip said. */
-async function unpacked(packed: BufferSource, most: number): Promise<string | null> {
+/** The words of one file in the zip, or null when it is longer than `most` bytes or can't be read. */
+export async function zipText(file: Blob, entry: ZipEntry, most: number): Promise<string | null> {
+  const packed = await packedPart(file, entry, most);
+  if (packed === null) return null;
+  if (entry.method === 0) return new TextDecoder().decode(packed);
+  if (entry.method !== 8) return null;
+  const words = new TextDecoder();
+  let text = "";
+  const isWhole = await unpack(packed, most, (part) => {
+    text += words.decode(part, { stream: true });
+  });
+  return isWhole ? text + words.decode() : null;
+}
+
+/** The same for a file that isn't words. */
+export async function zipBytes(
+  file: Blob,
+  entry: ZipEntry,
+  most: number,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  const packed = await packedPart(file, entry, most);
+  if (packed === null || entry.method === 0) return packed;
+  if (entry.method !== 8) return null;
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  if (!(await unpack(packed, most, (part) => void parts.push(part)))) return null;
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+
+/** Deflated bytes, handed on piece by piece. False when they are damaged, or as soon as there are more than `most`,
+ *  whatever the zip said. */
+async function unpack(
+  packed: BufferSource,
+  most: number,
+  take: (part: Uint8Array<ArrayBuffer>) => void,
+): Promise<boolean> {
   // Not a Blob's stream, which goes through the browser's own process: that takes longer than the unpacking.
   const source = new ReadableStream<BufferSource>({
     start(to) {
@@ -130,21 +165,19 @@ async function unpacked(packed: BufferSource, most: number): Promise<string | nu
     },
   });
   const reader = source.pipeThrough(new DecompressionStream("deflate-raw")).getReader();
-  const words = new TextDecoder();
-  let text = "";
   let size = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return text + words.decode();
+      if (done) return true;
       size += value.byteLength;
       if (size > most) {
         await reader.cancel();
-        return null;
+        return false;
       }
-      text += words.decode(value, { stream: true });
+      take(value);
     }
   } catch {
-    return null;
+    return false;
   }
 }

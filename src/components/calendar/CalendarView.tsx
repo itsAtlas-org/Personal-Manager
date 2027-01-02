@@ -71,6 +71,7 @@ import {
   overlayTab,
   useCalendarOverlays,
 } from "../../lib/calendarOverlays";
+import { readShowMoods, useMoodDays, useMoodTint, writeShowMoods } from "../../lib/moodDays";
 import type { ModView } from "../../lib/nav";
 import { takersOf, type AddToMod } from "../../lib/addToMod";
 import { layBirthdays, personOfOverlay, useBirthdays, whoseBirthday } from "../../lib/birthdays";
@@ -496,6 +497,10 @@ export function CalendarView({
   const [hidden, setHidden] = useState<Set<string>>(() => readHidden());
   const [view, setView] = useState<CalendarViewMode>(() => readView(AVAILABLE_VIEWS, DEFAULT_VIEW));
   const [textTable, setTextTable] = useState(readTextTable);
+  // Month and Year in the colour of each day's mood: a choice in Options, off at first.
+  const moodDays = useMoodDays();
+  const [showMoods, setShowMoods] = useState(readShowMoods);
+  const tintOf = useMoodTint(moodDays, showMoods);
   const [agendaMode, setAgendaMode] = useState<AgendaMode>(() => readAgendaMode());
   // What Options can hide, remembered on this device: the Agenda's done items (Runway and List), all
   // but the all-day events (All | All-day, in Month, Year, the List and the Runway's strips) and the
@@ -2294,6 +2299,7 @@ export function CalendarView({
             <MonthView
               text
               cursor={cursor}
+              tintOf={tintOf}
               events={kindsVisible}
               colorOf={colorOf}
               onFocusDate={onFocusDate}
@@ -2307,6 +2313,7 @@ export function CalendarView({
             <YearView
               text
               cursor={cursor}
+              tintOf={tintOf}
               events={kindsVisible}
               onSelectDay={onSelectYearDay}
               onFocusDate={onFocusDate}
@@ -2363,6 +2370,7 @@ export function CalendarView({
         return (
           <MonthView
             cursor={cursor}
+            tintOf={tintOf}
             events={kindsShown}
             colorOf={colorOf}
             shapeOf={shapeOf}
@@ -2386,6 +2394,7 @@ export function CalendarView({
         return (
           <YearView
             cursor={cursor}
+            tintOf={tintOf}
             events={kindsVisible}
             onSelectDay={onSelectYearDay}
             onFocusDate={onFocusDate}
@@ -2467,6 +2476,11 @@ export function CalendarView({
           onToggleHideDone,
           eventKinds,
           onEventKindsChange,
+          showMoods: moodDays.length > 0 ? showMoods : null,
+          onToggleMoods: () => {
+            setShowMoods(!showMoods);
+            writeShowMoods(!showMoods);
+          },
         }}
         add={{
           google: canTakeEvents,

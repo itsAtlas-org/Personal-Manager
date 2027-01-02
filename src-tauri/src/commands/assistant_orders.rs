@@ -14,18 +14,21 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::assistant::changes::{self, Change, Draft, From, Now, Origin, Proposed};
 use crate::assistant::events::{self, At};
 use crate::assistant::focus;
+use crate::assistant::memories;
 use crate::assistant::orders::{self, Asked, Before, Outcome};
 use crate::assistant::{Small, Switches};
 use crate::blocking::spawn_blocking_result;
 use crate::calendar::CalendarEvent;
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, LlmOutcome, Role};
+use crate::milestones::ops::Aftermath;
 use crate::openrouter::ChatMessage;
 use crate::own_record::asked::{self, Step};
+use crate::preferences::DraftPreference;
 use crate::reply_shape::ReplyShape;
 use crate::{clock, flags, AppState};
 
-use super::assistant_changes::{require_changes_window, require_on, ASSISTANT_CHANGED};
+use super::assistant_changes::{require_changes_window, require_on, write, ASSISTANT_CHANGED};
 use super::assistant_focus::before_it;
 use super::shared::resolve_zone;
 use super::spend::log_usage;
@@ -105,6 +108,64 @@ pub async fn change_from_focus(
     ordered
 }
 
+/// What else a line in the Focus box would change: PM is to remember `draft`, or the reminder `flag` is done. The router
+/// found it, which the box has with the assistant off too, so this doesn't need it on either. A reminder is asked
+/// about like any change (#1713). Something new about the person is kept at once and shown as saved, unless it goes
+/// against what PM keeps or was said `aloud` ([`memories::said_in_focus`]).
+#[tauri::command]
+pub async fn ask_about_focus_line(
+    window: tauri::Window,
+    text: String,
+    draft: Option<DraftPreference>,
+    flag: Option<i64>,
+    aloud: bool,
+) -> Result<Ordered> {
+    require_changes_window(&window)?;
+    let app = window.app_handle().clone();
+    let typed = focus::typed(&text)?;
+    let state = app.state::<AppState>();
+    let asked = ask_about(window, &app, typed.clone(), draft, flag, aloud);
+    let ordered = state.in_one_vault(Box::pin(asked)).await.map(ordered);
+    log_what_came(&app, &typed, &ordered);
+    ordered
+}
+
+async fn ask_about(
+    window: tauri::Window,
+    app: &AppHandle,
+    said: String,
+    draft: Option<DraftPreference>,
+    flag: Option<i64>,
+    aloud: bool,
+) -> Result<Proposed> {
+    let old = match &draft {
+        Some(draft) => goes_against(app, draft).await,
+        None => Ok(None),
+    };
+    write(window, move |conn, _, now| {
+        if let Some(draft) = &draft {
+            let kept = memories::said_in_focus(conn, &said, draft, old, aloud, now)?;
+            return Ok((kept, Aftermath::default()));
+        }
+        let change = flag.map(|id| Change::ResolveFlag { id });
+        let drafts = change.map(memories::plain).into_iter().collect();
+        let origin = Origin::of(From::Focus);
+        let proposed = changes::propose(conn, origin, &said, drafts, Small::Ask, now, None)?;
+        Ok((proposed, Aftermath::default()))
+    })
+    .await
+}
+
+/// What PM keeps that the line goes against, as the assistant's own model sees it: what was typed here is for no other.
+async fn goes_against(app: &AppHandle, draft: &DraftPreference) -> Result<Option<i64>> {
+    let plan = llm_gateway::resolve_plan(app, Role::Assistant)?
+        .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))?
+        .while_somebody_waits();
+    let found = std::slice::from_ref(draft);
+    let old = crate::chat_prefs::go_against(app, &plan, found, "background").await?;
+    Ok(old.into_iter().next().flatten())
+}
+
 /// The person picked which one they meant.
 #[tauri::command]
 pub async fn pick_focus_change(
@@ -121,7 +182,7 @@ pub async fn pick_focus_change(
         !focus::leans(&typed, clock::today_in_at(resolve_zone(&conn), Utc::now()))
     };
     asked::step_in(&app, &typed, Step::Picked, &asked::as_data(&draft.change));
-    let ordered = propose(&app, typed.clone(), vec![draft], plain).await;
+    let ordered = propose(&app, typed.clone(), vec![draft], plain, None).await;
     log_what_came(&app, &typed, &ordered);
     ordered
 }
@@ -155,7 +216,7 @@ async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Orde
             reason: String::new(),
             based_on: Vec::new(),
         };
-        return propose(app, typed, vec![draft], true).await;
+        return propose(app, typed, vec![draft], true, None).await;
     }
     // It leaves this function only as something to show: no calendar is changed from here (I-22).
     if events::plainly_calendar(&typed) {
@@ -168,10 +229,12 @@ async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Orde
         })
         .await?
     };
-    let reply = ask(app, &typed, &asked.messages(), &orders::shape()).await?;
-    let outcome = reply.and_then(|t| asked.outcome(&t)).ok_or_else(unusable)?;
-    match outcome {
-        Outcome::Changes(drafts) => propose(app, typed, drafts, asked.plain()).await,
+    let reply = ask(app, &typed, &asked.messages(), &asked.shape()).await?;
+    let reply = reply.ok_or_else(unusable)?;
+    match asked.outcome(&reply.text).ok_or_else(unusable)? {
+        Outcome::Changes(drafts) => {
+            propose(app, typed, drafts, asked.plain(), Some(reply.model)).await
+        }
         Outcome::Which(options) => Ok(Ordered::Which {
             options: options
                 .into_iter()
@@ -198,7 +261,7 @@ async fn for_the_calendar(app: &AppHandle, typed: String) -> Result<Ordered> {
     let reply = ask(app, &typed, &asked.messages(), &events::shape()).await?;
     let nothing = |why: &str| Ordered::Nothing { why: why.into() };
     Ok(
-        match reply.and_then(|t| asked.outcome(&t)).ok_or_else(unusable)? {
+        match reply.and_then(|said| asked.outcome(&said.text)).ok_or_else(unusable)? {
             events::Outcome::New { title, at } => Ordered::NewEvent { title, at },
             events::Outcome::Move { events, at } => Ordered::MoveEvent { events, at },
             events::Outcome::Other => nothing(
@@ -228,6 +291,12 @@ async fn read<T: Send + 'static>(
     .await
 }
 
+/// A reply, and the model that gave it.
+struct Said {
+    text: String,
+    model: String,
+}
+
 /// Ask the assistant's model. `None` where the reply stopped halfway: it may have left out the half that
 /// matters.
 async fn ask(
@@ -235,7 +304,7 @@ async fn ask(
     typed: &str,
     messages: &[ChatMessage],
     shape: &ReplyShape,
-) -> Result<Option<String>> {
+) -> Result<Option<Said>> {
     let plan = llm_gateway::resolve_plan(app, Role::Assistant)?
         .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))?
         .while_somebody_waits();
@@ -244,12 +313,15 @@ async fn ask(
     let model = completion
         .model
         .as_deref()
-        .or(Some(plan.primary_model_id()));
+        .unwrap_or(plan.primary_model_id());
     let state = app.state::<AppState>();
     let conn = state.conn()?;
-    log_usage(&conn, "background", model, &completion.usage, &meta);
+    log_usage(&conn, "background", Some(model), &completion.usage, &meta);
     asked::step(&conn, typed, Step::Reply, &completion.text);
-    Ok(completion.usable_text().map(str::to_owned))
+    Ok(completion.usable_text().map(|text| Said {
+        text: text.to_owned(),
+        model: model.to_owned(),
+    }))
 }
 
 fn unusable() -> Error {
@@ -277,6 +349,7 @@ async fn propose(
     typed: String,
     drafts: Vec<Draft>,
     plain: bool,
+    model: Option<String>,
 ) -> Result<Ordered> {
     let device = crate::location::commands::this_device(app)?;
     let mut proposed = {
@@ -292,17 +365,30 @@ async fn propose(
                 zone,
             };
             let choice = if plain { switches.small } else { Small::Ask };
-            changes::propose(&conn, Origin::of(From::Focus), &typed, drafts, choice, &now)
+            let origin = Origin::of(From::Focus);
+            changes::propose(
+                &conn,
+                origin,
+                &typed,
+                drafts,
+                choice,
+                &now,
+                model.as_deref(),
+            )
         })
         .await?
     };
     std::mem::take(&mut proposed.after).finish(&app.state::<AppState>(), app);
     let _ = app.emit(ASSISTANT_CHANGED, ());
-    Ok(if proposed.entries.is_empty() {
+    Ok(ordered(proposed))
+}
+
+fn ordered(proposed: Proposed) -> Ordered {
+    if proposed.entries.is_empty() {
         Ordered::Nothing {
             why: "It is like that already, or it can't be done. Nothing was changed.".into(),
         }
     } else {
         Ordered::Proposed { proposed }
-    })
+    }
 }

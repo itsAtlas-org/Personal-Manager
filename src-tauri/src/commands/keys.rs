@@ -164,41 +164,20 @@ mod tests {
     }
 }
 
-/// Run the OS verification (Windows Hello, or polkit on Linux) to lift the launch lock, and to prove that it
+/// Run the OS verification (Windows Hello, Touch ID, or polkit on Linux) to lift the lock, and to prove that it
 /// works before the lock is turned on (`applock::PROVE_FIRST`). Returns
 /// `true` on success, `false` when the user cancels/fails. The HWND is read on the UI
 /// thread (it's `!Send`) and the blocking WinRT wait runs on a worker thread so the UI
 /// stays responsive while the system prompt is up.
 #[tauri::command]
 pub async fn unlock_app(state: State<'_, AppState>, window: tauri::WebviewWindow) -> Result<bool> {
-    let raw_handle = {
-        #[cfg(target_os = "windows")]
-        {
-            window
-                .hwnd()
-                .map_err(|e| Error::Other(format!("no window handle for verification: {e}")))?
-                .0 as isize
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            // Unused off Windows, but keep the binding so the
-            // worker closure is identical across platforms.
-            let _ = &window;
-            0isize
-        }
-    };
-    // Deliberately NOT `blocking::spawn_blocking_result`: this one says "verification task FAILED",
-    // not "panicked", and that string reaches the user on the app-unlock path. Converting would be a
-    // wording change dressed as a cleanup.
-    let verified = tauri::async_runtime::spawn_blocking(move || {
-        applock::verify(raw_handle, applock::Reason::Unlock)
-    })
-    .await
-    .map_err(|e| Error::Other(format!("verification task failed: {e}")))??;
+    state.autolock.settled().await;
+    let verified = applock::ask(&window, applock::Reason::Unlock).await;
+    state.autolock.was_asked(verified.is_ok());
+    let verified = verified?;
     if verified {
-        state
-            .app_unlocked
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        state.identity.shown();
+        crate::autolock::opened(tauri::Manager::app_handle(&window));
     }
     Ok(verified)
 }
@@ -227,6 +206,16 @@ pub fn package_managed_linux() -> bool {
 #[tauri::command]
 pub fn macos_version() -> Option<String> {
     crate::update_delivery::macos_version()
+}
+
+/// The newest release above this version, alphas included: for somebody who switched on "Tell me about
+/// alpha releases". Everybody else's check is the updater plugin's own, which never sees an alpha
+/// (`crate::alpha_releases`).
+#[tauri::command]
+pub async fn check_alpha_releases(
+    webview: tauri::Webview,
+) -> Result<Option<crate::alpha_releases::Offered>> {
+    crate::alpha_releases::check(webview).await
 }
 
 /// The OpenRouter model catalogue (public endpoint, no key needed) so the user can

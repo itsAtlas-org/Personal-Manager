@@ -8,7 +8,8 @@
 
 import { useState } from "react";
 import type { AgendaEvent, Calendar, ProjectOverview } from "../lib/types";
-import { formatDateOnly, weekdayName, monthName, formatClockIso, formatClock } from "../lib/format";
+import { dayWords } from "../lib/dayWords";
+import { weekdayName, monthName, formatClockIso, formatClock } from "../lib/format";
 import { DEFAULT_DIR, sortProjects } from "../lib/focusSort";
 import { useNowTick } from "../lib/useNowTick";
 import { isDaytime, sunTimes } from "../theme/solar";
@@ -20,7 +21,7 @@ import { calendarColors, useOptionalUserTime, useTheme } from "../theme";
 import { CalendarEventPopover } from "./calendar/parts/CalendarEventPopover";
 import { describeSeries } from "./calendar/edit/useEventWrites";
 import { Button } from "./ui";
-import { say, sayAs, sayCount, sayWith } from "../kit/lib/words";
+import { say, sayCount, sayWith } from "../kit/lib/words";
 
 const DAY = 86_400_000;
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -36,17 +37,7 @@ function dueWords(value: string, now: Date, zone: string): { late: boolean; when
     return Date.UTC(y, m - 1, d);
   };
   const days = Math.round((utc(due) - utc(wallTimeOf(now, zone).date)) / DAY);
-  const when =
-    days === 0
-      ? say("today")
-      : days === 1
-        ? say("tomorrow")
-        : days === -1
-          ? say("yesterday")
-          : days > 1 && days < 7
-            ? sayAs("a weekday", "on {day}", { day: weekdayName(new Date(`${due}T12:00:00`)) })
-            : sayAs("a day", "on {date}", { date: formatDateOnly(due) });
-  return { late: days < 0, when };
+  return { late: days < 0, when: dayWords(days, due) };
 }
 
 /** Today's timed events that haven't started, soonest first. */

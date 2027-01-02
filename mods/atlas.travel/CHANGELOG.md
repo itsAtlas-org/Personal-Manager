@@ -2,6 +2,20 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.17.0
+
+- Tell PM your places, under the numbers beside the map, offers PM your homes, where you probably work, and where else you
+  spent many nights or days. PM shows the list and keeps the ones you tick, in the Teach tab. Travel isn't told which.
+
+## 1.16.0
+
+- Health can show your trips beside your steps, sleep and heart rate, once you turn that on in Health. Travel leaves it
+  the name, the days and the towns of your trips, never an exact place, and gets nothing back.
+
+## 1.15.1
+
+- Some words come from PM's own translations now. Nothing looks different.
+
 ## 1.15.0
 
 - Bring in a list of your own: notes, a table or a Notion export. A model makes trips of it. You see each trip with the

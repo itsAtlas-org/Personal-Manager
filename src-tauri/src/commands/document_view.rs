@@ -366,6 +366,43 @@ fn with_path<T>(file: &Original, read: impl FnOnce(&Path, &str) -> Result<T>) ->
     }
 }
 
+/// The longest a spreadsheet may take to arrive and be read.
+const LONGEST: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// The tabs of a connected spreadsheet as it is at its source now, for the rows PM follows
+/// (`super::tracked`). Never PM's own copy of a file that can't be reached: what is new there would be
+/// missing, and what is gone would still be there.
+pub(super) async fn tabs_of(
+    app: &AppHandle,
+    doc_id: i64,
+) -> Result<Vec<crate::spreadsheets::SheetData>> {
+    let read = async {
+        let found = match original_of(app, doc_id).await? {
+            Ok(found) if found.copy.is_none() => found.file,
+            _ => {
+                return Err(Error::Other(
+                    "PM can't reach the spreadsheet right now.".into(),
+                ))
+            }
+        };
+        let app = app.clone();
+        spawn_blocking_result("read spreadsheet", move || {
+            let state = app.state::<AppState>();
+            state.sidecar.ensure_installed()?;
+            with_path(&found, |path, ext| {
+                if !matches!(ext, "xlsx" | "xlsm" | "csv") {
+                    return Err(Error::Other("This isn't a spreadsheet PM can read.".into()));
+                }
+                state.sidecar.analyze_spreadsheet(path, ext)
+            })
+        })
+        .await
+    };
+    tokio::time::timeout(LONGEST, read)
+        .await
+        .unwrap_or_else(|_| Err(Error::Other("The source took too long to answer.".into())))
+}
+
 /// The view of a file PM holds in memory.
 pub(super) fn view_bytes(app: &AppHandle, bytes: Vec<u8>, ext: &str) -> Result<Value> {
     let state = app.state::<AppState>();
@@ -401,6 +438,41 @@ fn photo_view(state: State<'_, AppState>, doc_id: i64) -> Result<Option<Value>> 
     with_path(&Original::Fetched(bytes, ext.into()), |path, ext| {
         state.sidecar.view(path, ext).map(Some)
     })
+}
+
+/// Say what a photo shows that was added to PM before, for `file_reading::read_again`. Fails when neither
+/// the photo nor a copy of it is there any more, or another file is in its place.
+pub(crate) async fn describe_added_photo(app: &AppHandle, doc_id: i64) -> Result<()> {
+    use base64::Engine;
+    // Before the photo is looked up: another vault has a document by the same number.
+    let epoch = app.state::<AppState>().store_epoch();
+    let app = app.clone();
+    spawn_blocking_result("describe photo", move || {
+        let state = app.state::<AppState>();
+        state.sidecar.ensure_installed()?;
+        let (hash, ext): (String, Option<String>) = state.conn()?.query_row(
+            "SELECT p.file_hash, d.ext FROM photos p JOIN documents d ON d.id = p.document_id \
+              WHERE p.document_id = ?1",
+            params![doc_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let bytes = reader::read_document_image(state.clone(), doc_id)?
+            .and_then(|image| {
+                base64::engine::general_purpose::STANDARD
+                    .decode(&image.base64)
+                    .ok()
+            })
+            .filter(|bytes| ingest::hex_digest(bytes) == hash)
+            .ok_or_else(|| Error::Other("the photo isn't where it was".into()))?;
+        let photo = Original::Fetched(bytes, ext.unwrap_or_else(|| "jpg".into()));
+        let said = with_path(&photo, |path, _| state.sidecar.describe_image(path))?;
+        let gateway = {
+            let conn = state.conn()?;
+            state.gateway_for_write(&conn)?
+        };
+        ingest::photo_description::add(&state, &gateway, doc_id, epoch, &said)
+    })
+    .await
 }
 
 /// A document with its formatting, for the reader.

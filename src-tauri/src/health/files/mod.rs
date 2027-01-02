@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Files somebody exported themselves: Strava's, Whoop's, and Google Takeout's with Google Fit, Google Health
-//! and Fitbit. This computer reads them; nobody is asked anything over the network.
+//! Files somebody exported themselves: Strava's, Whoop's, Google Takeout's with Google Fit, Google Health
+//! and Fitbit, and the moods from Daylio. This computer reads them; nobody is asked anything over the network.
 //!
 //! [`open`] takes what was chosen: archives as they were downloaded, one table out of them, or the folder one
 //! was unpacked to. It looks at the first lines of each table and list, reads on in the ones it knows, and
@@ -12,7 +12,8 @@
 //! None of these formats is promised by the service behind it. A row PM can't read is counted and the rest
 //! is used, so the person is told rather than left with less than they think.
 
-mod csv;
+pub mod csv;
+mod daylio;
 mod google;
 mod strava;
 mod when;
@@ -30,6 +31,7 @@ use chrono::NaiveDate;
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
+use super::moods::Entry;
 use super::store::SourceKind;
 use super::{Batch, DayFigure, Figure, Record, Sleep, What};
 
@@ -50,6 +52,8 @@ pub fn here(at: i64) -> i32 {
 pub struct Found {
     pub kind: SourceKind,
     pub batch: Batch,
+    /// Daylio's entries. Its batch is empty.
+    pub moods: Vec<Entry>,
     /// Rows that were there and couldn't be read.
     pub unread: usize,
 }
@@ -69,7 +73,7 @@ impl Trouble {
         match self {
             Trouble::Unreadable => "PM can't read that file. It may be damaged, or only half downloaded.",
             Trouble::Nothing => {
-                "PM found no steps, sleep or workouts in there. Choose the .zip file as you downloaded it."
+                "PM found no steps, sleep, workouts or moods in there. Choose the file as you downloaded it."
             }
             Trouble::TooBig => "There is more in there than PM reads at once.",
         }
@@ -154,6 +158,7 @@ impl Pile {
                     .collect(),
                 ..Batch::default()
             },
+            moods: Vec::new(),
             unread: self.unread,
         })
     }
@@ -195,6 +200,7 @@ enum Shape {
     Whoop(whoop::Table),
     Table(google::Table),
     List(google::List),
+    Moods,
 }
 
 fn shape(name: &str, head: &str) -> Option<Shape> {
@@ -204,6 +210,9 @@ fn shape(name: &str, head: &str) -> Option<Shape> {
     let lines = csv::lines(head);
     if strava::is_one(name, &lines) {
         return Some(Shape::Strava);
+    }
+    if daylio::is_one(&lines) {
+        return Some(Shape::Moods);
     }
     whoop::which(&lines)
         .map(Shape::Whoop)
@@ -215,6 +224,8 @@ struct Reader<'a> {
     strava: Pile,
     whoop: Pile,
     google: Pile,
+    /// The entries of each Daylio export, and its lines nobody could read.
+    moods: Vec<(Vec<Entry>, usize)>,
     /// The services something was read of since this was last emptied.
     kinds: BTreeSet<SourceKind>,
     /// Files already read: a folder and the archive it came from hold the same minutes twice.
@@ -230,6 +241,7 @@ impl<'a> Reader<'a> {
             strava: Pile::default(),
             whoop: Pile::default(),
             google: Pile::default(),
+            moods: Vec::new(),
             kinds: BTreeSet::new(),
             seen: HashSet::new(),
             names: 0,
@@ -238,7 +250,7 @@ impl<'a> Reader<'a> {
     }
 
     fn found(self) -> Result<Vec<Found>, Trouble> {
-        let found: Vec<Found> = [
+        let mut found: Vec<Found> = [
             (SourceKind::Strava, self.strava),
             (SourceKind::Whoop, self.whoop),
             (SourceKind::GoogleExport, self.google),
@@ -246,6 +258,14 @@ impl<'a> Reader<'a> {
         .into_iter()
         .filter_map(|(kind, pile)| pile.found(kind))
         .collect();
+        if let Some((moods, unread)) = one_of(self.moods) {
+            found.push(Found {
+                kind: SourceKind::Daylio,
+                batch: Batch::default(),
+                moods,
+                unread,
+            });
+        }
         if found.is_empty() {
             return Err(Trouble::Nothing);
         }
@@ -336,6 +356,7 @@ impl<'a> Reader<'a> {
             Shape::Strava => SourceKind::Strava,
             Shape::Whoop(_) => SourceKind::Whoop,
             Shape::Table(_) | Shape::List(_) => SourceKind::GoogleExport,
+            Shape::Moods => SourceKind::Daylio,
         });
         if !self.seen.insert(Sha256::digest(&bytes).into()) {
             return Ok(());
@@ -351,9 +372,32 @@ impl<'a> Reader<'a> {
                 Ok(said) => google::read_list(list, &said, self.zone, &mut self.google),
                 Err(_) => self.google.unread += 1,
             },
+            Shape::Moods => self.moods.push(daylio::read(&csv::lines(&text))),
         }
         Ok(())
     }
+}
+
+/// Several exports of moods as one. Each has everything up to its day, so the one that reaches furthest counts, and
+/// of the others only what lies before it: what somebody logged on an older phone.
+fn one_of(mut exports: Vec<(Vec<Entry>, usize)>) -> Option<(Vec<Entry>, usize)> {
+    fn at(entry: &Entry) -> (NaiveDate, &Option<String>) {
+        (entry.day, &entry.time)
+    }
+    exports.sort_by(|(a, _), (b, _)| b.iter().map(at).max().cmp(&a.iter().map(at).max()));
+    let mut exports = exports.into_iter();
+    let (mut all, mut unread) = exports.next()?;
+    for (entries, more) in exports {
+        unread = unread.max(more);
+        let begins = all
+            .iter()
+            .map(at)
+            .min()
+            .map(|(day, time)| (day, time.clone()));
+        let before = |e: &Entry| begins.as_ref().is_none_or(|b| (e.day, e.time.clone()) < *b);
+        all.extend(entries.into_iter().filter(before));
+    }
+    (!all.is_empty()).then_some((all, unread))
 }
 
 fn is_text(name: &str) -> bool {

@@ -50,6 +50,7 @@ import {
 import {
   COPY_FAILED,
   DEFAULT_SCOPES,
+  DOCUMENTS_DETAIL,
   DO_CHOICES,
   NAME_MAX,
   NEEDS_PROJECTS,
@@ -300,6 +301,9 @@ function Section() {
                     ? sayCommas(c.scopes.map((s) => SCOPE_LABEL[s] ?? s))
                     : say("Nothing it may read")}
                 </p>
+                {c.scopes.includes("documents.text") && (
+                  <p className="break-words text-xs text-ink3">{DOCUMENTS_DETAIL}</p>
+                )}
                 <p className="text-xs text-ink3">
                   {c.lastUsedAt
                     ? say("Added {createdAt} · Last used {lastUsedAt}", {

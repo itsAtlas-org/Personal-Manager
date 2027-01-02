@@ -212,7 +212,11 @@ describe("connecting an app", () => {
       "documents.text": false,
     });
     // Its own plain line.
-    expect(screen.getByText("Sends text from your documents.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Sends text from your documents, also from the files in your connected accounts.",
+      ),
+    ).toBeTruthy();
     // The tasks line does not understate: a task's "why" note goes too, and names only with a tick.
     const tasks = SCOPE_CHOICES.find((s) => s.id === "tasks.read")!.detail;
     expect(tasks).toMatch(/notes/);
@@ -428,6 +432,19 @@ describe("the list", () => {
     expect(row.textContent).toContain("Added 02-01-2020");
     expect(row.textContent).toContain("Last used 04-03-2020");
     expect(row.textContent).not.toContain("re-pairing");
+  });
+
+  it("says what an app that is connected already gets from the documents", async () => {
+    mcpState.mockResolvedValue(
+      state({
+        clients: [client({ scopes: ["documents.text"] }), client({ id: 2, name: "Other" })],
+      }),
+    );
+    render(<ConnectedApps />);
+    const list = await screen.findByRole("list", { name: "Connected apps" });
+    const [withTick, without] = list.querySelectorAll("li");
+    expect(withTick.textContent).toContain("also from the files in your connected accounts");
+    expect(without.textContent).not.toContain("connected accounts");
   });
 
   it("shows the LOCAL day of a stored UTC instant, not its UTC day", async () => {

@@ -43,6 +43,7 @@ vi.mock("./lib/ipc", async (importOriginal) => {
   );
   return {
     ...stub,
+    moodDays: async () => [],
     aiProviderStatus: async () => ({
       onboarding_done: true,
       has_cloud_key: true,
@@ -50,6 +51,7 @@ vi.mock("./lib/ipc", async (importOriginal) => {
     }),
     getSettings: async () => null,
     dueEventReminders: async () => [],
+    whatAddsUp: async () => [],
     calendarOverview: () => calendar.read(),
   };
 });

@@ -9,7 +9,8 @@
 // against a user's hardware with `fit.rs`.
 //
 // Run it by hand (`just generate-local-catalog`); it is NOT part of the PR check gate (network, rate
-// limits, non-determinism). A scheduled Action that runs it and opens a PR is a fast-follow.
+// limits, non-determinism). Once a week `.github/workflows/model-list-check.yml` runs it on a throwaway
+// tree and opens an issue when the result would differ (scripts/model-list-check.mjs); a person decides.
 //
 // Dependency note (a CONSCIOUS exception, not drift): `scripts/` is zero-dependency by habit, but this
 // one script imports `@huggingface/gguf` (a dev-only devDependency, never shipped, never in the CI
@@ -18,7 +19,7 @@
 // bar still stands for the next dep. Transitive tree is two first-party MIT packages, no onward deps.
 //
 // Idempotent: it re-hashes the entries and rewrites `local_models.json` ONLY when the content changed
-// (so a scheduled run opens a PR only on a real diff). `generated_at`/`catalog_version` advance only
+// (so the weekly check speaks up only on a real diff). `generated_at`/`catalog_version` advance only
 // on a real change. Never reads HF_TOKEN — an accidental CI secret must not authenticate the catalog.
 //
 // All-or-nothing on fetch failure: a transient Hugging Face outage (network drop / HTTP 5xx) is
@@ -35,9 +36,14 @@ import { dirname, join } from "node:path";
 const HF = "https://huggingface.co";
 const UA = "pm-local-catalog-generator (Personal-Manager)";
 const DEFAULT_QUANTS = ["Q3_K_M", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0"];
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
+/** The exit code for "a person has to read a licence first". The weekly check tells it from a failure. */
+export const EXIT_LICENCE = 3;
 // Bounded retries for transient Hugging Face failures (network drop / HTTP 5xx) before we give up.
 const MAX_ATTEMPTS = 4;
+// How often one run may sit out a rate limit (each at most five and a half minutes).
+const MAX_WAITS = 3;
+let waits = 0;
 
 // Thrown when a curated seed can't be fetched/verified (transient outage or a permanent 4xx). It
 // ABORTS the whole run rather than emit a smaller catalog — a dropped seed would delete a model AND
@@ -65,6 +71,8 @@ function readLedger() {
     repo,
     role: row.role,
     languages: row.languages ?? [],
+    released: row.released,
+    replacedBy: row.replaced_by ?? null,
   }));
   return { ledger, seed };
 }
@@ -113,6 +121,8 @@ export function reconcileLedger(ledger, evidenceByRepo) {
     const next = {
       role: row.role,
       languages: row.languages ?? [],
+      released: row.released,
+      ...(row.replaced_by ? { replaced_by: row.replaced_by } : {}),
       licence: keep ? row.licence : null,
       stamp,
       evidence,
@@ -140,7 +150,8 @@ export function licenceFor(ledger, repo) {
 
 // Fetch with bounded retries on transient failures. A network drop or an HTTP 5xx is retried a few
 // times with backoff, then — if it still fails — throws `AbortRun` so the run stops WITHOUT writing a
-// degraded catalog. A 429 is never retried (never spin a rate limit): one clear error, exit. A 2xx/3xx
+// degraded catalog. A 429 waits exactly as long as Hugging Face says, `MAX_WAITS` times in a run, then
+// one clear error and exit: the list has grown past what one window allows an IP. A 2xx/3xx
 // or a 4xx is returned for the caller to judge (a 4xx on a curated seed is fatal there).
 async function hfFetch(url, extraHeaders = {}) {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -158,6 +169,13 @@ async function hfFetch(url, extraHeaders = {}) {
     }
     if (res.status === 429) {
       const retry = parseRateLimit(res.headers);
+      if (waits < MAX_WAITS && retry <= 330) {
+        waits += 1;
+        console.warn(`    Hugging Face asks for a pause of ${retry}s, waiting …`);
+        await sleep((retry + 1) * 1000);
+        attempt -= 1;
+        continue;
+      }
       console.error(
         `generate-local-catalog: Hugging Face rate-limited this IP (HTTP 429).\n` +
           `Retry in ${retry}s. This is a dev/CI tool — do NOT set HF_TOKEN to work around it.`,
@@ -199,7 +217,7 @@ export function parseRateLimit(headers) {
 // --- per-repo assembly -------------------------------------------------------------------------
 
 async function buildEntry(seed) {
-  const { repo, role, languages } = seed;
+  const { repo, role, languages, released, replacedBy } = seed;
 
   // 1. Inline GGUF metadata: total params, architecture, context window.
   // `cardData` + `gated` ride along with the gguf metadata — one request, not two. They are
@@ -251,13 +269,20 @@ async function buildEntry(seed) {
   const quants = [];
   // The first quant's first shard, read for its decode bytes and reused as step 4's header.
   let header = null;
+  let lookup = 0;
+  // The biggest projector any tag below really pulls.
+  let pulledProjector = 0;
   for (const label of seed.quants || DEFAULT_QUANTS) {
     const size = sumQuantShards(ggufFiles, label);
     if (!size) continue;
     // `size.bytes` is the raw pre-gib() figure, which is what makes the comparison exact.
     const manifest = size.sharded ? null : await fetchOllamaManifest(repo, label);
     const read = await readQuantDecode(repo, label, quantShardPaths(ggufFiles, label));
-    if (quants.length === 0) header = read.metadata;
+    if (quants.length === 0) {
+      header = read.metadata;
+      lookup = read.lookup;
+    }
+    pulledProjector = Math.max(pulledProjector, layerBytes(manifest, "projector"));
     quants.push({
       quant: label,
       file_gb: gib(size.bytes),
@@ -278,10 +303,11 @@ async function buildEntry(seed) {
   }
 
   // 3. Multimodal projector: an mmproj file makes the model multimodal. A model loads ONE projector
-  //    at runtime, so pick a single precision (never sum the F16/F32/BF16 variants).
+  //    at runtime, so pick a single precision (never sum the F16/F32/BF16 variants). Where a tag
+  //    pulls a bigger one than the name rule picked, that one counts: it is the file Ollama loads.
   const projectorBytes = pickProjector(ggufFiles.filter((f) => /mmproj/i.test(f.path)));
   const multimodal = projectorBytes != null;
-  const projectorGb = multimodal ? gib(projectorBytes) : null;
+  const projectorGb = multimodal ? gib(Math.max(projectorBytes, pulledProjector)) : null;
 
   // 4. The GGUF header, for two things the HF JSON does not carry: a MoE's expert geometry and every
   //    model's attention geometry. Any quant's header will do — both describe the architecture, not
@@ -290,12 +316,15 @@ async function buildEntry(seed) {
 
   // 5. Active params: dense == total; MoE is read from the GGUF header (decision E — never
   //    total×used/count). A MoE we can't parse is EXCLUDED from the curated catalog.
+  //    A per-layer embedding table is looked up a row at a time and is no measure of how much a model
+  //    knows, so it is left out of both counts: Qwen4 35B A3B has 20B of it on top of its 35B.
   const looksMoe = isMoe(repo, architecture);
-  let activeParams = totalParams;
+  const params = totalParams - lookup;
+  let activeParams = params;
   let fit = "computed";
   if (looksMoe) {
-    const active = header ? activeFromHeader(header, totalParams) : null;
-    if (active && active > 0 && active <= totalParams) {
+    const active = header ? activeFromHeader(header, params) : null;
+    if (active && active > 0 && active <= params) {
       activeParams = active;
     } else {
       return drop("MoE active-params unreadable from GGUF (decision E)");
@@ -318,7 +347,9 @@ async function buildEntry(seed) {
     architecture,
     role_hint: role || null,
     languages,
-    parameters_b: round2(totalParams / 1e9),
+    released,
+    replaced_by: replacedBy,
+    parameters_b: round2(params / 1e9),
     active_parameters_b: round2(activeParams / 1e9),
     context_length: contextLength,
     multimodal,
@@ -378,20 +409,22 @@ async function readGguf(repo, shardPath) {
  *  still aborts the run inside `readGguf`, as everywhere else. */
 async function readQuantDecode(repo, label, paths) {
   const unread = { decode_bytes: null, decode_slow_bytes: null };
+  const lookupOf = () => lookupParams(shards.flatMap((s) => s.tensorInfos));
   const shards = [];
   for (const path of paths) {
     const shard = await readGguf(repo, path);
     if (!shard) {
       console.warn(`    no decode bytes for ${repo} ${label}: ${path} unreadable`);
-      return { metadata: shards[0]?.metadata ?? null, decode: unread };
+      return { metadata: shards[0]?.metadata ?? null, decode: unread, lookup: lookupOf() };
     }
     shards.push(shard);
   }
   const metadata = shards[0]?.metadata ?? null;
-  if (!metadata) return { metadata, decode: unread };
+  if (!metadata) return { metadata, decode: unread, lookup: 0 };
   try {
     return {
       metadata,
+      lookup: lookupOf(),
       decode: decodeBytes(
         shards.flatMap((s) => s.tensorInfos),
         metadata,
@@ -399,7 +432,7 @@ async function readQuantDecode(repo, label, paths) {
     };
   } catch (e) {
     console.warn(`    no decode bytes for ${repo} ${label}: ${e?.message || e}`);
-    return { metadata, decode: unread };
+    return { metadata, decode: unread, lookup: lookupOf() };
   }
 }
 
@@ -509,6 +542,14 @@ export function decodeBytes(tensorInfos, metadata) {
   return { decode_bytes: Math.round(total), decode_slow_bytes: Math.round(slow) };
 }
 
+/** The weights that are only a table a token reads one row of per layer (`per_layer_token_embd`, in
+ *  gemma 4's small models and Qwen4). They cost memory, and nothing else a parameter count stands for. */
+export function lookupParams(tensorInfos) {
+  return tensorInfos
+    .filter((t) => /per_layer_token_embd/.test(t.name))
+    .reduce((n, t) => n + t.shape.reduce((a, d) => a * Number(d), 1), 0);
+}
+
 /** The MoE active-parameter arithmetic, split out of the fetch so it can be tested without a network
  *  call. Returns null whenever the header does not carry a usable, complete set of counts — decision
  *  E: an unreadable MoE header EXCLUDES the model rather than guessing at its active size. */
@@ -599,6 +640,12 @@ export function kvFromHeader(metadata) {
   const shared = num(raw("attention.shared_kv_layers"));
   const ownsCache = (i) => !(Number.isInteger(shared) && shared > 0 && i >= nLayer - shared);
 
+  // Qwen4 keeps a second, smaller cache beside each attention layer's: one raw and one pooled index
+  // key a token, in the cache's own precision (llama.cpp's llama-memory-hybrid-idx.cpp).
+  const indexKey = arch === "qwen4exp" ? num(raw("attention.indexer.key_length")) : 0;
+  if (!usable(indexKey)) return null;
+  const indexBytes = indexKey * 2 * 2;
+
   let full = 0;
   let windowed = 0;
   let recurrent = 0;
@@ -618,7 +665,7 @@ export function kvFromHeader(metadata) {
     const kLen = dim("key_length");
     const vLen = dim("value_length");
     if (![nHeadKv, kLen, vLen].every(usable)) return null;
-    const bytes = Math.ceil((kLen + vLen) * nHeadKv * 2);
+    const bytes = Math.ceil((kLen + vLen) * nHeadKv * 2) + indexBytes;
     if (sliding) windowed += bytes;
     else full += bytes;
   }
@@ -647,6 +694,13 @@ export function kvFromHeader(metadata) {
 
 // --- small pure helpers ------------------------------------------------------------------------
 
+/** The bytes a tag's manifest gives one kind of layer: its "model" or its "projector". */
+export function layerBytes(manifest, kind) {
+  return (manifest?.layers ?? [])
+    .filter((l) => l.mediaType === `application/vnd.ollama.image.${kind}`)
+    .reduce((n, l) => n + (Number(l.size) || 0), 0);
+}
+
 /** The Ollama pull target for one quant, or `null` when PM must not offer a download for it.
  *
  *  Ollama parses the HOST out of a model name and uses it as the registry, and Hugging Face serves
@@ -667,9 +721,7 @@ export function ollamaTagFor({ repo, quant, sharded, bytes, manifest }) {
   // GGUF via the registry"), so never spend a request — and never render a button that cannot work.
   if (sharded) return null;
   if (!manifest) return null;
-  const model = (manifest.layers ?? [])
-    .filter((l) => l.mediaType === "application/vnd.ollama.image.model")
-    .reduce((n, l) => n + (Number(l.size) || 0), 0);
+  const model = layerBytes(manifest, "model");
   if (model === 0 || model !== bytes) return null;
   return `hf.co/${repo}:${quant}`;
 }
@@ -868,7 +920,7 @@ async function main() {
         `row's \`evidence\`, check the publisher's own repo where it is ambiguous (a GGUF conversion ` +
         `copies the tag and can be stale), then fill in \`licence\` and re-run.`,
     );
-    process.exit(1);
+    process.exit(EXIT_LICENCE);
   }
   if (review.length > 0) {
     console.warn(

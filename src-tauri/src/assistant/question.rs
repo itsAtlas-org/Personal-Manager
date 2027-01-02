@@ -369,6 +369,21 @@ const TOPICS: &[(Kind, &[&str])] = &[
         ],
     ),
     (
+        Kind::Mood,
+        &[
+            "mood",
+            "moods",
+            "daylio",
+            "did i feel",
+            "was i feeling",
+            "have i felt",
+            "have i been feeling",
+            "was i happy",
+            "was i happiest",
+            "was i sad",
+        ],
+    ),
+    (
         Kind::Health,
         &[
             "sleep",
@@ -418,6 +433,10 @@ const TOPICS: &[(Kind, &[&str])] = &[
             "far did i walk",
             "far have i run",
             "far have i walked",
+            "did i walk",
+            "have i walked",
+            "i walk more",
+            "walked more",
             "i go running",
             "i went running",
             "went for a run",
@@ -630,7 +649,7 @@ monday tuesday wednesday thursday friday saturday sunday january february march 
 september october november december";
 
 /// A word without its plural, so "flights" finds "flight". English, and only where it is safe.
-fn stem(word: &str) -> &str {
+pub(super) fn stem(word: &str) -> &str {
     let long = word.len() > 3 && word.is_ascii();
     match word.strip_suffix('s') {
         Some(one) if long && !one.ends_with(['s', 'u', 'i']) => one,
@@ -683,9 +702,13 @@ impl Question {
         if says_any(&spaced, &address) && !says_any(&spaced, &["emails", "inbox", "gmail"]) {
             about.retain(|k| *k != Kind::Mail);
         }
+        if says_any(&spaced, &["mood board", "mood boards"]) {
+            about.retain(|k| *k != Kind::Mood);
+        }
         let span = span_in(&folded, today);
         // A day alone is a question about that day. "How did I sleep on Monday?" isn't.
-        if span.is_some() && about != [Kind::Health] {
+        let of_oneself = |k: &Kind| matches!(k, Kind::Health | Kind::Mood);
+        if span.is_some() && (about.is_empty() || !about.iter().all(of_oneself)) {
             for kind in [Kind::Calendar, Kind::Tasks] {
                 if !about.contains(&kind) {
                     about.push(kind);
@@ -712,7 +735,7 @@ impl Question {
         let topical: HashSet<&str> = TOPICS
             .iter()
             // "Weight" is as often a word of a document.
-            .filter(|(kind, _)| *kind != Kind::Health)
+            .filter(|(kind, _)| !of_oneself(kind))
             .flat_map(|(_, phrases)| phrases.iter().copied())
             .filter(|p| !p.contains(' '))
             // These name a thing as often as they ask after a part of PM.
@@ -946,6 +969,7 @@ fn listing(spaced: &str) -> Option<Listing> {
         "haven t spoken",
         "lost touch",
         "in touch",
+        "reach out to",
         "catch up with",
         "seen lately",
         "seen recently",
@@ -960,6 +984,7 @@ fn listing(spaced: &str) -> Option<Listing> {
             "haven t spoken",
             "lost touch",
             "in touch",
+            "reach out to",
             "catch up with",
         ];
         return Some(Listing::LastSeen {

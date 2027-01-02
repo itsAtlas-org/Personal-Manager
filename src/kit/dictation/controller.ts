@@ -20,6 +20,10 @@
 // When the user wants what they say tidied up, a model does that once the last words are in the box, and the
 // clean text takes their place. What was said is a press away until the user is in another box. Going on by
 // hand meanwhile keeps the words as they are.
+//
+// Where the user wants only their own voice written down, PM can't tell before a passage is over whose it is. Until
+// then it is shown beside the box and not in it, and it isn't lost when the user goes on by hand meanwhile. What
+// sounded like somebody else is shown beside the page, and "That was me" puts it into the box after all.
 
 import type { DictationBegun, DictationEvent } from "../../lib/types";
 import { fieldOf, joined, toSelectionEnd, Writer, type Field } from "./field";
@@ -51,6 +55,8 @@ export interface Dictating {
   company: string | null;
   /** Whether words come while the user speaks. */
   live: boolean;
+  /** What is being said, and isn't in the box before PM knows whose voice it is. */
+  saying: string;
 }
 
 export interface DictationState {
@@ -63,6 +69,15 @@ export interface DictationState {
   unsent: { id: number; why: string; field: Field } | null;
   /** What was said was tidied up. The user may want it as they said it. */
   tidied: Writer | null;
+  /** What isn't in the box, because it sounded like somebody else. */
+  others: Others | null;
+}
+
+interface Others {
+  texts: string[];
+  field: Field;
+  /** PM couldn't tell whose voice it was: it broke off before that. */
+  unsure: boolean;
 }
 
 const NOTHING: DictationState = {
@@ -71,6 +86,7 @@ const NOTHING: DictationState = {
   words: null,
   unsent: null,
   tidied: null,
+  others: null,
 };
 
 /** Below this it is the room, or a microphone that isn't open yet. */
@@ -99,7 +115,23 @@ class Board {
   change(next: Partial<Dictating>): void {
     if (this.state.now) this.set({ now: { ...this.state.now, ...next } });
   }
+
+  leftOut(text: string, field: Field, unsure = false): void {
+    const { texts = [], unsure: before = true } = this.state.others ?? {};
+    this.set({ others: { texts: [...texts, text], field, unsure: unsure && before } });
+  }
 }
+
+const now = (field: Field, more: Partial<Dictating>): Dictating => ({
+  field,
+  phase: "opening",
+  level: 0,
+  hint: null,
+  company: null,
+  live: true,
+  saying: "",
+  ...more,
+});
 
 class Session {
   private id: number | null = null;
@@ -112,11 +144,17 @@ class Session {
   private left = false;
   private writer: Writer;
   private live = true;
+  /** Only the user's own voice goes into the box. */
+  private checked = false;
   /** The words are all in the box, and a model tidies them up. */
   tidying = false;
   private tidied = false;
   /** Said, but not in the box. */
   private kept: string[] = [];
+  /** What is being said now, and nobody has told whose voice it is. */
+  private saying = "";
+  /** More is in the box than Rust has given for it, so a clean text of that would take the rest away. */
+  private mixed = false;
   /** Words went into the box while the keyboard was somewhere else. */
   private unseen = false;
 
@@ -138,9 +176,10 @@ class Session {
     try {
       const on = (event: DictationEvent) => this.on(event);
       const begun = late === null ? board.voice.start(on) : board.voice.retry(late, on);
-      const { id, company, live } = await begun;
+      const { id, company, live, checked } = await begun;
       this.id = id;
       this.live = live;
+      this.checked = checked;
       if (board.running === this) board.change({ company, live });
     } catch (e) {
       this.over(String(e), late);
@@ -158,7 +197,8 @@ class Session {
   /** The user went on by hand. */
   leave(): void {
     this.left = true;
-    this.end(this.live || !this.heard || this.tidying ? "drop" : "stop");
+    const toCome = this.live ? this.saying !== "" : this.heard;
+    this.end(toCome && !this.tidying ? "stop" : "drop");
   }
 
   end(how: "stop" | "drop"): void {
@@ -207,14 +247,21 @@ class Session {
         break;
       case "words":
         this.heard = true;
-        if (this.live) {
-          if (!this.type(event.done, event.text)) this.end("drop");
-        } else this.put(event.done);
+        if (!this.live || this.checked) this.put(event.done);
+        else if (!this.type(event.done, event.text)) this.end("drop");
+        break;
+      case "saying":
+        this.heard = true;
+        this.saying = event.text;
+        board.change({ saying: event.text });
+        break;
+      case "another":
+        board.leftOut(event.text, this.field);
         break;
       case "tidying":
         this.tidying = true;
         // The user has gone on since, or is in another box: what was said stays as it is, and goes nowhere.
-        if (this.left || this.kept.length > 0 || !isIn(this.field)) this.end("drop");
+        if (this.left || this.mixed || this.kept.length > 0 || !isIn(this.field)) this.end("drop");
         else {
           board.change({ phase: "tidying", level: 0, company: event.sent_to });
           // Rust waits for this before it asks anybody.
@@ -227,6 +274,8 @@ class Session {
         break;
       case "over":
         this.finish();
+        // It broke off in the middle. What can be tried again comes back with that.
+        if (this.saying && event.again === null) board.leftOut(this.saying, this.field, true);
         this.over(event.why, event.again);
         break;
     }
@@ -246,8 +295,15 @@ class Session {
     return true;
   }
 
-  /** Words that come after the end: into the box while it is still the one, or kept. */
+  /** It was the user after all. */
+  putBack(texts: string[]): void {
+    this.mixed = true;
+    this.put(texts);
+  }
+
+  /** Words that may come after the end: into the box while it is still the one, or kept. */
   private put(done: string[]): void {
+    if (done.length === 0) return;
     if (isIn(this.field) && this.kept.length === 0) {
       // What was typed or selected in the meantime stays, and the words come after it.
       if (this.left) toSelectionEnd(this.field);
@@ -255,6 +311,8 @@ class Session {
       if (this.type(done, "")) return;
     }
     this.kept.push(...done);
+    // It is open still, and the box takes no more.
+    if (this.live) this.end("stop");
   }
 
   private over(why: string | null, again: number | null = null): void {
@@ -310,10 +368,11 @@ export class Dictation {
     if (this.board.running) return;
     // Rust lets go of what couldn't be sent, too.
     this.board.set({
-      now: { field, phase: "opening", level: 0, hint: null, company: null, live: true },
+      now: now(field, {}),
       trouble: null,
       unsent: null,
       tidied: null,
+      others: null,
     });
     this.go(new Session(this.board, field));
   };
@@ -324,7 +383,7 @@ export class Dictation {
     if (this.board.running || !unsent) return;
     const { id, field } = unsent;
     this.board.set({
-      now: { field, phase: "ending", level: 0, hint: null, company: null, live: false },
+      now: now(field, { phase: "ending", live: false }),
       unsent: null,
     });
     this.go(new Session(this.board, field, id));
@@ -350,12 +409,16 @@ export class Dictation {
       session.takeOver(id);
       board.running = session;
       board.set({
-        now: { field, phase: "ending", level: 0, hint: null, company, live: false },
+        now: now(field, { phase: "ending", company, live: false }),
         trouble: null,
         unsent: null,
       });
     };
     const hear = (event: DictationEvent) => {
+      // That page may be there still, and only not know how to show this.
+      if (event.kind === "another") {
+        return board.leftOut(event.text, document.createElement("textarea"));
+      }
       begin();
       session?.on(event);
       over ||= event.kind === "over";
@@ -379,6 +442,31 @@ export class Dictation {
     this.board.running?.end("drop");
     this.giveUp();
     this.putAway();
+    this.leaveOut();
+  };
+
+  /** What sounded like somebody else was the user: it goes into the box, or beside the page when the cursor
+   *  isn't there any more. */
+  readonly thatWasMe = (): void => {
+    const { others } = this.board.state;
+    if (!others) return;
+    this.leaveOut();
+    // The clean text would take it away again.
+    if (this.isTidying()) this.leave();
+    if (this.board.running) return this.board.running.putBack(others.texts);
+    this.keep();
+    if (isIn(others.field)) {
+      toSelectionEnd(others.field);
+      const writer = new Writer(others.field);
+      if (writer.take(others.texts, "")) return writer.end();
+    }
+    const words = [this.board.state.words, joined(others.texts)].filter(Boolean).join("\n");
+    this.board.set({ words });
+  };
+
+  /** It was somebody else. */
+  readonly leaveOut = (): void => {
+    if (this.board.state.others) this.board.set({ others: null });
   };
 
   /** Whether undoing, in the box the user is in, means {@link untidy}: the clean text is the last thing that
