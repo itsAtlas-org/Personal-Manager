@@ -168,7 +168,10 @@ This is the whole list. Nothing else leaves the machine from PM itself.
   For a YouTube link it asks only YouTube's public address for a title and a channel
   (`www.youtube.com/oembed`), and Instagram, TikTok, Facebook, X, Threads and LinkedIn it asks nothing. The site
   sees your internet address and the link. Saving asks the web nothing. What the page says is kept as a document
-  that somebody else wrote (`src-tauri/src/saved_links/`).
+  that somebody else wrote (`src-tauri/src/saved_links/`). A page can also come from the browser on this computer,
+  through the extension in `extension/` and the address `atlas-pm:`. Any website and any program can open such an
+  address, once the browser has asked you, so it only fills in PM's window: nothing is saved and no site is asked
+  before you press a button there.
 - **This project's public list of issues and pull requests** (two fixed addresses on `api.github.com`,
   `src-tauri/src/pm_public.rs`), when you ask in the Focus box for something PM doesn't have or what is coming
   to it, at most once an hour, with nothing you typed and nothing about you in the request.

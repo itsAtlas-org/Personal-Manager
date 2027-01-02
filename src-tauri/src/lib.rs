@@ -3763,6 +3763,10 @@ pub fn run() {
                     mods::suspend::quit(app);
                 }
             }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                open_anywhere::opened(app, urls);
+            }
             if let tauri::RunEvent::ExitRequested {
                 code: Some(tauri::RESTART_EXIT_CODE),
                 ..

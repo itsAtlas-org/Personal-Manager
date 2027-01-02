@@ -4,12 +4,16 @@
 // Documents' "Save a link…": a video, a post or an article from the web becomes a document. PM asks the site
 // what the link is once, when the button is pressed, and the person reads what it found, adds to it and saves.
 // What a site doesn't tell a program (a video's transcript, all of Instagram) is theirs to paste.
+//
+// A page the browser's extension handed over opens here too, with its title and what was marked on it. PM then
+// asks the site nothing by itself, since any website can hand over a page.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { readLink, saveLink } from "../../lib/ipc";
 import { errorWords } from "../../lib/people";
-import type { LinkTrouble, ReadLink, SavedLink } from "../../lib/types";
+import { useReader } from "../../lib/reader";
+import type { HandedPage, LinkTrouble, ReadLink, SavedLink } from "../../lib/types";
 import { say } from "../../kit/lib/words";
 import { Button, Callout, Dialog, Field, Input, Textarea } from "../ui";
 
@@ -19,19 +23,24 @@ type Step =
   | { kind: "done"; saved: SavedLink };
 
 export function SaveLinkDialog({
+  page,
   onClose,
   onOpen,
 }: {
+  /** The page the browser handed over. */
+  page?: HandedPage;
   onClose: () => void;
   /** Open a document in the reader. This window is closed then. */
   onOpen: (id: number) => void;
 }) {
-  const [step, setStep] = useState<Step>({ kind: "asking", looking: false });
-  const [typed, setTyped] = useState("");
-  const [title, setTitle] = useState("");
+  const [step, setStep] = useState<Step>({ kind: "asking", looking: page !== undefined });
+  const [typed, setTyped] = useState(page?.url ?? "");
+  const [title, setTitle] = useState(page?.title ?? "");
   const [note, setNote] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(page?.text ?? "");
   const [wrong, setWrong] = useState<string | null>(null);
+  /** Whether the site of a page that was handed over can still be asked for what is missing. */
+  const [more, setMore] = useState<"offered" | "asking" | "asked">("offered");
   const gone = useRef(false);
   useEffect(() => {
     gone.current = false;
@@ -39,21 +48,52 @@ export function SaveLinkDialog({
       gone.current = true;
     };
   }, []);
+  // Whether it is in PM already, which asks nobody else.
+  useEffect(() => {
+    if (!page) return;
+    let here = true;
+    readLink(page.url, false)
+      .then((link) => here && setStep({ kind: "found", link, saving: false }))
+      .catch((err: unknown) => {
+        if (!here) return;
+        setWrong(errorWords(err, say("PM couldn't look at that link.")));
+        setStep({ kind: "asking", looking: false });
+      });
+    return () => {
+      here = false;
+    };
+  }, [page]);
 
   async function look() {
     if (typed.trim() === "" || (step.kind === "asking" && step.looking)) return;
     setWrong(null);
     setStep({ kind: "asking", looking: true });
     try {
-      const link = await readLink(typed);
+      const link = await readLink(typed, true);
       if (gone.current) return;
-      setTitle(link.title ?? "");
-      setText(link.text ?? "");
+      setTitle((was) => link.title ?? was);
+      setText((was) => was || (link.text ?? ""));
       setStep({ kind: "found", link, saving: false });
     } catch (err) {
       if (gone.current) return;
       setWrong(errorWords(err, say("PM couldn't look at that link.")));
       setStep({ kind: "asking", looking: false });
+    }
+  }
+
+  async function askTheSite(url: string) {
+    setMore("asking");
+    try {
+      const link = await readLink(url, true);
+      if (gone.current) return;
+      setTitle((was) => was || (link.title ?? ""));
+      setText((was) => was || (link.text ?? ""));
+      setStep((now) => (now.kind === "found" && !now.saving ? { ...now, link } : now));
+      setMore("asked");
+    } catch (err) {
+      if (gone.current) return;
+      setWrong(errorWords(err, say("PM couldn't look at that link.")));
+      setMore("offered");
     }
   }
 
@@ -67,7 +107,7 @@ export function SaveLinkDialog({
         by: link.by ?? "",
         note,
         text,
-        from: "paste",
+        from: page ? "browser" : "paste",
       });
       if (!gone.current) setStep({ kind: "done", saved });
     } catch (err) {
@@ -79,6 +119,8 @@ export function SaveLinkDialog({
 
   function another() {
     setTyped("");
+    setTitle("");
+    setText("");
     setNote("");
     setWrong(null);
     setStep({ kind: "asking", looking: false });
@@ -94,9 +136,11 @@ export function SaveLinkDialog({
   if (step.kind === "done")
     footer = (
       <>
-        <Button variant="tertiary" onClick={another}>
-          {say("Save another")}
-        </Button>
+        {!page && (
+          <Button variant="tertiary" onClick={another}>
+            {say("Save another")}
+          </Button>
+        )}
         <Button onClick={() => open(step.saved.document_id)}>{say("Open it")}</Button>
         <Button variant="primary" onClick={onClose}>
           {say("Done")}
@@ -120,7 +164,9 @@ export function SaveLinkDialog({
         ) : (
           <Button
             variant="primary"
-            disabled={saving || (step.link.saved !== null && note.trim() === "")}
+            disabled={
+              saving || more === "asking" || (step.link.saved !== null && note.trim() === "")
+            }
             onClick={() => void save(step.link)}
           >
             {saving ? say("Saving…") : step.link.saved ? say("Add the note") : say("Save")}
@@ -194,6 +240,22 @@ export function SaveLinkDialog({
                 {step.link.trouble !== null && (
                   <Callout tone="info">{TROUBLE[step.link.trouble]}</Callout>
                 )}
+                {page && more !== "asked" && ASKED_ANYTHING.has(step.link.site) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      disabled={saving || more === "asking"}
+                      onClick={() => void askTheSite(step.link.url)}
+                    >
+                      {more === "asking" ? say("Looking…") : say("Look at the link")}
+                    </Button>
+                    <span className="text-xs text-ink3">
+                      {step.link.site === "youtube"
+                        ? say("PM asks YouTube for the channel.")
+                        : say("PM opens the page once and takes its text.")}
+                    </span>
+                  </div>
+                )}
                 <Field label={say("Title")}>
                   {(a11y) => (
                     <Input
@@ -221,7 +283,7 @@ export function SaveLinkDialog({
               )}
             </Field>
             {step.link.saved === null && (
-              <Field label={say("What it says")} description={about(step.link)}>
+              <Field label={say("What it says")} description={about(step.link, page)}>
                 {(a11y) => (
                   <Textarea
                     {...a11y}
@@ -254,8 +316,22 @@ export function SaveLinkDialog({
   );
 }
 
+/** A page the browser handed over, which can come while any tab is open. */
+export function HandedPageDialog({ page, onClose }: { page: HandedPage; onClose: () => void }) {
+  const { openReaderById } = useReader();
+  return <SaveLinkDialog page={page} onClose={onClose} onOpen={openReaderById} />;
+}
+
+const ASKED_ANYTHING: ReadonlySet<ReadLink["site"]> = new Set(["page", "youtube"]);
+
 /** What the person may do about the words, which depends on what the site lets PM read. */
-function about(link: ReadLink): string {
+function about(link: ReadLink, page: HandedPage | undefined): string {
+  if (page && link.text === null)
+    return page.text
+      ? say("You marked this on the page. Add what else you want to find again.")
+      : say(
+          "Mark text on a page before you send it, and it comes along. You can also paste it here.",
+        );
   if (link.site === "youtube")
     return say(
       "YouTube doesn't let PM read more than the title and the channel. Paste the description or the transcript here, and you can search for it in PM.",

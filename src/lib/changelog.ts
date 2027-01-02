@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.508.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM is ready for a small browser extension that hands it a page. The extension follows once it is signed.",
+    ],
+  },
+  {
     version: "3.507.0-alpha",
     date: "2027-01-01",
     highlights: [

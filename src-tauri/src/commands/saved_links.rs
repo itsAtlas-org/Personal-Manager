@@ -71,14 +71,19 @@ fn has_it(conn: &Connection, url: &str) -> Result<Option<HasIt>> {
     }))
 }
 
-/// Find the link in `text` and ask its site what it is, unless it is in PM already.
+/// Find the link in `text` and, if `ask`, ask its site what it is, unless it is in PM already.
 #[tauri::command]
-pub async fn read_link(window: tauri::Window, app: AppHandle, text: String) -> Result<ReadLink> {
+pub async fn read_link(
+    window: tauri::Window,
+    app: AppHandle,
+    text: String,
+    ask: bool,
+) -> Result<ReadLink> {
     on_the_main_window(&window)?;
     let found = link_in(&text)?;
     let state = app.state::<AppState>();
     let saved = has_it(&*state.conn()?, &found.url)?;
-    if saved.is_some() {
+    if saved.is_some() || !ask {
         return Ok(ReadLink {
             url: found.url,
             site: found.site,

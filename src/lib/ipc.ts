@@ -2215,8 +2215,9 @@ export const addWhatsappChat = (
 export const discardWhatsappChats = (previewId: string) =>
   invoke<void>("discard_whatsapp_chats", { previewId });
 
-/** Find the link in `text` and ask its site what it is. Nothing is saved. */
-export const readLink = (text: string) => invoke<ReadLink>("read_link", { text });
+/** Find the link in `text` and, if `ask`, ask its site what it is. Nothing is saved. */
+export const readLink = (text: string, ask: boolean) =>
+  invoke<ReadLink>("read_link", { text, ask });
 
 /** Save a link as a document. A link that is saved already only takes the note. */
 export const saveLink = (link: LinkToSave) => invoke<SavedLink>("save_link", { link });
