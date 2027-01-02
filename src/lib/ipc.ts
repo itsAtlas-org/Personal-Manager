@@ -211,6 +211,7 @@ import type {
   ConnectedWrite,
   BeforeTurning,
   JoinedText,
+  PartedDocument,
   Turned,
   DocumentEditPolicy,
   DocumentLocation,
@@ -1332,6 +1333,15 @@ export const followOriginal = (docId: number) => invoke<void>("follow_original",
 
 /** The document stays in PM and the original where it is, and neither follows the other any more. */
 export const endDocumentLink = (docId: number) => invoke<void>("end_document_link", { docId });
+
+/** The documents that stay in step with files only this account reaches. `account` is its id, or a provider's
+ *  beginning of one ("gdrive:") for all its accounts. */
+export const documentsPartedBy = (account: string) =>
+  invoke<PartedDocument[]>("documents_parted_by", { account });
+
+/** Delete those of them that have no way to their originals now. Call it once the account is out. */
+export const deletePartedDocuments = (documentIds: number[]) =>
+  invoke<number>("delete_parted_documents", { documentIds });
 
 /** `mine`, which was typed on `was`, with what came from the original since. Null: it has no original. */
 export const joinDocumentText = (docId: number, was: string, mine: string) =>

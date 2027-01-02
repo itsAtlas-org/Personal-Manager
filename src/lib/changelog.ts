@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.502.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "When you disconnect Google Drive or OneDrive, PM asks what happens to its own documents that follow files there.",
+    ],
+  },
+  {
     version: "3.501.0-alpha",
     date: "2027-01-01",
     highlights: ["The page for linking a phone has moved from Settings to the Dev tab."],

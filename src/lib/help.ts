@@ -961,7 +961,13 @@ export const HELP: Record<string, HelpEntry> = {
   "document-linked": {
     title: say("In step with the original"),
     body: say(
-      "This document is PM's own and has an original in Google Drive or OneDrive. What you save here goes into the original, and PM looks there every ten minutes, and when you open it, for what others changed. If the same was changed on both sides, PM does what you chose in Settings, Connectors. Pictures you add here stay in PM, and with a Google Doc dividing lines too. Ending the link leaves both as they are, and PM never deletes the original.",
+      "This document is PM's own and has an original in Google Drive or OneDrive. What you save here goes into the original, and PM looks there every ten minutes, and when you open it, for what others changed. If the same was changed on both sides, PM does what you chose in Settings, Connectors. Pictures you add here stay in PM, and with a Google Doc dividing lines too. Ending the link leaves both as they are, and PM never deletes the original. When you disconnect the account, PM asks whether to keep this document.",
+    ),
+  },
+  "document-parted": {
+    title: say("PM documents of this account"),
+    body: say(
+      "These documents are PM's own, and each stays in step with a file in the account you are disconnecting. Keep them, and they stay in PM without following the files. Connect the account again later, and a document's page offers to bring the two in step again. Delete them, and they go from PM with everything only they have. Your files in the cloud stay either way.",
     ),
   },
   "document-view": {

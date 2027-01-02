@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.501.0-alpha"
+version = "3.502.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -44,6 +44,12 @@ debug = "line-tables-only"
 # of them moves, Rust is updated, the target folder is new. CI pays it on main (rust-cache.yml).
 [profile.dev.package."*"]
 opt-level = 1
+
+# PM's own crate in more, smaller pieces than the 16 Cargo makes of it. With its tests it is one crate, and
+# compiling that took more than the 15 GB of memory a computer like CI's has (2 January 2027). Releases are
+# built by the profile below and don't change.
+[profile.dev.package.pm]
+codegen-units = 256
 
 [profile.release]
 lto = "thin"

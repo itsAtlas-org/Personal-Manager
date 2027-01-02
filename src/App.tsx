@@ -184,6 +184,7 @@ import {
 } from "./lib/reviewProposals";
 import { whenAppOpens } from "./lib/appLock";
 import { onDocumentsLanded, resetDocumentFeed } from "./lib/documentFeed";
+import { useDocumentsLeft } from "./lib/documentWrites";
 import { subscribeUntilCleanup } from "./lib/subscribe";
 import { onTeardown } from "./lib/teardown";
 import { VaultJoin } from "./components/VaultJoin";
@@ -842,6 +843,7 @@ export default function App() {
       off();
     };
   }, [refreshReviewCount]);
+  useDocumentsLeft(() => void refreshReviewCount());
 
   // Re-read the conversation roster on the way INTO the Chats tab, for the same reason as the badge
   // above: it is the only thing that keeps the tab's per-project chat counts honest.

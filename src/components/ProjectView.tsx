@@ -58,7 +58,7 @@ import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
 import { useEntriesInProject } from "../lib/entryFiling";
 import { useWatching, watchItem, type WatchAsk } from "../lib/watching";
-import { useDocumentWrites, withWritten } from "../lib/documentWrites";
+import { useDocumentsLeft, useDocumentWrites, withWritten } from "../lib/documentWrites";
 import { editDocument } from "../lib/docEditor/shown";
 import {
   readMilestoneSort,
@@ -364,6 +364,8 @@ export function ProjectView({
       belongsHere(doc) ? withWritten(prev, doc) : prev.filter((d) => d.id !== doc.id),
     );
   });
+
+  useDocumentsLeft(refreshDocuments);
 
   useEffect(() => {
     // Load this project's documents and milestones. The chat session (App-owned) re-inits itself on
