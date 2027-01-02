@@ -332,7 +332,7 @@ export const HELP: Record<string, HelpEntry> = {
   "people-record": {
     title: say("A person's record"),
     body: say(
-      "Everything PM holds about this person, in sections you can fold. Empty sections are hidden; Add details opens one in the editor. Star and labels change straight away. Sources shows where the details came from. For each synced account, turning off In Google Contacts or In iCloud Contacts stops PM sending and receiving for this person; turning it on needs an account PM is sending for. If something isn't kept everywhere, PM says where it is, like In PM and Google, not iCloud. Show on map appears while a map mod that can show your people is running.",
+      "Everything PM holds about this person, in sections you can fold. Empty sections are hidden; Add details opens one in the editor. Star and labels change straight away. A photo comes from a linked account, and PM only reads it. Sources shows where the details came from. For each synced account, turning off In Google Contacts or In iCloud Contacts stops PM sending and receiving for this person; turning it on needs an account PM is sending for. If something isn't kept everywhere, PM says where it is, like In PM and Google, not iCloud. Show on map appears while a map mod that can show your people is running.",
     ),
   },
   "people-time": {
@@ -440,7 +440,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-contacts": {
     title: "Google Contacts",
     body: say(
-      "Brings your Google contacts into People. Copy once copies them and drops the sign-in. Keep in sync checks every 15 minutes while PM is open, and when you open People or return. Paused stops reading and sending but keeps the sign-in; turning it back on asks first if changes are waiting to be sent. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Photos and a few rare fields stay in Google. Reconnect means Google signed PM out; your people are safe. Google's People API must be on in your Cloud project.",
+      "Brings your Google contacts into People. Copy once copies them and drops the sign-in. Keep in sync checks every 15 minutes while PM is open, and when you open People or return. Paused stops reading and sending but keeps the sign-in; turning it back on asks first if changes are waiting to be sent. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Photos come along and are only read, never changed there. A few rare fields stay in Google. Reconnect means Google signed PM out; your people are safe. Google's People API must be on in your Cloud project.",
     ),
   },
   "settings-outlook-contacts": {

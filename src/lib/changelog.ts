@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.525.0-alpha",
+    date: "2027-01-01",
+    highlights: ["People show the photos of your Google, Apple and Outlook contacts."],
+  },
+  {
     version: "3.524.0-alpha",
     date: "2027-01-01",
     highlights: [

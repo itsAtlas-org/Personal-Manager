@@ -184,7 +184,7 @@ This is the whole list. Nothing else leaves the machine from PM itself.
 | What | Where it goes | What PM does there |
 | --- | --- | --- |
 | **Calendars** | The calendar's own service | Reads. Once you turn on editing for a Google, Outlook or iCloud account, it also sends the event changes you make |
-| **Google Contacts** | `people.googleapis.com`, and `openidconnect.googleapis.com` to ask which account signed in | Reads. Once you turn on sending for that account, it also writes the changes you make in PM ([more](#google-contacts)) |
+| **Google Contacts** | `people.googleapis.com`, and `openidconnect.googleapis.com` to ask which account signed in, and, without your sign-in, `*.googleusercontent.com` for the contacts' photos | Reads. Once you turn on sending for that account, it also writes the changes you make in PM ([more](#google-contacts)) |
 | **Apple (iCloud) contacts and calendars** | Apple's own hosts only: `contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to, with an app-specific password you made for PM | Reads. Once you turn on sending contacts, or editing calendars, it also writes the changes you make in PM ([more](#apple-icloud-contacts-and-calendar)) |
 | **iCloud Mail** | `imap.mail.me.com` | Changes only what you press or a rule you made says: a mail moved to a folder or marked read, a folder made |
 | **Outlook contacts** | Microsoft Graph, `graph.microsoft.com` | Reads, and asks for no permission to change them ([more](#outlook-contacts)) |
@@ -637,7 +637,8 @@ check" and is never overwritten. All of it goes through one sender, which in a d
 every change unless `PM_CONTACTS_WRITE_ALLOW` names one Google label, and then only contacts in it. A
 reply's body from Google never reaches an error message or a log: a failure shows a status and a
 fixed sentence, because Google can echo contact fields back in a refusal; the one exception is the
-"People API isn't turned on" answer, whose body is only Google's enable link. Contacts are third
+"People API isn't turned on" answer, whose body is only Google's enable link. A contact's photo is fetched from
+`https://*.googleusercontent.com` and nowhere else, without a sign-in and without following a redirect. Contacts are third
 parties' personal data: they live in the encrypted store, travel in every backup and export, and can
 be read by everyone who can open a shared vault; Google sync runs only on the profile that holds the
 account's sign-in. They never reach a mod or the connected-apps socket, but for the names and places a
@@ -721,6 +722,14 @@ database, a backup or a log, and a reply's body never reaches an error message o
 that lets PM give a permission back: Stop syncing and Copy once delete PM's copy, and you take PM off
 Microsoft's own list at account.live.com. The contacts are guarded as Google's and Apple's are
 (INVARIANTS.md I-40).
+
+### Photos of contacts
+
+PM reads the photos of the contacts in a linked account, and never changes one there. It asks
+only the provider itself: an address in a contact that points anywhere else is never asked, because whoever gave
+you that contact would learn your internet address, or could make PM ask something inside your network. PM keeps no file
+as it came: it draws the picture again, at most 512 pixels, without the place or anything else the camera wrote, and
+keeps it in the encrypted database. No model, mod or connected app is given one.
 
 ### Mail
 

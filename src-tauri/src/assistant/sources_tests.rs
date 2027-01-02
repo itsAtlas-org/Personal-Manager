@@ -302,7 +302,7 @@ const TABLES: &[(Table, &[&str])] = &[
     ),
     (
         Left("where contacts come from, and which are not the same person"),
-        &["label_sources", "person_sources", "person_distinct_pairs", "person_merges"],
+        &["label_sources", "person_sources", "person_distinct_pairs", "person_merges", "person_photos"],
     ),
     (
         Left("a calendar's own state at its service"),

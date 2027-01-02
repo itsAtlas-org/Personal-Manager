@@ -3330,6 +3330,26 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_person_merges_survivor ON person_merges(survivor_id);
     "#,
+    // v124: the photos of contacts (#1725, `people/photos.rs`, the only code that reads or writes them), each a
+    // small copy PM made. A row without a picture says that PM looked and there was none. No backfill.
+    //
+    // To renumber: as v106. Its own test finds it by the table's name.
+    r#"
+    CREATE TABLE person_photos (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        person_id   INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        provider    TEXT NOT NULL,              -- as in person_sources, like the next two
+        account     TEXT NOT NULL DEFAULT '',
+        external_id TEXT NOT NULL,
+        version     TEXT,                       -- the contact's, when PM looked; another one is a reason to look
+        mark        TEXT,                       -- names the picture there, so that the same is fetched once
+        changed_at  TEXT NOT NULL,              -- when the picture last became another one, ISO UTC
+        -- Last, and the larger one after the smaller: reading what stands behind a picture reads the picture.
+        small       BLOB,                       -- JPEG, at most photos::SMALL each way
+        picture     BLOB,                       -- the same, at most photos::LARGE
+        UNIQUE (person_id, provider, account, external_id)
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3450,6 +3470,7 @@ mod tests {
              DROP TABLE sync_clashes;
              DROP TABLE sync_aliases;
              DROP INDEX idx_mail_messages_with;
+             DROP TABLE person_photos;
              DROP TABLE person_merges;
              DROP TABLE task_people;
              DROP TABLE health_files;
@@ -3822,7 +3843,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 123,
+            version, 124,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3876,7 +3897,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118, the links a person saved v119, moods v120, moods entered in PM v121, the person's own places v122, people who were merged v123)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118, the links a person saved v119, moods v120, moods entered in PM v121, the person's own places v122, people who were merged v123, the photos of contacts v124)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7264,6 +7285,20 @@ mod tests {
             "INSERT ",
             "NOT NULL DEFAULT",
         ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// The photos of contacts: one new table.
+    #[test]
+    fn the_photos_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE person_photos"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE ").count(), 1);
+        for forbidden in ["UPDATE ", "INSERT ", "DROP ", "ALTER "] {
             assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }
     }

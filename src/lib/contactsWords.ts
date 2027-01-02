@@ -56,7 +56,7 @@ export const MODE_WORDS = {
   once: {
     label: say("Copy once"),
     detail: say(
-      "PM copies your Google contacts now and then lets go of the sign-in. Nothing in PM changes Google. Contact photos and a few rare fields stay in Google.",
+      "PM copies your Google contacts now and then lets go of the sign-in. Nothing in PM changes Google. A few rare fields stay in Google.",
     ),
   },
   live: {
@@ -152,7 +152,7 @@ const APPLE_MODE_WORDS = {
   once: {
     label: MODE_WORDS.once.label,
     detail: say(
-      "PM copies your iCloud contacts now and then deletes its copy of the password, unless your iCloud calendars or mail use it. Nothing in PM changes iCloud. Contact photos and a few rare fields stay in iCloud.",
+      "PM copies your iCloud contacts now and then deletes its copy of the password, unless your iCloud calendars or mail use it. Nothing in PM changes iCloud. A few rare fields stay in iCloud.",
     ),
   },
   live: {
@@ -169,7 +169,7 @@ const OUTLOOK_MODE_WORDS = {
   once: {
     label: MODE_WORDS.once.label,
     detail: say(
-      "PM copies your Outlook contacts now and then lets go of the sign-in. Nothing in PM changes Outlook. Contact photos and a few rare fields stay in Outlook.",
+      "PM copies your Outlook contacts now and then lets go of the sign-in. Nothing in PM changes Outlook. A few rare fields stay in Outlook.",
     ),
   },
   live: {

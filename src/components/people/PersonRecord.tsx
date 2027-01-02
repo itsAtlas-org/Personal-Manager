@@ -20,7 +20,7 @@ import { copyViaHost, openContextMenu } from "../../lib/contextMenu";
 import { meMenuItem } from "../../lib/personMenu";
 import { useRememberedFold } from "../../lib/foldPrefs";
 import { formatDate } from "../../lib/format";
-import { getPerson, updatePerson } from "../../lib/ipc";
+import { getPerson, personPhoto, updatePerson } from "../../lib/ipc";
 import { openLink } from "../../lib/linkFailure";
 import {
   formatPartial,
@@ -28,7 +28,7 @@ import {
   isLeapDayBirthday,
   LEAP_DAY_WORDS,
 } from "../../lib/partialDate";
-import { labelWords, personCircleBackground, personInitials } from "../../lib/people";
+import { labelWords } from "../../lib/people";
 import { chipNames } from "../../lib/peopleLabels";
 import { isChangedElsewhere, modelFromPerson, modelToDraft } from "../../lib/personDraft";
 import { loadPhoneLib, typePhone } from "../../lib/phoneNumber";
@@ -63,6 +63,7 @@ import { AddressPin } from "./AddressPin";
 import { ChangesToCheck } from "./ChangesToCheck";
 import { LabelChipName } from "./LabelChipName";
 import { LabelPicker } from "./LabelPicker";
+import { PersonCircle } from "./PersonCircle";
 import { PersonProjects } from "./PersonProjects";
 import { PersonTasks } from "./PersonTasks";
 import { SourcesSection } from "./SourcesSection";
@@ -200,13 +201,14 @@ export function PersonRecord({
       <header className="flex flex-col gap-3">
         {/* In a narrow pane the name, then the buttons, go on lines of their own. */}
         <div className="flex flex-wrap items-start gap-4">
-          <span
-            aria-hidden
-            style={{ background: personCircleBackground(ident) }}
-            className="grid h-14 w-14 shrink-0 place-items-center rounded-full text-lg font-semibold text-ink"
-          >
-            {personInitials(name)}
-          </span>
+          <PersonCircle
+            id={row.id}
+            ident={ident}
+            name={name}
+            photo={person ? person.photo : row.photo}
+            load={personPhoto}
+            className="h-14 w-14 text-lg"
+          />
           <div className="min-w-[min(100%,8rem)] flex-1">
             <h2 className="pm-person-name flex items-center gap-2 break-words font-head text-xl font-semibold text-ink">
               <span className="min-w-0 break-words">{name}</span>

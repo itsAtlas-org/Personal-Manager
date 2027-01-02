@@ -489,9 +489,10 @@ const DAV_OTHER_WRITE_METHOD =
 const DAV_ANY_VERSION = /if-match"\s*,\s*"\*/i;
 
 /** What the code that only reads Outlook contacts may not name (rule 11): another HTTP method, a request
- *  body, or the network library itself (less its `Url`, which only reads an address), since every read goes through `microsoft::authorized_read`. */
+ *  body, or the network library itself (less its `Url`, which only reads an address), since every read goes through `microsoft::authorized_read`
+ *  or, for a contact's photo, `authorized_read_picture`, both of which only GET. */
 const OUTLOOK_NEVER =
-  /"(?:PUT|DELETE|POST|PATCH)"|\.(?:put|delete|post|patch)\(|Method::(?:PUT|DELETE|POST|PATCH)\b|\breqwest\b(?!::Url;)|\bauthorized_(?!read\b)\w+/;
+  /"(?:PUT|DELETE|POST|PATCH)"|\.(?:put|delete|post|patch)\(|Method::(?:PUT|DELETE|POST|PATCH)\b|\breqwest\b(?!::Url;)|\bauthorized_(?!read(?:_picture)?\b)\w+/;
 
 /** A People API request plan in hand (it carries its own URL), and sending an authorised request. */
 const PLAN_USE = /\bpeople_google\b/;

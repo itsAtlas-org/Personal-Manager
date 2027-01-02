@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.524.0-alpha"
+version = "3.525.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -111,6 +111,9 @@ sqlite-vec = "0.1"
 # Random bytes for the generated DB encryption key + the OAuth PKCE verifier/state.
 getrandom = "0.4"
 hex = "0.4"
+# Makes PM's own small copy of a contact's photo (src/people/photos.rs), which is also what takes the place and
+# the camera out of it. Written in Rust; only the four kinds of picture that contacts have. MIT or Apache-2.0.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 # base64url for the PKCE S256 code challenge (Step 6 Google OAuth).
 base64 = "0.23"
 

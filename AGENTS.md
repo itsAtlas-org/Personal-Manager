@@ -292,11 +292,15 @@ release remain the open post-v1 work.
     `commands/contacts_microsoft.rs` (link, Copy once, stop, forget the links, read now; the sign-in is
     `microsoft_oauth_token_contacts::<email>` in the keychain, `Contacts.Read` alone),
     `people_microsoft/` (pure: a contact as Microsoft Graph gives it, read as a person) and
-    `contacts_sync/pass_microsoft.rs` (reading, through `microsoft::authorized_read`). The merge, the
+    `contacts_sync/pass_microsoft.rs` (reading, through `microsoft::authorized_read`, and a contact's photo
+    through `authorized_read_picture`). The merge, the
     matching and the answers are Google's code, by provider. Every contact folder is read, not only the
     first. A category is a label, by its name. `contacts_accounts::can_send` is false for it, so no
     switch, tick or answer in the UI offers to send (`canSendTo` in `lib/contactsProvider.ts`): sending
     needs its own consent, its own path in the fence and a new decision (INVARIANTS.md I-40).
+  - **Photos of contacts**, **read only** — `contacts_sync/photos.rs` asks after an account's pass, once for each
+    version of a contact, and only at the provider itself: an address in a contact that points anywhere else is
+    never asked. `people/photos.rs` draws the picture again, small, and keeps it in `person_photos`.
   - **Mail** — `mail/`: `imap/` (PM's own client: a list of commands, none of which deletes or sends),
     `gmail/` (Google's side: a client that only asks, its own pass, by history, and `change.rs`, the three
     changes filing can make; everything PM asks an account goes through its one `pace.rs`, which keeps it under

@@ -1984,6 +1984,12 @@ export const listPeople = (filter: PeopleFilter, query: string | null, sort: Peo
 /** One person with everything (also one in Trash). */
 export const getPerson = (id: number) => invoke<Person>("get_person", { id });
 
+/** The small photos of these people (at most 200), each as an address for an `<img>`. Who has none is left out. */
+export const peoplePhotos = (ids: number[]) => invoke<[number, string][]>("people_photos", { ids });
+
+/** One person's photo for their page. */
+export const personPhoto = (id: number) => invoke<string | null>("person_photo", { id });
+
 /** Add a person, with the order of their record if one was set. Resolves to their id. */
 export const createPerson = (draft: PersonDraft, order?: PersonOrder) =>
   invoke<number>("create_person", { draft, order });
