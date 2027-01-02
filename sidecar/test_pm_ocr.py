@@ -13,18 +13,22 @@ is 1 (CI installs the component; Hindi is always skipped without its model).
 Run: `python sidecar/test_pm_ocr.py` (or `just sidecar-test`).
 """
 
+import importlib
 import importlib.util
 import json
 import os
 import unittest
 from unittest import mock
 
-import pm_ocr
 import pm_sidecar as S
 
 _HAS_ARRAYS = all(importlib.util.find_spec(name) for name in ("numpy", "PIL"))
+# It needs numpy to be loaded at all.
+pm_ocr = importlib.import_module("pm_ocr") if _HAS_ARRAYS else None
 _REQUIRED = os.environ.get("PM_REQUIRE_OCR") == "1"
-_HAS_MODELS = pm_ocr.models_dir() is not None and importlib.util.find_spec("onnxruntime")
+_HAS_MODELS = (
+    _HAS_ARRAYS and pm_ocr.models_dir() is not None and importlib.util.find_spec("onnxruntime")
+)
 _PICTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pictures")
 
 
