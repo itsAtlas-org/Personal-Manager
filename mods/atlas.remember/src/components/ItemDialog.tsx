@@ -10,8 +10,10 @@ import { say } from "../../../../src/kit/lib/words";
 import { dayOfEvent } from "../recall/change";
 import { tidyLine, tidyText } from "../recall/line";
 import type { RememberStore } from "../recall/store";
-import { BACK_MOST, FRONT_MOST, NOTE_MOST } from "../recall/stored";
-import type { Coming, DateItem, Item, Person, Point } from "../recall/types";
+import { FRONT_MOST, NOTE_MOST } from "../recall/stored";
+import type { Coming, DateItem, Gap, Item, Person, Point, Steps } from "../recall/types";
+import { draftOf, NOTHING, writtenOf } from "../recall/write";
+import { CardFields } from "./CardFields";
 import { Choice } from "./Choice";
 import { DayField, type Chosen } from "./DayField";
 import { Field } from "./Field";
@@ -60,11 +62,16 @@ function Extra({
   );
 }
 
-export function PointDialog({ item, store, deck, onClose }: Common & { item: Point | null }) {
-  const [front, setFront] = useState(item?.front ?? "");
-  const [back, setBack] = useState(item?.back ?? "");
+/** A question with its answer, a sentence with gaps, or steps in their order. A new one here is a question: the page for
+ *  flashcards has the others. */
+export function CardDialog({
+  item,
+  store,
+  deck,
+  onClose,
+}: Common & { item: Point | Gap | Steps | null }) {
+  const [written, setWritten] = useState(item === null ? NOTHING : writtenOf(item));
   const [tried, setTried] = useState(false);
-  const point = { front: tidyLine(front, FRONT_MOST), back: tidyText(back, BACK_MOST) };
   return (
     <FormDialog
       title={item === null ? say("Something to know") : say("Change it")}
@@ -73,40 +80,14 @@ export function PointDialog({ item, store, deck, onClose }: Common & { item: Poi
       onClose={onClose}
       onSave={() => {
         setTried(true);
-        if (point.front === "") return;
-        if (item === null) store.addPoints(deck, [point]);
-        else store.editPoint(item.id, point);
+        const draft = draftOf(written);
+        if (draft === null) return;
+        if (item === null) store.addCard(deck, draft);
+        else store.editCard(item.id, draft);
         onClose();
       }}
     >
-      <Field
-        label={say("Question, word or point")}
-        fault={tried && point.front === "" ? say("Write what to ask you.") : null}
-      >
-        {(field) => (
-          <Input
-            {...field}
-            value={front}
-            maxLength={FRONT_MOST}
-            autoComplete="off"
-            onChange={(event) => setFront(event.target.value)}
-          />
-        )}
-      </Field>
-      <Field
-        label={say("Answer")}
-        about={say("Leave it empty for a point of a talk. You are then asked what comes when.")}
-      >
-        {(field) => (
-          <TextBox
-            {...field}
-            rows={3}
-            value={back}
-            maxLength={BACK_MOST}
-            onChange={(event) => setBack(event.target.value)}
-          />
-        )}
-      </Field>
+      <CardFields written={written} onChange={setWritten} tried={tried} />
     </FormDialog>
   );
 }

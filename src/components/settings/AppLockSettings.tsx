@@ -189,7 +189,7 @@ export function AppLockSettings({ status, onChanged, onError }: Props) {
             </p>
             <p>
               {say(
-                "PM also asks that it’s you before an export, a backup that you start or set up, before another app may read it, and before this lock is turned off. Your answer is good for two minutes.",
+                "PM also asks that it’s you before an export, a backup that you start or set up, before another app or device may read it, and before this lock is turned off. Your answer is good for two minutes.",
               )}
             </p>
             <p>

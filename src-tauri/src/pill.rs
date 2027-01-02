@@ -98,7 +98,7 @@ fn from_tauri(e: tauri::Error) -> Error {
 
 /// Under GTK a window that can't be resized is as large as what is in it, and a page never asks for less than
 /// it has. So there it can be resized, between one size and the same size.
-fn fit(pill: &WebviewWindow, size: LogicalSize<f64>) -> Result<()> {
+pub fn fit(pill: &WebviewWindow, size: LogicalSize<f64>) -> Result<()> {
     if cfg!(target_os = "linux") {
         let width = Some(LogicalUnit::new(size.width).into());
         let height = Some(LogicalUnit::new(size.height).into());
@@ -154,7 +154,7 @@ pub async fn stays_above() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn on_wayland() -> bool {
+pub fn on_wayland() -> bool {
     let set = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     set("WAYLAND_DISPLAY").is_some() && !set("GDK_BACKEND").is_some_and(|b| b.starts_with("x11"))
 }
@@ -172,7 +172,7 @@ async fn corner(pill: &WebviewWindow) -> Option<Corner> {
 }
 
 /// Put it where the person left it, or at the top of the screen PM is on.
-fn put(pill: &WebviewWindow, at: Option<Corner>, size: LogicalSize<f64>) -> Option<Corner> {
+pub fn put(pill: &WebviewWindow, at: Option<Corner>, size: LogicalSize<f64>) -> Option<Corner> {
     let app = pill.app_handle();
     let monitors = app.available_monitors().unwrap_or_default();
     let areas: Vec<_> = monitors

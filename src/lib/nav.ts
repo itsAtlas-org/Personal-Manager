@@ -49,6 +49,7 @@ export type CoreView =
   | "mail"
   | "people"
   | "documents"
+  | "moods"
   | "meetings"
   | "teach"
   | "mods"
@@ -174,6 +175,15 @@ export const CORE_NAV: readonly NavEntryDef[] = [
     helpId: "nav-documents",
     hideable: true,
     defaultShown: always,
+  },
+  // How each day was, entered here (#1729).
+  {
+    id: "moods",
+    label: say("Moods"),
+    source: "core",
+    helpId: "nav-moods",
+    hideable: true,
+    defaultShown: notMinimal,
   },
   // PM's own tab, switched on by a mod (#1271): the recorder is PM's, and the mod only says that it is wanted.
   {
@@ -782,7 +792,7 @@ export function navigateTarget(
     const read = readTarget(target);
     return read ? { kind: "open", target: read } : null;
   }
-  if (view === "calendar" || view === "meetings") return { kind: "view", view };
+  if (view === "calendar" || view === "meetings" || view === "moods") return { kind: "view", view };
   if (view === "pinboard") return { kind: "view", view: PINBOARD_VIEW };
   if (view.startsWith("mod:") && isNavIdShape(view)) return { kind: "view", view: view as ModView };
   return null;

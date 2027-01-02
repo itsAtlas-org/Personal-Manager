@@ -73,6 +73,7 @@ describe.each(THEMES)("in $system, $mode, $accent, contrast $contrast", (theme) 
     for (const ground of [c.land, c.sea]) {
       expect(contrast(c.route, ground)).toBeGreaterThanOrEqual(3);
       expect(contrast(c.saved, ground)).toBeGreaterThanOrEqual(3);
+      expect(contrast(c.own, ground)).toBeGreaterThanOrEqual(3);
     }
     const [low, middle, high] = c.heat.map((warm) => contrast(warm, c.land));
     expect(high).toBeGreaterThanOrEqual(3);

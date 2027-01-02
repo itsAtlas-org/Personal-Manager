@@ -96,6 +96,7 @@ pub mod secrets;
 pub mod store;
 pub mod suspend;
 pub mod tab;
+pub mod things;
 pub mod updater;
 pub mod voice;
 pub mod watchdog;

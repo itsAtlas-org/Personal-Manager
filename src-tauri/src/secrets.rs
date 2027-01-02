@@ -61,6 +61,8 @@ const ANTHROPIC_KEY: &str = "anthropic_api_key";
 const BRAVE_SEARCH_KEY: &str = "brave_search_api_key";
 /// The person's own ElevenLabs key (#1268), for turning speech into words. No model provider's either.
 const ELEVENLABS_KEY: &str = "elevenlabs_api_key";
+/// The key of the file that holds the user's voice (`crate::voice_profile`), a new one each time PM learns it.
+const VOICE_PROFILE_KEY: &str = "voice_profile_key";
 /// Optional bearer token for a user-configured local OpenAI-compatible endpoint (#297). Most
 /// loopback servers need none; a remote (LAN / Tailscale) one may. Kept in the keychain like every
 /// other credential — never handed to the webview, never in settings.
@@ -850,6 +852,20 @@ pub fn clear_elevenlabs_key() -> Result<()> {
     cache().delete_known(ELEVENLABS_KEY, BUNDLED)
 }
 
+/// What opens the user's voice. Without it that is gone for good.
+pub fn get_voice_profile_key() -> Result<Option<Secret>> {
+    Ok(present(get(VOICE_PROFILE_KEY)?))
+}
+
+pub fn set_voice_profile_key(value: &str) -> Result<()> {
+    set(VOICE_PROFILE_KEY, value)
+}
+
+/// An error, never a quiet `Ok`, when PM can't tell that it is gone.
+pub fn clear_voice_profile_key() -> Result<()> {
+    cache().delete_known(VOICE_PROFILE_KEY, BUNDLED)
+}
+
 /// The bearer token for a user-configured local endpoint, if one was set. A blank stored value reads
 /// as absent (matching the OpenRouter keys), so a saved-then-cleared token doesn't send `Bearer `.
 pub fn get_local_llm_endpoint_token() -> Result<Option<Secret>> {
@@ -1441,6 +1457,7 @@ const FIXED_KEYS: &[&str] = &[
     ANTHROPIC_KEY,
     BRAVE_SEARCH_KEY,
     ELEVENLABS_KEY,
+    VOICE_PROFILE_KEY,
     LOCAL_LLM_ENDPOINT_TOKEN,
     DB_KEY,
     BACKUP_PASSPHRASE,

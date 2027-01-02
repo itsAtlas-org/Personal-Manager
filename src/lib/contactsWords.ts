@@ -85,13 +85,13 @@ export const CONTACTS_BLURB = say(
 
 /** Beside the sending switch, always showing. */
 export const CONSENT_NOTE = say(
-  "Google will ask to let PM see, edit, download and permanently delete your contacts. PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies, job titles and schools, birthdays and other dates, relatives, labels, stars, notes and custom fields. Relation to you, where you met, where they are now, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from Google Contacts”, and only deletes a Google label when you delete that label in PM or merge it with another.",
+  "Google will ask to let PM see, edit, download and permanently delete your contacts. PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies, job titles and schools, birthdays and other dates, relatives, labels, stars, notes and custom fields. Relation to you, where you met, where they are now, how often to be in touch, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from Google Contacts”, and only deletes a Google label when you delete that label in PM or merge it with another.",
 );
 
 /** The same for an Apple account. Its note also says what iCloud has no box for: those are never
  *  written there as something else. */
 export const APPLE_CONSENT_NOTE = say(
-  "PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies and job titles, birthdays and other dates, relatives, notes and, while you keep lists in sync, labels. iCloud has no box for stars, schools, former names or custom fields, so those stay in PM, as do a second company or nickname, a job that has ended, when a job began, and a date with no day. Relation to you, where you met, where they are now, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from iCloud Contacts”, and only deletes an iCloud list when you delete that label in PM or merge it with another.",
+  "PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies and job titles, birthdays and other dates, relatives, notes and, while you keep lists in sync, labels. iCloud has no box for stars, schools, former names or custom fields, so those stay in PM, as do a second company or nickname, a job that has ended, when a job began, and a date with no day. Relation to you, where you met, where they are now, how often to be in touch, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from iCloud Contacts”, and only deletes an iCloud list when you delete that label in PM or merge it with another.",
 );
 
 /** The note beside the sending switch, for a provider. */

@@ -57,9 +57,11 @@ import { ChangesToCheck } from "./ChangesToCheck";
 import { LabelChipName } from "./LabelChipName";
 import { LabelPicker } from "./LabelPicker";
 import { PersonProjects } from "./PersonProjects";
+import { PersonTasks } from "./PersonTasks";
 import { SourcesSection } from "./SourcesSection";
 import { ClosingLine, HeaderNotes, OwnNote, StoredNote, StoredWhereProvider } from "./StoredNotes";
 import { PersonTimeLine } from "./TimeThere";
+import { usePersonTasks } from "./usePersonTasks";
 import { YouBadge } from "./YouBadge";
 import { gateOf, NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
 import { say, sayAs, sayCommas } from "../../kit/lib/words";
@@ -416,7 +418,7 @@ function RecordSection({
   count,
   children,
 }: {
-  id: SectionId | "projects" | "sources";
+  id: SectionId | "projects" | "tasks" | "sources";
   /** The user's own record words some titles differently. */
   isMe?: boolean;
   count?: number;
@@ -426,9 +428,11 @@ function RecordSection({
   const title =
     id === "projects"
       ? say("Projects")
-      : id === "sources"
-        ? say("Sources")
-        : sectionTitle(id, isMe);
+      : id === "tasks"
+        ? say("Open tasks")
+        : id === "sources"
+          ? say("Sources")
+          : sectionTitle(id, isMe);
   return (
     <section aria-label={title} className="pm-person-section">
       <Collapsible title={title} open={open} onOpenChange={setOpen} meta={count}>
@@ -470,6 +474,7 @@ function Sections({
     ) : (
       name
     );
+  const tasks = usePersonTasks(person.id, trashed);
   const has = (id: SectionId) => sectionHasContent(person, id);
   // Beside each row that is on the map, and no other: one that ended, or a place they moved on from, has
   // no pin to open (`Person.on_map`).
@@ -706,6 +711,13 @@ function Sections({
         {person.projects.length > 0 && <OwnNote />}
       </RecordSection>
 
+      {/* Only when there are some: people are put on a task in the task. */}
+      {tasks.length > 0 && (
+        <RecordSection id="tasks" count={tasks.length}>
+          <PersonTasks tasks={tasks} today={today} run={run} onOpenProject={onOpenProject} />
+        </RecordSection>
+      )}
+
       {!trashed && offers.length > 0 && (
         <div>
           <Popover
@@ -884,7 +896,7 @@ function ContactLine({ d, action }: { d: PersonDetail; action?: ReactNode }) {
           copyViaHost(
             shown,
             name === d.value
-              ? copiedWords(d.kind)
+              ? copiedWords(d.kind === "web" && href === null ? "custom" : d.kind)
               : name.startsWith("+")
                 ? say("Phone number copied")
                 : say("Username copied"),

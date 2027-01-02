@@ -262,7 +262,7 @@ async fn change_vault(
 }
 
 /// Whether this account is the open vault's owner, as [`require_vault_owner`] reads it.
-pub(super) fn owns_vault(app: &AppHandle) -> bool {
+pub(crate) fn owns_vault(app: &AppHandle) -> bool {
     vault::resolve(app)
         .ok()
         .and_then(|r| vault::load_meta(&r.vault_root).ok().flatten())

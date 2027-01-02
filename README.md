@@ -28,6 +28,8 @@ download can be a little behind it. What each version brought is in the app, und
 - **Connects to where your files already are.** Google Drive, OneDrive, folders on your computer
   and iCloud Drive (on a Mac or a PC). PM indexes what is inside and follows changes. It can keep
   encrypted copies, so that cloud files open without the internet too.
+- **Brings your Notion over.** Choose the file that Notion exports, and its pages and databases become
+  documents of your own, with their links, lists, tables and pictures.
 - **Opens and edits documents.** Word files, Google Docs, PDFs, slides and sheets look like the
   files they are. Word files, Google Docs and text files can be changed in PM and are saved back
   where they live, once you allow that for the account.
@@ -97,6 +99,7 @@ things are in a folder on your computer, and the code is open.
 | **Keys and sign-ins** | In your system's keychain. A key you type for a mod is the one exception: it is in the encrypted database |
 | **Your documents** | Markdown files you can open with any program. PM encrypts them too if you turn on **Encrypt your files too** or share the vault with a passphrase; otherwise your system's disk encryption protects them, so turn that on |
 | **Backups** | One file locked with your passphrase, to Proton Drive, Google Drive, a folder or a USB drive. Nobody can open it without the passphrase, us included |
+| **App lock** | Off until you turn it on. PM then asks for Windows Hello, Touch ID or your system's own check, and locks itself after a while and when your computer sleeps or locks. It asks again before an export, a backup you start, or a new connected app or phone. It guards the window; it is no second password on the data |
 | **Leaving PM** | Export everything as plain Markdown at any time |
 
 **What leaves your computer.** By itself, PM looks for updates and fetches the signed list of mods

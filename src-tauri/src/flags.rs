@@ -35,7 +35,7 @@
 //! set (see [`crate::briefing`]); chat grounding follows in a later PR.
 //!
 //! **Assertion/resolution (PR3):** [`resolve`] closes a flag and records WHICH path did it —
-//! `assertion` is a deliberate user vouch (the `resolve_flag` command), `detection` a machine verdict
+//! `assertion` is a deliberate user vouch (a yes to `assistant::changes::Change::ResolveFlag`), `detection` a machine verdict
 //! that stays HITL-gated. On conflict assertion outranks detection, and re-detection can never
 //! un-resolve or clobber a vouched flag (decision 2). Resolution is durable STATE the render layer
 //! reads, not a delete: a resolved `prepare-ahead` (with its artifact link) is *consumed* by an active
@@ -177,7 +177,7 @@ fn row_to_flag(r: &rusqlite::Row) -> rusqlite::Result<Flag> {
     })
 }
 
-/// One flag by id, or `None` if the id is unknown. The `resolve_flag` command reads the freshly
+/// One flag by id, or `None` if the id is unknown. [`assert_done_in`] reads the freshly
 /// resolved row back through this to return it to the frontend; the tests use it too.
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Flag>> {
     Ok(conn
@@ -415,7 +415,7 @@ pub fn describe_active(conn: &Connection, today: &str, zone: Tz) -> Result<Vec<F
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FocusRoute {
     /// The user stated one visible flag is done → the matched candidate's id + label. The frontend
-    /// confirms, then calls `resolve_flag` (the assertion path). Only a flag actually in the candidate
+    /// says yes to it as a change (`commands::ask_about_focus_line`). Only a flag actually in the candidate
     /// set is ever returned — a hallucinated id degrades to [`FocusRoute::Unclear`].
     Resolve { flag_id: i64, label: String },
     /// The user stated a durable, cross-instance preference ("stop nagging me so early") → a draft the
@@ -974,7 +974,7 @@ pub fn resolve(
     Ok(())
 }
 
-/// Assert a flag done — the user-vouch entry point behind the `resolve_flag` command — and CENTRALISE
+/// Assert a flag done — what the user's yes does ([`assert_done_in`]) — and CENTRALISE
 /// the underlying fact in one transaction. A milestone-anchored `deadline-approaching`/`overdue` flag
 /// and the milestone it hangs off are the *same* truth: crossing the flag off also marks that milestone
 /// `met` ([`milestones::set_state`]), so the project view, the governing-status derivation
@@ -986,6 +986,7 @@ pub fn resolve(
 /// Returns the resolved [`Flag`] plus the milestone id it wrote through to (`None` for a calendar flag
 /// or an unparseable/stale anchor), so the command layer can bump that project's activity exactly as a
 /// direct milestone edit does. Errors only when the flag id is unknown (the resolve matched no row).
+#[cfg(test)]
 pub fn assert_done(
     conn: &Connection,
     id: i64,

@@ -34,6 +34,29 @@ export function useDocumentWrites(fn: Heard): void {
   useEffect(() => onDocumentWritten((doc, copyOf) => latest.current(doc, copyOf)), []);
 }
 
+const leaving = new Set<() => void>();
+
+/** Documents may have left PM with the account they came from. Settings lies over a list that stays open. */
+export function announceLeft(): void {
+  leaving.forEach((l) => l());
+}
+
+export function onDocumentsLeft(fn: () => void): () => void {
+  leaving.add(fn);
+  return () => {
+    leaving.delete(fn);
+  };
+}
+
+/** `onDocumentsLeft` for a component: `fn` may be a new function at each render. */
+export function useDocumentsLeft(fn: () => void): void {
+  const latest = useRef(fn);
+  useEffect(() => {
+    latest.current = fn;
+  });
+  useEffect(() => onDocumentsLeft(() => latest.current()), []);
+}
+
 /** `list` with `doc` in it: in place of its old row, or first, where the newest go. */
 export function withWritten(list: Document[], doc: Document): Document[] {
   return list.some((d) => d.id === doc.id)

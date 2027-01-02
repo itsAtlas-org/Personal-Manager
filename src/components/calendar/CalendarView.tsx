@@ -71,9 +71,11 @@ import {
   overlayTab,
   useCalendarOverlays,
 } from "../../lib/calendarOverlays";
+import { readShowMoods, useMoodDays, useMoodTint, writeShowMoods } from "../../lib/moodDays";
 import type { ModView } from "../../lib/nav";
 import { takersOf, type AddToMod } from "../../lib/addToMod";
-import { markOwnEvents, modMarks } from "../../lib/ownEvents";
+import { layBirthdays, personOfOverlay, useBirthdays, whoseBirthday } from "../../lib/birthdays";
+import { drawnSource, markOwnEvents, modMarks } from "../../lib/ownEvents";
 import { milestoneOverlayEvents, taskOverlayEvents } from "../../lib/runway";
 import {
   hideFinished,
@@ -179,6 +181,8 @@ import {
   eventDaySpan,
   ghostAfterRead,
   isDraftEvent,
+  BIRTHDAY_CALENDAR_ID,
+  isBirthdayOverlay,
   isMilestoneEvent,
   isModEvent,
   isOverlayEvent,
@@ -202,6 +206,7 @@ import {
   pinboardColor,
   sourceColors,
   sourceShapeIndex,
+  birthdayColor,
   taskColor,
   useSameDateAcrossZones,
   useTheme,
@@ -231,12 +236,14 @@ import { CalendarsPopover } from "./CalendarsPopover";
 import { DeleteEventDialog } from "./edit/DeleteEventDialog";
 import { EventEditor } from "./edit/EventEditor";
 import { NewEventEditor, type CopyOf, type CreateHandover } from "./edit/NewEventEditor";
+import { CalendarFileDialog } from "./edit/CalendarFileDialog";
 import { CopyOpening } from "./edit/CopyOpening";
 import { QuickCreatePopover, type LeftDraft } from "./edit/QuickCreatePopover";
 import { WriteNotices } from "./edit/WriteNotices";
 import { MoveFlow } from "./edit/MoveFlow";
 import { useMoveDrops } from "./edit/useMoveDrops";
 import {
+  chooseFile,
   dropMilestone,
   noteSeriesNotice,
   undoLatest,
@@ -245,6 +252,7 @@ import {
   useEventWrites,
   useMilestones,
   useMirrorReads,
+  type PickedFile,
 } from "./edit/useEventWrites";
 import { overlayShown, sayAgain, useCalendarGesture } from "./useCalendarGesture";
 import { useEventMenu } from "./useEventMenu";
@@ -419,6 +427,8 @@ interface CalendarViewProps {
    *  opens it itself, the pop-out asks the main window to (`showInMainWindow`). Without it the names
    *  are plain text. */
   onOpenPerson?: (uid: string) => void;
+  /** The address book can be changed from this window: the main one. The pop-out opens the person. */
+  changesPeople?: boolean;
   /** Open Settings at the time zone, from the notice that PM's "today" follows another zone. The
    *  pop-out has no Settings, so it gets the notice without the button. */
   onOpenTimeZoneSettings?: () => void;
@@ -452,6 +462,7 @@ export function CalendarView({
   asked,
   onAskedTaken,
   onOpenPerson,
+  changesPeople = false,
   onOpenTimeZoneSettings,
 }: CalendarViewProps) {
   const { system, accent, colorblind } = useTheme();
@@ -462,6 +473,7 @@ export function CalendarView({
   // Read, drawn where one was just dropped, and moved, beside the other writes (#1362).
   const { milestones, moving: movingMilestones, load: loadMilestones } = useMilestones();
   const overlays = useCalendarOverlays();
+  const birthdays = useBirthdays();
   const [tasks, setTasks] = useState<Task[]>(() => cachedTasks);
   const [stacks, setStacks] = useState<TaskStack[]>(() => cachedStacks);
   const [archived, setArchived] = useState<Set<string>>(() => cachedArchived);
@@ -481,6 +493,10 @@ export function CalendarView({
   const [hidden, setHidden] = useState<Set<string>>(() => readHidden());
   const [view, setView] = useState<CalendarViewMode>(() => readView(AVAILABLE_VIEWS, DEFAULT_VIEW));
   const [textTable, setTextTable] = useState(readTextTable);
+  // Month and Year in the colour of each day's mood: a choice in Options, off at first.
+  const moodDays = useMoodDays();
+  const [showMoods, setShowMoods] = useState(readShowMoods);
+  const tintOf = useMoodTint(moodDays, showMoods);
   const [agendaMode, setAgendaMode] = useState<AgendaMode>(() => readAgendaMode());
   // What Options can hide, remembered on this device: the Agenda's done items (Runway and List), all
   // but the all-day events (All | All-day, in Month, Year, the List and the Runway's strips) and the
@@ -1077,6 +1093,17 @@ export function CalendarView({
   // with one but no calendar to take an event, what offers it says why.
   const targets = useMemo(() => (overview ? createTargets(overview) : null), [overview]);
   const canTakeEvents = overview?.accounts.some((a) => isEditableProvider(a.provider)) ?? false;
+  // A calendar file being brought in (#1493): picked first, in the system's own window, so nothing of
+  // PM's shows behind it and a pick called off leaves no trace.
+  const [fileIn, setFileIn] = useState<PickedFile | null>(null);
+  const choosingFile = useRef(false);
+  const bringInFile = useCallback(async () => {
+    if (choosingFile.current) return;
+    choosingFile.current = true;
+    const picked = await chooseFile();
+    choosingFile.current = false;
+    if (picked && aliveRef.current) setFileIn(picked);
+  }, []);
   // What the zone strip needs to offer a column (keep home): the saved zones, this computer's, and
   // "home" from the first Google account's primary calendar. The tab draws only a skeleton until
   // the first read of the calendar list lands, so the offer never names the zone left and then the
@@ -1382,6 +1409,7 @@ export function CalendarView({
       if (calendarId === MILESTONE_CALENDAR_ID) return milestoneColor(system, colorblind);
       if (calendarId === PINBOARD_CALENDAR_ID) return pinboardColor(system, colorblind);
       if (calendarId === TASK_CALENDAR_ID) return taskColor(system, colorblind);
+      if (calendarId === BIRTHDAY_CALENDAR_ID) return birthdayColor(system, colorblind);
       return mods.get(calendarId) ?? map.get(calendarId) ?? "var(--ink4)";
     };
   }, [overview, overlays, system, accent, colorblind]);
@@ -1482,13 +1510,16 @@ export function CalendarView({
     // A move being asked about, saved, or landed and not yet read back is drawn where it was
     // dropped. After the dedup: before it, the moved copy's key would change, and the other
     // account's copy would come back at the old time.
-    const shown = markOwnEvents(
+    const marked = markOwnEvents(
       applyPending(
         markDeclined(out, copies, (id) => address.get(id) ?? null),
         writes.moves,
       ),
       markOf,
     );
+    // Birthdays before the overlays: a person's goes by what the calendars have of them already.
+    const laid = layBirthdays(marked, birthdays, hidden, loadWindow.start, loadWindow.end);
+    const shown = [...laid.events, ...laid.drawn];
     // PM's own overlays and the mods' ride on top, each toggleable like a calendar via the same `hidden` set.
     // Their events carry a null uid + a unique calendar_id, so they skip the dedup and hide filter
     // cleanly.
@@ -1502,6 +1533,8 @@ export function CalendarView({
     milestoneEvents,
     modEvents,
     markOf,
+    birthdays,
+    loadWindow,
     taskEvents,
     writes.hiddenIds,
     writes.removalIds,
@@ -1726,6 +1759,11 @@ export function CalendarView({
         if (m) onOpenProject?.(m.project_name);
         return;
       }
+      if (isBirthdayOverlay(ev)) {
+        const person = personOfOverlay(ev, birthdays);
+        if (person) onOpenPerson?.(person.uid);
+        return;
+      }
       if (isTaskEvent(ev)) {
         const id = taskIdOfEvent(ev);
         const t = tasks.find((x) => x.id === id);
@@ -1734,7 +1772,7 @@ export function CalendarView({
       }
       setEventPopup({ ev, anchor });
     },
-    [quickOpen, milestones, tasks, overlays, onOpenProject, onOpenMod],
+    [quickOpen, milestones, tasks, overlays, birthdays, onOpenProject, onOpenMod, onOpenPerson],
   );
   // The right-click menu of every event drawn, one handler on the root below (useEventMenu).
   const onEventMenu = useEventMenu({
@@ -1750,6 +1788,8 @@ export function CalendarView({
     onOpenProject,
     overlays,
     onOpenMod,
+    birthdays,
+    onOpenPerson,
     addToMod,
     quickOpen,
     announce,
@@ -2247,6 +2287,7 @@ export function CalendarView({
             <MonthView
               text
               cursor={cursor}
+              tintOf={tintOf}
               events={kindsVisible}
               colorOf={colorOf}
               onFocusDate={onFocusDate}
@@ -2260,6 +2301,7 @@ export function CalendarView({
             <YearView
               text
               cursor={cursor}
+              tintOf={tintOf}
               events={kindsVisible}
               onSelectDay={onSelectYearDay}
               onFocusDate={onFocusDate}
@@ -2316,6 +2358,7 @@ export function CalendarView({
         return (
           <MonthView
             cursor={cursor}
+            tintOf={tintOf}
             events={kindsShown}
             colorOf={colorOf}
             shapeOf={shapeOf}
@@ -2339,6 +2382,7 @@ export function CalendarView({
         return (
           <YearView
             cursor={cursor}
+            tintOf={tintOf}
             events={kindsVisible}
             onSelectDay={onSelectYearDay}
             onFocusDate={onFocusDate}
@@ -2420,12 +2464,18 @@ export function CalendarView({
           onToggleHideDone,
           eventKinds,
           onEventKindsChange,
+          showMoods: moodDays.length > 0 ? showMoods : null,
+          onToggleMoods: () => {
+            setShowMoods(!showMoods);
+            writeShowMoods(!showMoods);
+          },
         }}
         add={{
           google: canTakeEvents,
           createReason,
           onCreate: () => startCreate("full"),
           onQuickCreate: () => startCreate("quick"),
+          onBringIn: () => void bringInFile(),
           onCreateTask: () => setTaskEditing({ defaults: newTaskDefaults(dayToAddOn(new Date())) }),
           onNewWindow: runwayShown ? () => setWindowEdit({ window: null }) : undefined,
           onNewZone: zoneColumnsDrawn ? openZoneMenu : undefined,
@@ -2549,7 +2599,9 @@ export function CalendarView({
           anchor={eventPopup.anchor}
           pickProject={eventPopup.pickProject}
           calendar={overview?.calendars.find((c) => c.id === popupEvent.calendar_id) ?? null}
-          color={colorOf(popupEvent.calendar_id)}
+          color={colorOf(drawnSource(popupEvent))}
+          birthday={whoseBirthday(popupEvent, birthdays)}
+          changesPeople={changesPeople}
           onClose={() => setEventPopup(null)}
           closeRef={popoverCloseRef}
           onOpenProject={
@@ -2649,6 +2701,21 @@ export function CalendarView({
           role={overview?.calendars.find((c) => c.id === copying.calendar_id)?.access_role ?? null}
           onReady={(copy) => onCopyReady(copying, copy)}
           onClose={() => setCopying(null)}
+        />
+      )}
+      {fileIn && targets && (
+        <CalendarFileDialog
+          first={fileIn}
+          targets={targets}
+          calendarId={defaultTarget(targets, readLastCreate())?.calendar.id ?? null}
+          hidden={hidden}
+          colorOf={colorOf}
+          shapeOf={shapeOf}
+          onBroughtIn={() => void onRefresh()}
+          onClose={() => {
+            setFileIn(null);
+            focusBackToCreate();
+          }}
         />
       )}
       {creating?.mode === "full" && overview && targets && (

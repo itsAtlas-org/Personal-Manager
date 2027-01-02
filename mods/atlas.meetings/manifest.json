@@ -2,7 +2,7 @@
   "id": "atlas.meetings",
   "name": "Meetings",
   "description": "Record a meeting and get a document with what was said. The words are worked out on your computer unless you choose otherwise.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "apiVersion": {
     "min": "1.9",
     "target": "1.9"
@@ -27,7 +27,7 @@
       {
         "id": "meetings-after",
         "title": "What you get",
-        "body": "One document with what was said and the time beside it, waiting to be reviewed like any other new document. Speech models make mistakes, so check names and figures.\nWith \"Say who spoke\" on, a call has a label for each side: You, and Others for whoever this computer plays. To tell those apart, or people in one room, download the model below that switch: the others are then Speaker 1, Speaker 2 and so on. It runs on your computer, and PM keeps nobody's voice.\nOpen the document and press \"Name them\" to say who they are. PM offers the people on the calendar event of that time, and you check them before you save.\nTick \"Write a summary too\" and your Background AI model puts one at the top, with what was decided and what is to be done.\nThe sound is deleted as soon as the document is there, unless you tick \"Keep the sound\"."
+        "body": "One document with what was said and the time beside it, waiting to be reviewed like any other new document. Speech models make mistakes, so check names and figures.\nWith \"Say who spoke\" on, a call has a label for each side: You, and Others for whoever this computer plays. To tell those apart, or people in one room, download the model below that switch: the others are then Speaker 1, Speaker 2 and so on. It runs on your computer, and PM keeps nothing of their voices.\nOpen the document and press \"Name them\" to say who they are. PM offers the people on the calendar event of that time, and you check them before you save.\nTick \"Write a summary too\" and your Background AI model puts one at the top, with what was decided and what is to be done.\nThe sound is deleted as soon as the document is there, unless you tick \"Keep the sound\"."
       },
       {
         "id": "meetings-others",

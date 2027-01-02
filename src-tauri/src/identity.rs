@@ -3,7 +3,7 @@
 
 //! "Is it you?", asked again while PM is open, before what somebody at an unlocked computer could do the
 //! most harm with: taking data out (an export, a backup, files without encryption), letting another app read
-//! PM, and loosening the app lock itself.
+//! PM, whose voice PM listens to, and loosening the app lock itself.
 //!
 //! [`confirm`] is the one way to ask. A command that does such a thing calls it before it does anything else,
 //! so no page can go around it. It asks only while the app lock is on and works here ([`crate::applock`]):
@@ -31,12 +31,14 @@ pub enum What {
     Export,
     /// Make a backup, or choose where backups go, when, and what opens them.
     Backup,
-    /// Let another app on this computer read PM.
+    /// Let another app on this computer, or another device, read PM.
     ConnectApp,
     /// Turn the app lock off, or have PM lock itself less.
     LoosenLock,
     /// Give up encryption of the files, or let others open the vault.
     OpenVault,
+    /// Teach PM another voice, or have it stop telling voices apart.
+    Voice,
     /// Give the vault a new key, which leaves no way back to what was deleted.
     CleanUp,
 }
@@ -143,7 +145,11 @@ mod tests {
     #[test]
     fn what_takes_data_out_or_lets_others_in_asks_first() {
         let asks = "identity::confirm(";
-        let files: [(&str, &[&str]); 8] = [
+        let files: [(&str, &[&str]); 10] = [
+            (
+                include_str!("commands/linked.rs"),
+                &["linked_invite", "linked_join"],
+            ),
             (
                 include_str!("commands/export.rs"),
                 &["export_all_data", "export_plaintext_markdown"],
@@ -182,6 +188,15 @@ mod tests {
                     "move_vault",
                     "link_vault_account",
                     "clean_up_vault",
+                ],
+            ),
+            (
+                include_str!("commands/own_voice.rs"),
+                &[
+                    "begin_learning_voice",
+                    "set_only_my_voice",
+                    "forget_my_voice",
+                    "remove_own_voice",
                 ],
             ),
             (include_str!("settings.rs"), &["set_app_lock"]),

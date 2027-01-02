@@ -88,7 +88,7 @@ export interface DictationHostProps {
 }
 
 export function DictationHost({ dictation, settings }: DictationHostProps) {
-  const { now, trouble, words, unsent, tidied } = useSyncExternalStore(
+  const { now, trouble, words, unsent, tidied, others } = useSyncExternalStore(
     dictation.subscribe,
     dictation.state,
   );
@@ -175,6 +175,16 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
     <Sign handle={handle} className="gap-2">
       {busy && <Loudness level={now.phase === "listening" ? now.level : 0} />}
       <span className="min-w-0">{now.hint ?? saying(now)}</span>
+      {now.saying && (
+        // The newest of it, as much as there is room for. A screen reader reads what gets into the box.
+        <span
+          aria-hidden="true"
+          title={say("PM checks whose voice this is before it writes it down.")}
+          className="flex max-w-56 justify-end overflow-hidden whitespace-nowrap text-ink3"
+        >
+          <span>{now.saying}</span>
+        </span>
+      )}
       {now.phase !== "ending" && (
         <Button
           variant="tertiary"
@@ -233,11 +243,12 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
         </Beside>
       )}
       {beside && why && <Beside field={beside}>{why}</Beside>}
-      {(words || unsent || (!beside && (sign || why))) && (
+      {(words || unsent || others || (!beside && (sign || why))) && (
         <div className="pointer-events-none fixed inset-x-2 bottom-4 z-[60] flex flex-col items-center gap-2">
           {!beside && sign}
           {!beside && why}
           {unsent && <Unsent why={unsent.why} dictation={dictation} />}
+          {others && <SomebodyElse {...others} host={host} dictation={dictation} />}
           {words && <Unplaced text={words} dictation={dictation} />}
         </div>
       )}
@@ -360,6 +371,55 @@ function Unsent({ why, dictation }: { why: string; dictation: Dictation }) {
           {say("Try again")}
         </Button>
         <Button size="xs" variant="tertiary" onClick={() => dictation.giveUp()}>
+          {say("Dismiss")}
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+/** What isn't in the box, because PM took it for another voice. PM is wrong now and then, so the user has the
+ *  last word. */
+function SomebodyElse({
+  texts,
+  field,
+  unsure,
+  host,
+  dictation,
+}: {
+  texts: string[];
+  field: Field;
+  unsure: boolean;
+  host: React.RefObject<HTMLElement | null>;
+  dictation: Dictation;
+}) {
+  /** The words go to where the cursor was, and the keyboard with them when it was on a button here. */
+  const answer = (what: () => void) => {
+    if (host.current?.contains(document.activeElement) && field.isConnected) field.focus();
+    what();
+  };
+  return (
+    <div
+      role="status"
+      className="pm-paper pointer-events-auto flex max-w-[34rem] flex-col gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel p-3 text-sm text-ink shadow-lg"
+    >
+      <span className="text-xs text-ink3">
+        {unsure
+          ? say("Left out, because PM couldn’t check whose voice it is")
+          : say("Left out, because it didn’t sound like you")}
+      </span>
+      <span className="max-h-40 select-text overflow-y-auto [overflow-wrap:anywhere]">
+        {texts.map((text, i) => (
+          <span key={i} className="block">
+            {text}
+          </span>
+        ))}
+      </span>
+      <span className="flex justify-end gap-2">
+        <Button size="xs" variant="secondary" onClick={() => answer(dictation.thatWasMe)}>
+          {say("That was me")}
+        </Button>
+        <Button size="xs" variant="tertiary" onClick={() => answer(dictation.leaveOut)}>
           {say("Dismiss")}
         </Button>
       </span>

@@ -32,6 +32,7 @@ use crate::identity::{self, What};
 use crate::people::dupes::DupesReport;
 use crate::people::export::{ExportDone, ExportScope, TableRow};
 use crate::people::import::{ImportOptions, ImportPreview, ImportResult};
+use crate::people::in_touch::{Every, Mail};
 use crate::people::meet::{EventGuests, MeetingAnswer, MeetingAnswered, OwedMeeting, PersonRef};
 use crate::people::merge::{MergeChoices, MergeDone, MergePreview};
 use crate::people::order::PersonOrder;
@@ -62,10 +63,36 @@ pub fn list_people(
 
 /// One person with everything (also one in Trash, so the Trash list can open them).
 #[tauri::command]
-pub fn get_person(window: tauri::Window, state: State<'_, AppState>, id: i64) -> Result<Person> {
+pub fn get_person(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<Person> {
     require_people_window(&window)?;
     let conn = state.conn()?;
-    people::get_person(&conn, id)
+    let mut person = people::get_person(&conn, id)?;
+    if person.in_touch.is_some() {
+        let mail = mail_with(&window, &app, &conn, Some(id))?;
+        person.in_touch = people::in_touch::of(&conn, id, &mail)?;
+    }
+    Ok(person)
+}
+
+/// When there was last a mail with those the user keeps in touch with (I-47): the day and nothing else of any
+/// mail, in PM's main window and for the vault's owner alone, as every read of mail. Anybody else gets none.
+fn mail_with(
+    window: &tauri::Window,
+    app: &AppHandle,
+    conn: &rusqlite::Connection,
+    of: Option<i64>,
+) -> Result<Mail> {
+    if super::mail::require_own_mail(window, app).is_err() {
+        return Ok(Mail::default());
+    }
+    Mail::look(conn, of, |addresses| {
+        crate::mail::store::last_with(conn, addresses, None)
+    })
 }
 
 /// Find people for Ctrl K and the pickers. Never returns anyone in Trash.
@@ -217,6 +244,57 @@ pub fn star_people(
     drop(conn);
     people::announce_changed(&app);
     Ok(changed)
+}
+
+// --- keeping in touch (main window) ------------------------------------------------------------------------------
+
+/// Who it is time to be in touch with, the longest overdue first (#1689). Worked out now: nothing is stored
+/// about it and nothing fires.
+#[tauri::command]
+pub fn people_to_reach(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<people::in_touch::ReachOut>> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let mail = mail_with(&window, &app, &conn, None)?;
+    people::in_touch::reach_out(&conn, &mail)
+}
+
+/// Say how often to be in touch with people (`P6W`), or (absent) that it doesn't matter. Returns how many
+/// changed.
+#[tauri::command]
+pub fn keep_in_touch(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    every: Option<Every>,
+) -> Result<usize> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let changed = people::in_touch::keep(&conn, &ids, every)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(changed)
+}
+
+/// Not now: ask about this person again after `wait` (`P1W`). Returns the day.
+#[tauri::command]
+pub fn put_off_reaching(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    wait: Every,
+) -> Result<String> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let until = people::in_touch::put_off(&conn, id, wait)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(until)
 }
 
 // --- "This is me" (main window) ----------------------------------------------------------------------------------
@@ -1013,6 +1091,9 @@ mod tests {
         ("restore_people", Tier::Main),
         ("delete_people_now", Tier::Main),
         ("star_people", Tier::Main),
+        ("people_to_reach", Tier::Main),
+        ("keep_in_touch", Tier::Main),
+        ("put_off_reaching", Tier::Main),
         ("people_me_prompt", Tier::Main),
         ("choose_people_me", Tier::Main),
         ("dismiss_people_me_prompt", Tier::Main),
@@ -1073,6 +1154,7 @@ mod tests {
         "people_table_rows",
         "list_timeline",
         "people_me_prompt",
+        "people_to_reach",
     ];
 
     /// The shipped part of this file, and each command's body in it (name, body).

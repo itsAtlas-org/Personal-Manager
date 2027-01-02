@@ -82,7 +82,17 @@ const shown = (p: NavPlacement, ctx: NavContext = STANDARD) =>
 
 // The hand-written sidebar this replaced, in its order, with its gates, then the Mods tab (spec
 // §1.13), which sits after Teach and before Dev.
-const BEFORE = ["focus", "chat", "calendar", "people", "documents", "teach", SPARE, "mods"];
+const BEFORE = [
+  "focus",
+  "chat",
+  "calendar",
+  "people",
+  "documents",
+  "moods",
+  "teach",
+  SPARE,
+  "mods",
+];
 
 describe("resolveNav: the default", () => {
   it("is the sidebar as it was, for Standard and Power", () => {
@@ -93,7 +103,7 @@ describe("resolveNav: the default", () => {
   it("leaves the learning tools and the Map out on Minimal, as teachVisible/mapVisible did", () => {
     const r = resolveNav(WITH_SPARE, NONE, MINIMAL);
     expect(ids(r.shown)).toEqual(["focus", "chat", "calendar", "people", "documents", "mods"]);
-    expect(ids(r.dormant)).toEqual(["teach", SPARE]);
+    expect(ids(r.dormant)).toEqual(["moods", "teach", SPARE]);
     expect(r.hidden).toEqual([]);
   });
 
@@ -148,6 +158,7 @@ describe("resolveNav: placement", () => {
       "focus",
       "chat",
       "people",
+      "moods",
       "teach",
       SPARE,
       "mods",
@@ -156,7 +167,15 @@ describe("resolveNav: placement", () => {
 
   it("drops hidden entries from the sidebar but keeps them to offer", () => {
     const r = resolveNav(WITH_SPARE, { hidden: [SPARE, "chat"], pinned: [] }, STANDARD);
-    expect(ids(r.shown)).toEqual(["focus", "calendar", "people", "documents", "teach", "mods"]);
+    expect(ids(r.shown)).toEqual([
+      "focus",
+      "calendar",
+      "people",
+      "documents",
+      "moods",
+      "teach",
+      "mods",
+    ]);
     expect(ids(r.hidden)).toEqual(["chat", SPARE]);
   });
 
@@ -215,13 +234,14 @@ describe("resolveNav: the user's order", () => {
       "chat",
       "people",
       "documents",
+      "moods",
       "teach",
       SPARE,
     ]);
   });
 
   it("puts a tab it doesn't list after the ones it does: a mod installed since, Dev turned on", () => {
-    const order = ["mods", "focus", "chat", "calendar", "people", "documents", "teach"];
+    const order = ["mods", "focus", "chat", "calendar", "people", "documents", "moods", "teach"];
     const r = resolveNav(
       [...WITH_SPARE, ...mods],
       { hidden: [], pinned: [], order },
@@ -247,7 +267,16 @@ describe("resolveNav: the user's order", () => {
   it("keeps a hidden or dormant tab's slot, so it comes back where it was", () => {
     const order = ["teach", "documents", "focus", "chat", "calendar", "people"];
     const hidden = { hidden: ["documents"], pinned: [], order };
-    expect(shown(hidden)).toEqual(["teach", "focus", "chat", "calendar", "people", SPARE, "mods"]);
+    expect(shown(hidden)).toEqual([
+      "teach",
+      "focus",
+      "chat",
+      "calendar",
+      "people",
+      "moods",
+      SPARE,
+      "mods",
+    ]);
     expect(ids(resolveNav(WITH_SPARE, hidden, STANDARD).hidden)).toEqual(["documents"]);
     const back = showEntry(hidden, "documents", WITH_SPARE, STANDARD);
     expect(shown(back).slice(0, 2)).toEqual(["teach", "documents"]);
@@ -347,6 +376,7 @@ describe("moveEntry", () => {
       "chat",
       "calendar",
       "people",
+      "moods",
       "teach",
       SPARE,
       "mods",
@@ -355,7 +385,18 @@ describe("moveEntry", () => {
       hidden: [],
       pinned: [],
       // Dev too, though developer mode is off: it keeps a slot for when it comes back.
-      order: ["focus", "documents", "chat", "calendar", "people", "teach", SPARE, "mods", "dev"],
+      order: [
+        "focus",
+        "documents",
+        "chat",
+        "calendar",
+        "people",
+        "moods",
+        "teach",
+        SPARE,
+        "mods",
+        "dev",
+      ],
     });
   });
 
@@ -431,6 +472,7 @@ describe("moveEntry", () => {
       "focus",
       "chat",
       "people",
+      "moods",
       "teach",
       SPARE,
     ]);
@@ -818,6 +860,7 @@ describe("navMenuItems", () => {
       "x Calendar",
       "x People",
       "x Documents",
+      "x Moods",
       "x Teach",
       "- Spare",
       "x Mods (fixed)",

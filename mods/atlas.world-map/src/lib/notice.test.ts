@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { area, spot, status, travels } from "../testing";
+import { OWN, area, spot, status, travels } from "../testing";
 import { FIRST_VIEW } from "../map/view";
 import { noticeFor } from "./notice";
 import { CODE, PmError, type Area } from "./pm";
@@ -23,6 +23,8 @@ const say = (over: Partial<MapState>, isListOpen = false) =>
       peopleProblem: null,
       travels: null,
       travelsProblem: null,
+      own: null,
+      ownProblem: null,
       year: null,
       saved: [],
       savedList: null,
@@ -60,6 +62,21 @@ describe("why there is no line and no hotspot", () => {
     });
     expect(say({ ...shown, travelsProblem: new PmError("No.", CODE.permissionOff) })?.text).toMatch(
       /isn't allowed to see where you've been.*Mods tab/,
+    );
+  });
+});
+
+describe("why none of their own places is there", () => {
+  it("is said while they are shown, and what to do about it", () => {
+    expect(say({ own: [] })).toBeNull();
+    expect(say({ showOwn: true })?.text).toBe("Looking up your places…");
+    expect(say({ showOwn: true, own: [] })?.text).toMatch(/Add them in the Teach tab/);
+    expect(say({ showOwn: true, own: OWN })).toBeNull();
+    const ownProblem = new PmError("No.");
+    expect(say({ showOwn: true, ownProblem })?.action?.label).toBe("Try again");
+    const notAllowed = new PmError("No.", CODE.permissionOff);
+    expect(say({ showOwn: true, ownProblem: notAllowed })?.text).toMatch(
+      /isn't allowed to see your places.*Mods tab/,
     );
   });
 });
@@ -136,9 +153,12 @@ describe("the one line under the map", () => {
     expect(say({ ...held, showSpots: true, travels: TRAVELS })?.text).toBe(
       "Streets aren't streamed while your travels are shown, so no one learns which streets you know.",
     );
+    expect(say({ ...held, showOwn: true, own: OWN })?.text).toBe(
+      "Streets aren't streamed while your places are shown, so no one learns which streets are yours.",
+    );
     // PM couldn't be told that nobody is shown any more.
     expect(say(held)).toEqual({
-      text: "PM still holds streets back, because people or your travels were shown. If trying again is no use, open this tab again.",
+      text: "PM still holds streets back, because people, your travels or your places were shown. If trying again is no use, open this tab again.",
       action: { does: "retry", label: "Try again" },
     });
   });

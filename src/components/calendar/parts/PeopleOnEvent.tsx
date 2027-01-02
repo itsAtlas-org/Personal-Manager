@@ -48,6 +48,7 @@ export function PersonChip({
   note,
   onOpen,
   onRemove,
+  removeLabel = say("Take {name} off this event", { name }),
   disabled = false,
 }: {
   name: string;
@@ -55,6 +56,8 @@ export function PersonChip({
   note?: string;
   onOpen?: () => void;
   onRemove: () => void;
+  /** What the way off is called, where it isn't an event the person is on. */
+  removeLabel?: string;
   disabled?: boolean;
 }) {
   return (
@@ -74,7 +77,7 @@ export function PersonChip({
       {note && <span className="shrink-0 text-ink3">{note}</span>}
       <button
         type="button"
-        aria-label={say("Take {name} off this event", { name })}
+        aria-label={removeLabel}
         disabled={disabled}
         onClick={onRemove}
         className="shrink-0 px-0.5 text-ink3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent-text"

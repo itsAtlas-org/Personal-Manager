@@ -12,6 +12,7 @@ import {
   connectPm,
   getComing,
   getStored,
+  listThings,
   PmAnswerError,
   PmError,
   setFocus,
@@ -66,6 +67,21 @@ it("PM's own sentence is what a refusal says", async () => {
   ]);
   pm.answer("focus.panel.set", {});
   expect(await failure(setFocus([]))).toBeInstanceOf(PmAnswerError);
+});
+
+it("takes from PM's assistant only orders it can read", async () => {
+  const orders = [
+    { id: "a", next: "2027-03-09" },
+    { id: "b", on: "2027-03-09", paused: true },
+  ];
+  const pm = await memoryPm({ answers: { "assistant.things.set": { orders } } });
+  const things = [{ id: "a", title: "A", next: "2027-03-02" }];
+  expect(await listThings(things)).toEqual(orders);
+  expect(pm.of("assistant.things.set")[0].args).toEqual({ things });
+  for (const bad of [{}, { orders: [{}] }, { orders: [{ id: "a", next: "soon" }] }]) {
+    pm.answer("assistant.things.set", bad);
+    expect(await failure(listThings([]))).toBeInstanceOf(PmAnswerError);
+  }
 });
 
 it("knows the tab from the panel on Focus", async () => {
