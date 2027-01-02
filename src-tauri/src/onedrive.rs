@@ -984,7 +984,15 @@ pub async fn fetch_body(
                 item.id
             );
             let downloaded = microsoft::authorized_get_bytes(token_key, &url, MAX_FILE_BYTES).await;
-            convert_downloaded_binary(state, "pm-onedrive-", &item.name, downloaded, how).await
+            convert_downloaded_binary(
+                state,
+                "pm-onedrive-",
+                &item.name,
+                &item.mime_type,
+                downloaded,
+                how,
+            )
+            .await
         }
     }
 }

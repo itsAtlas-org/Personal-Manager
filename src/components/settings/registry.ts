@@ -492,10 +492,10 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             id: "sec-search-files",
             label: say("Your files"),
             hint: say(
-              "Search language, scanned PDFs, Google Sheets, and what PM keeps of your files",
+              "Search language, scanned PDFs, photos, Google Sheets, and what PM keeps of your files",
             ),
             keywords: sayToFind(
-              "search language english multilingual embeddings rerank reindex index files scan scanned pdf ocr google sheets rows keep words text copy connected privacy",
+              "search language english multilingual embeddings rerank reindex index files scan scanned pdf photo picture ocr google sheets rows keep words text copy connected privacy",
             ),
           },
           {

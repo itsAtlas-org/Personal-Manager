@@ -235,6 +235,37 @@ pub fn photo_markdown(
     }
 }
 
+/// The fewest letters and digits that make a photo's text worth a document of its own. Below that it is a
+/// sign in the background, or a pattern the text recognition took for letters.
+const FEWEST_LETTERS: usize = 10;
+
+/// The body of a photo in a connected account or a watched folder, made like an imported one's
+/// ([`photo_markdown`]), or `None` when there is no text to speak of in it. Only from what is in the file
+/// itself, never from its name: PM reads the same file again under other names (a download, its copy), and
+/// has to come to the same text, which the passages are cut from.
+pub fn connected_photo_markdown(photo: &ImageAnalysis) -> Option<String> {
+    let text = photo.ocr_text.trim();
+    // A Chinese sign says about as much as three letters do.
+    let letters: usize = text
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| if c >= '\u{2e80}' { 3 } else { 1 })
+        .sum();
+    if letters < FEWEST_LETTERS {
+        return None;
+    }
+    Some(match photo.capture_date.as_deref() {
+        Some(date) => photo_markdown(
+            PhotoSourceType::CameraRoll,
+            date,
+            // As degrees: which town is near hangs on a list that changes, and isn't in the file.
+            &(photo.lat.zip(photo.lon)).map_or(Taken::Unsaid, |(lat, lon)| Taken::At(lat, lon)),
+            text,
+        ),
+        None => format!("{TEXT_HEADING}\n\n{text}\n"),
+    })
+}
+
 /// Recover the OCR text from a rebuilt photo body — everything under the "## Text" heading. None when
 /// the photo had no OCR (no Text section). Mirrors [`photo_markdown`].
 pub fn ocr_text_from_body(body: &str) -> Option<String> {
@@ -396,6 +427,36 @@ mod tests {
         assert!(bare.contains("Photo captured 2026-03-12."));
         assert!(!bare.contains("## Text"));
         assert_eq!(ocr_text_from_body(&bare), None);
+    }
+
+    #[test]
+    fn a_connected_photo_is_worth_a_document_only_with_text() {
+        let photo = |text: &str, date: Option<&str>| ImageAnalysis {
+            ocr_text: text.into(),
+            ocr_ran: true,
+            capture_date: date.map(str::to_string),
+            lat: date.map(|_| 55.95),
+            lon: date.map(|_| -3.19),
+            ..Default::default()
+        };
+        let body = |text, date| connected_photo_markdown(&photo(text, date));
+        assert_eq!(
+            body("Invoice total 42.00 ", None).as_deref(),
+            Some("## Text\n\nInvoice total 42.00\n")
+        );
+        let dated = body("Invoice total 42.00", Some("2026-03-12")).unwrap();
+        assert!(
+            dated.contains("Photo captured 2026-03-12, near 55.95"),
+            "{dated}"
+        );
+        assert_eq!(
+            ocr_text_from_body(&dated).as_deref(),
+            Some("Invoice total 42.00")
+        );
+        for nothing in ["", "STOP", "i | l - . l", "出口"] {
+            assert_eq!(body(nothing, Some("2026-03-12")), None, "{nothing}");
+        }
+        assert!(body("会议室在二楼", None).is_some());
     }
 
     #[test]

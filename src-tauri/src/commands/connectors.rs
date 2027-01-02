@@ -888,6 +888,7 @@ async fn text_of_copy(
                     &state,
                     "pm-drive-",
                     &name,
+                    &copy.mime,
                     Ok(copy.bytes),
                     &how,
                 )
@@ -1039,20 +1040,29 @@ pub struct IndexOnlyFetch {
 }
 
 /// Fetch an index-only document's full body live from its source, for the reader. When the source can't give
-/// it, it is the text PM keeps, or that of PM's copy of the file. Of a scan it is always the kept text, where
-/// there is one: reading the pages takes a second or more each. Also reports whether the stored chunk offsets still
+/// it, it is the text PM keeps, or that of PM's copy of the file. Of a scan or a photo it is always the kept
+/// text, where there is one: reading a page takes a second or more. Also reports whether the stored chunk offsets still
 /// index this exact body, so the chunk overlay can decide between drawing and offering a Re-index.
 #[tauri::command]
 pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexOnlyFetch> {
     let state = app.state::<AppState>();
     let (kept, scanned, how, instead) = {
         let conn = state.conn()?;
-        let scanned = conn
-            .prepare_cached("SELECT heading FROM chunks WHERE document_id = ?1 AND kind = 'leaf'")?
-            .query_map(params![doc_id], |r| r.get::<_, Option<String>>(0))?
-            .flatten()
-            .flatten()
-            .any(|heading| page_of(&heading).is_some());
+        let read_by: Option<String> = conn.query_row(
+            "SELECT read_by FROM documents WHERE id = ?1",
+            params![doc_id],
+            |r| r.get(0),
+        )?;
+        // The pages say it of a scan from before PM noted who read a file.
+        let scanned = crate::readers::took_ocr(read_by.as_deref())
+            || conn
+                .prepare_cached(
+                    "SELECT heading FROM chunks WHERE document_id = ?1 AND kind = 'leaf'",
+                )?
+                .query_map(params![doc_id], |r| r.get::<_, Option<String>>(0))?
+                .flatten()
+                .flatten()
+                .any(|heading| page_of(&heading).is_some());
         (
             kept_text::text_of(&conn, doc_id)?,
             scanned,

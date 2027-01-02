@@ -85,15 +85,32 @@ pub(crate) fn line(by: &[Reader]) -> String {
     each.join(", ")
 }
 
-/// Whether a reader that took part has got better since. `ocr`: text recognition is there and wanted.
-/// Without it a file it has read is not "better read" by reading it again, it would lose that text.
-pub(crate) fn has_got_better(read_by: Option<&str>, ocr: bool) -> bool {
-    has_got_better_than(read_by, ocr, Reader::version)
+/// In which pictures the text can be read, and is wanted: both are `false` without text recognition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Pictures {
+    /// The scanned pages of a PDF.
+    pub scans: bool,
+    pub photos: bool,
 }
 
-fn has_got_better_than(read_by: Option<&str>, ocr: bool, version: impl Fn(Reader) -> u32) -> bool {
-    // A name or a number this build doesn't know is a newer one's, and nothing here is better.
-    let parts: Vec<(Reader, u32)> = read_by
+/// Whether a reader that took part has got better since. A file whose pictures aren't `seen` now is not
+/// "better read" by reading it again, it would lose that text.
+pub(crate) fn has_got_better(read_by: Option<&str>, seen: Pictures) -> bool {
+    has_got_better_than(read_by, seen, Reader::version)
+}
+
+/// Whether text recognition took part.
+pub(crate) fn took_ocr(read_by: Option<&str>) -> bool {
+    took_part(&parts(read_by), Reader::Ocr)
+}
+
+fn took_part(parts: &[(Reader, u32)], reader: Reader) -> bool {
+    parts.iter().any(|(r, _)| *r == reader)
+}
+
+/// What [`line`] wrote, without a name or a number this build doesn't know: that is a newer one's.
+fn parts(read_by: Option<&str>) -> Vec<(Reader, u32)> {
+    read_by
         .unwrap_or_default()
         .split(',')
         .filter_map(|part| {
@@ -101,8 +118,21 @@ fn has_got_better_than(read_by: Option<&str>, ocr: bool, version: impl Fn(Reader
             let reader = Reader::ALL.into_iter().find(|r| r.name() == name)?;
             Some((reader, number.parse().ok()?))
         })
-        .collect();
-    if !ocr && parts.iter().any(|(reader, _)| *reader == Reader::Ocr) {
+        .collect()
+}
+
+fn has_got_better_than(
+    read_by: Option<&str>,
+    seen: Pictures,
+    version: impl Fn(Reader) -> u32,
+) -> bool {
+    let parts = parts(read_by);
+    let is_seen = if took_part(&parts, Reader::Photo) {
+        seen.photos
+    } else {
+        seen.scans
+    };
+    if took_part(&parts, Reader::Ocr) && !is_seen {
         return false;
     }
     parts.iter().any(|(reader, was)| *was < version(*reader))
@@ -123,18 +153,22 @@ mod tests {
     #[test]
     fn only_what_a_better_reader_read_is_read_again() {
         let now = |r: Reader| if r == Reader::Ocr { 2 } else { 1 };
-        let better = |by: &str, ocr| has_got_better_than(Some(by), ocr, now);
+        let seen = |scans, photos| Pictures { scans, photos };
+        let better = |by: &str, all| has_got_better_than(Some(by), seen(all, all), now);
         assert!(better("convert 1, ocr 1", true));
         assert!(better("photo 1, ocr 1", true));
         assert!(!better("convert 1", true));
         assert!(!better("convert 1, ocr 2", true));
         // It would come back without the text of its scanned pages.
         assert!(!better("convert 1, ocr 1", false));
+        let photo =
+            |photos: bool| has_got_better_than(Some("photo 1, ocr 1"), seen(!photos, photos), now);
+        assert!(photo(true) && !photo(false));
         // A newer PM's, a person's, and one from before.
         for other in ["ocr 3", "seer 1", "", "ocr", "ocr one"] {
             assert!(!better(other, true), "{other}");
         }
-        assert!(!has_got_better_than(None, true, now));
+        assert!(!has_got_better_than(None, seen(true, true), now));
     }
 
     #[test]

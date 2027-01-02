@@ -49,6 +49,7 @@ Two rules that fall out of the classes:
 | `chunks_fts` | derived | FTS5 index over chunk text. |
 | `chunk_words` | derived | FTS5 index without a text over the passages of connected files (v101, `kept_text.rs`, I-10), one row on each `chunks.id`. Filled when a file is read at its source, so a rebuild needs the source and no model call (text recognition for scans runs on this computer). In a `.pmbackup`, in no export. |
 | `document_texts` | derived | What PM keeps of each connected file (v101): which of the three choices it was read with, the version at the source, and the packed text if the person keeps it. The source has the text, so another computer reads its own. In a `.pmbackup`, in no export. |
+| `looks_without_text` | derived | Photos and scans in connected accounts and watched folders that were looked at and have no text (v118), so that they are not fetched and looked at every time. Only hashes of the address, the version and who looked. Rebuilt by looking again. |
 | `conversations` | truth | Chat titles and project scope. The turn text is authoritatively in the vault; this row is not recomputable from it alone. |
 | `messages` | truth | Bodies mirror the vault, but `citations`, `retrieved_chunk_ids` and `model` exist only here. |
 | `chat_sessions` | derived | Session↔document mapping, rolling summary, cursors, last prompt size. Re-derivable — but regenerating the summary is a **billable** model call. |

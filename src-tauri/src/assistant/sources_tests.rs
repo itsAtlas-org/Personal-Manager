@@ -356,6 +356,10 @@ const TABLES: &[(Table, &[&str])] = &[
         &["tracked_sources", "tracked_rows"],
     ),
     (
+        Left("photos that were looked at and have no words: hashes only"),
+        &["looks_without_text"],
+    ),
+    (
         Left("a mod's own notes on a document, which no other mod sees either"),
         &["mod_doc_data"],
     ),

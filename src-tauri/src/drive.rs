@@ -3213,7 +3213,15 @@ pub async fn fetch_body(
                 keys.as_deref(),
             )
             .await;
-            convert_downloaded_binary(state, "pm-drive-", &file.name, downloaded, how).await
+            convert_downloaded_binary(
+                state,
+                "pm-drive-",
+                &file.name,
+                &file.mime_type,
+                downloaded,
+                how,
+            )
+            .await
         }
         FetchPlan::Sheet => {
             let rows = if how.sheet_rows {
@@ -3404,7 +3412,7 @@ pub async fn text_of(
             &String::from_utf8_lossy(&bytes),
             &[Reader::Plain],
         )),
-        _ => convert_downloaded_binary(state, "pm-drive-", name, Ok(bytes), how).await,
+        _ => convert_downloaded_binary(state, "pm-drive-", name, mime, Ok(bytes), how).await,
     }
 }
 

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.497.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Photos with words in them are found in Google Drive, OneDrive and watched folders too.",
+    ],
+  },
+  {
     version: "3.496.0-alpha",
     date: "2027-01-01",
     highlights: ["Reading the text in photos needs a download of 40 MB instead of 205."],
