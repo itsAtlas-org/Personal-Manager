@@ -652,6 +652,7 @@ class AnalyzeImageTest(unittest.TestCase):
         self.assertEqual(out["ocr_text"], "")
         self.assertEqual((out["width"], out["height"]), (12, 8), "dimensions still read")
 
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy not installed")
     def test_the_reader_loads_the_models_of_the_package_and_fetches_none(self):
         # Its models come with the package, checked against the lock. A package without them, or
         # none at all, is a broken component: never a model to fetch.
@@ -746,6 +747,9 @@ def _fake_fastembed(captured, builtins=_FASTEMBED_090_RERANKERS):
     }
 
 
+@unittest.skipUnless(
+    all(importlib.util.find_spec(name) for name in ("numpy", "PIL")), "numpy/Pillow not installed"
+)
 class DescribeImageTest(unittest.TestCase):
     """What a photo shows. The model itself is 280 MB and not here: what is around it is."""
 
