@@ -66,6 +66,7 @@ import type {
   MoodDiary,
   MoodDraft,
   MoodEntry,
+  MoodQuestion,
   HealthSource,
   KeptHealthFile,
   MailAccount,
@@ -2557,6 +2558,17 @@ export const changeMoodChoices = (change: MoodChange) =>
 /** Makes the activities and words from another app the ones to pick in PM. With `only`, without those that PM
  *  came with. */
 export const takeOverMoods = (only: boolean) => invoke<MoodDiary>("take_over_moods", { only });
+
+/** When PM asks how the day was, "HH:MM". Null while it doesn't. */
+export const moodReminder = () => invoke<string | null>("mood_reminder");
+export const setMoodReminder = (at: string | null) => invoke<void>("set_mood_reminder", { at });
+
+/** The day without a mood that PM may ask about now. Null when there is nothing to ask. */
+export const moodQuestion = () => invoke<MoodQuestion | null>("mood_question");
+export const answerMoodQuestion = (day: string, step: number) =>
+  invoke<void>("answer_mood_question", { day, step });
+/** Takes the small window with the question away: `later` brings it back in an hour. */
+export const closeMoodQuestion = (later: boolean) => invoke<void>("close_mood_question", { later });
 
 /** Takes out what came from one service's files, and the files of it that PM keeps. */
 export const removeHealthFiles = (kind: HealthSource) =>

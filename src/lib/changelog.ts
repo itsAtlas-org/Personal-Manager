@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.515.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can ask how your day was, every day at a time you choose. Turn it on in Moods.",
+    ],
+  },
+  {
     version: "3.514.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -21,6 +21,7 @@ import { Button, Callout, Explain, cn } from "../ui";
 import { MoodCalendar, type Shown } from "./MoodCalendar";
 import { MoodChoicesDialog } from "./MoodChoicesDialog";
 import { MoodDayPanel } from "./MoodDayPanel";
+import { MoodReminder } from "./MoodReminder";
 
 export function MoodsView() {
   const todayKey = dayKey(useNowTick());
@@ -103,18 +104,20 @@ export function MoodsView() {
               shown === "month" && "lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]",
             )}
           >
-            <MoodCalendar
-              className={shown === "month" ? "lg:sticky lg:top-5" : undefined}
-              shown={shown}
-              onShown={setShown}
-              at={at}
-              onAt={setAt}
-              today={today}
-              selected={selected}
-              onSelect={setSelected}
-              entries={all.data ?? []}
-              words={diary.data?.choices.words ?? []}
-            />
+            <div className={cn("flex flex-col gap-5", shown === "month" && "lg:sticky lg:top-5")}>
+              <MoodCalendar
+                shown={shown}
+                onShown={setShown}
+                at={at}
+                onAt={setAt}
+                today={today}
+                selected={selected}
+                onSelect={setSelected}
+                entries={all.data ?? []}
+                words={diary.data?.choices.words ?? []}
+              />
+              <MoodReminder />
+            </div>
             {diary.data !== null && day.data !== null && (
               <MoodDayPanel
                 key={dayKey(selected)}

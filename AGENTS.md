@@ -378,8 +378,8 @@ release remain the open post-v1 work.
     lists them) / `lock_session.rs`, `components.rs` (the Storage
     manager), `sidecar.rs` / `python_fetch.rs`, `wipe.rs` (Remove-PM-data), `local_ai_switch.rs`
     (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` /
-    `pill.rs` (the briefing panel, the pop-out Calendar and the pill of a meeting's recording: a window
-    each), `net_screen.rs` (the public-internet screen: an untrusted
+    `pill.rs` / `mood_reminder.rs` (the briefing panel, the pop-out Calendar, the pill of a meeting's
+    recording and the daily question how the day was: a window each), `net_screen.rs` (the public-internet screen: an untrusted
     URL's host is resolved, every address screened, and the survivors pinned onto the client;
     calendar feeds use it, and so does a mod's `net.fetch`, through `mods/netfetch.rs`: only hosts the
     mod declares, no proxy).

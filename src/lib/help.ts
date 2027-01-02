@@ -107,6 +107,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Press the face that fits best. That alone is enough for a day. Press another one to change it. A day can have several moods, and the calendar then shows their average.",
     ),
   },
+  "mood-reminder": {
+    title: say("Ask me every day"),
+    body: say(
+      "At the time you set, a small window comes up above your others and asks how the day was. Press a face and it is kept, or let it ask again in an hour. It doesn't come when the day has a mood already, while PM is locked, or while PM records a meeting. If you miss it, Focus asks until noon of the next day. With a time before 5 in the morning it asks about the day that has just ended. PM has to be running; closed to the tray is enough.",
+    ),
+  },
   "nav-meetings": {
     title: say("Meetings"),
     body: say(
