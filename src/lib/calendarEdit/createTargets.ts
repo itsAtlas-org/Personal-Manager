@@ -149,10 +149,11 @@ export function accountLength(overview: CalendarOverview, accountId: string | nu
     : DEFAULT_LENGTH_MS;
 }
 
-/** The calendar offers Google Meet (its `allowedConferenceSolutionTypes`), so a new event there can
- *  ask for a call (C18b). */
+/** The calendar offers a call PM can ask for, so a new event there can have one (C18b): Google Meet
+ *  (its `allowedConferenceSolutionTypes`), or Teams on an Outlook calendar (#1490). */
 export const meetOffered = (t: CreateTarget | null): boolean =>
-  t !== null && t.calendar.conference_types.includes("hangoutsMeet");
+  t !== null &&
+  ["hangoutsMeet", "teamsForBusiness"].some((c) => t.calendar.conference_types.includes(c));
 
 /** Whether a new event on `t` inviting `guests` has a Meet call before the user touches the row
  *  (C18b): its account's Google setting says to add one (`overview.auto_meet`), the calendar offers
@@ -188,8 +189,10 @@ export function meetOnCalendar(
 }
 
 /** Said when another calendar turned a new event's video call off (C18b). */
-export const meetOffText = (calendar: string): string =>
-  say("{calendar} doesn't offer Google Meet, so the video call is off.", { calendar });
+export const meetOffText = (calendar: string, outlook = false): string =>
+  outlook
+    ? say("{calendar} doesn't offer Teams calls, so the video call is off.", { calendar })
+    : say("{calendar} doesn't offer Google Meet, so the video call is off.", { calendar });
 
 /** Where a new event on `calendarId` shows (C10 §15): its name, and whether PM's calendar keeps it
  *  out of sight. It does when the calendar is hidden in the list and no copy of the same Google

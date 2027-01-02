@@ -15,7 +15,8 @@ use super::super::outlook_io::{Ask, Graph, OutlookWire, Told, Verb};
 use super::super::service;
 use super::super::waiting;
 use super::*;
-use crate::calendar_write::outlook::event::{Reader, PM_ID};
+use crate::calendar_write::dto::ColourDraft;
+use crate::calendar_write::outlook::event::Reader;
 use crate::outlook_calendar;
 
 const ME: &str = "me@example.com";
@@ -156,6 +157,10 @@ impl Kept {
             event["type"] = json!("exception");
         }
         let out = event.clone();
+        if let (true, Some(last)) = (master, last_day(&out["recurrence"])) {
+            self.events
+                .retain(|e| e["seriesMasterId"] != id || at_of(&e["start"]).date_naive() <= last);
+        }
         if master {
             let moved = at_of(&out["start"]) - at_of(&before);
             for own in self.events.iter_mut() {
@@ -223,12 +228,17 @@ impl Kept {
         settle(&mut event, body);
         if body["recurrence"].is_object() {
             event["type"] = json!("seriesMaster");
-            for week in 0..3 {
-                self.events.push(occurrence_of(&event, week));
+            let most = event["recurrence"]["range"]["numberOfOccurrences"].as_i64();
+            for week in 0..most.unwrap_or(3).min(3) {
+                let one = occurrence_of(&event, week);
+                let last = last_day(&event["recurrence"]);
+                if last.is_none_or(|last| at_of(&one["start"]).date_naive() <= last) {
+                    self.events.push(one);
+                }
             }
         }
         self.events.push(event.clone());
-        told(201, event)
+        told(201, self.selected(&event, &HashMap::new()))
     }
 
     fn remove(&mut self, id: &str) -> Told {
@@ -250,6 +260,12 @@ impl Kept {
     /// Only what `$select` names, as Graph gives it.
     fn selected(&self, event: &Value, query: &HashMap<String, String>) -> Value {
         let mut out = event.clone();
+        // A named property only for who asks for it.
+        let expand = query.get("$expand").map_or("", String::as_str);
+        let props = out
+            .as_object_mut()
+            .unwrap()
+            .remove("singleValueExtendedProperties");
         let names: Vec<&str> = query
             .get("$select")
             .map_or(vec![], |s| s.split(',').collect());
@@ -261,13 +277,21 @@ impl Kept {
         if names.contains(&"cancelledOccurrences") && event["type"] == "seriesMaster" {
             let id = event["id"].as_str().unwrap();
             out["cancelledOccurrences"] = json!(self.removed.get(id).cloned().unwrap_or_default());
-            if query.contains_key("$expand") {
+            if expand.contains("exceptionOccurrences") {
                 let own: Vec<&Value> = self
                     .events
                     .iter()
                     .filter(|e| e["seriesMasterId"] == id && e["type"] == "exception")
                     .collect();
                 out["exceptionOccurrences"] = json!(own);
+            }
+        }
+        if expand.contains("singleValueExtendedProperties") {
+            let asked = |p: &&Value| expand.contains(p["id"].as_str().unwrap());
+            let held = props.as_ref().and_then(Value::as_array);
+            let held: Vec<&Value> = held.into_iter().flatten().filter(asked).collect();
+            if !held.is_empty() {
+                out["singleValueExtendedProperties"] = json!(held);
             }
         }
         out
@@ -302,10 +326,11 @@ impl Kept {
                     .events
                     .iter()
                     .filter(|e| {
-                        let mine = &e["singleValueExtendedProperties"][0];
-                        let made = mine["id"] == PM_ID
-                            && filter.contains(PM_ID)
-                            && filter.contains(&format!("'{}'", mine["value"].as_str().unwrap()));
+                        let props = e["singleValueExtendedProperties"].as_array();
+                        let made = props.into_iter().flatten().any(|p| {
+                            let quoted = |key: &str| format!("'{}'", p[key].as_str().unwrap());
+                            filter.contains(&quoted("id")) && filter.contains(&quoted("value"))
+                        });
                         let stored = filter.starts_with("iCalUId eq")
                             && e["seriesMasterId"].is_null()
                             && filter.contains(&format!("'{}'", e["iCalUId"].as_str().unwrap()));
@@ -334,7 +359,7 @@ impl Kept {
             }
             (Verb::Post, []) => self.make(ask.body.as_ref().unwrap()),
             (Verb::Patch, [id]) => match self.apply(id, ask.body.as_ref().unwrap()) {
-                Some(event) => told(200, event),
+                Some(event) => told(200, self.selected(&event, &HashMap::new())),
                 None => missing(),
             },
             (Verb::Delete, [id]) => self.remove(id),
@@ -382,9 +407,35 @@ fn settle(event: &mut Value, fields: &Value) {
                 });
                 event["bodyPreview"] = json!(words.replace("<br>", "\r\n"));
             }
+            // Each by its name: the others stay.
+            "singleValueExtendedProperties" => {
+                let mut held = event[key].as_array().cloned().unwrap_or_default();
+                for one in value.as_array().unwrap() {
+                    held.retain(|p| p["id"] != one["id"]);
+                    held.push(one.clone());
+                }
+                event[key] = json!(held);
+            }
             _ => event[key] = value.clone(),
         }
     }
+    // Outlook makes the call, and writes how to join below the description.
+    if fields["isOnlineMeeting"] == true && event["onlineMeeting"].is_null() {
+        event["onlineMeeting"] = json!({ "joinUrl": TEAMS_LINK });
+        let page = event["body"]["content"].as_str().unwrap_or("");
+        let words = page.replace("\r\n</body></html>\r\n", "");
+        event["body"]["content"] = json!(format!(
+            "{words}<br>\r\n____<br>\r\nJoin the meeting now\r\n</body></html>\r\n"
+        ));
+    }
+}
+
+const TEAMS_LINK: &str = "https://teams.microsoft.com/l/meetup-join/abc";
+
+/// The last day a repeat may have an occurrence on, when it says one.
+fn last_day(recurrence: &Value) -> Option<chrono::NaiveDate> {
+    let range = &recurrence["range"];
+    (range["type"] == "endDate").then(|| range["endDate"].as_str().unwrap().parse().unwrap())
 }
 
 impl Graph for Mailbox {
@@ -576,6 +627,7 @@ fn on(event: &str) -> Target {
         },
         facts: CalendarFacts {
             access_role: Some("owner".into()),
+            conference_types: vec!["teamsForBusiness".into()],
             ..Default::default()
         },
     }
@@ -1072,6 +1124,165 @@ async fn an_online_meetings_description_is_left_alone() {
     assert!(matches!(saved, WriteOutcome::Saved { .. }), "{saved:?}");
 }
 
+// --- Teams calls ---
+
+#[tokio::test]
+async fn a_teams_call_is_added_and_never_taken_off() {
+    let mailbox = Mailbox::holding(vec![single(json!({}))]);
+    let host = host_with(&mailbox);
+    let (.., load) = opened(&mailbox, &host, EVENT).await;
+    let EditLoad::Ready { permissions, .. } = load else {
+        panic!()
+    };
+    assert!(permissions.meet);
+    let draft = EventPatchDraft {
+        meet: Some(MeetChange::Add),
+        description: Some("Agenda".into()),
+        ..Default::default()
+    };
+    let outcome = save(&mailbox, &host, EVENT, draft, &GuestAnswer::default()).await;
+    assert!(
+        matches!(&outcome, WriteOutcome::Saved { warnings, .. } if warnings.is_empty()),
+        "{outcome:?}"
+    );
+    let body = mailbox.writes()[0].2.clone();
+    assert_eq!(body["isOnlineMeeting"], true);
+    assert_eq!(body["onlineMeetingProvider"], "teamsForBusiness");
+    as_synced(&mailbox, &host, EVENT);
+    assert_eq!(host.row(EVENT).conference_url.as_deref(), Some(TEAMS_LINK));
+
+    let (.., load) = opened(&mailbox, &host, EVENT).await;
+    let EditLoad::Ready {
+        permissions, event, ..
+    } = load
+    else {
+        panic!()
+    };
+    let call = event.call.unwrap();
+    assert_eq!(
+        (call.kind, call.name.as_str(), call.state),
+        (CallKind::Other, "Microsoft Teams", CallState::Ready)
+    );
+    assert!(!permissions.meet && !permissions.description);
+    let draft = EventPatchDraft {
+        meet: Some(MeetChange::Remove),
+        ..Default::default()
+    };
+    assert_eq!(
+        save(&mailbox, &host, EVENT, draft, &GuestAnswer::default()).await,
+        WriteOutcome::ReadOnly {
+            reason: ReadOnlyReason::OtherCall
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_new_event_gets_a_teams_call() {
+    let mailbox = Mailbox::default();
+    let host = host_with(&mailbox);
+    let mut draft = new_event("Lunch");
+    draft.meet = true;
+    let made = create(&mailbox, &host, draft, None, &GuestAnswer::default()).await;
+    assert_eq!(made, saved());
+    assert_eq!(mailbox.writes()[0].2["isOnlineMeeting"], true);
+    let row = host.row("AAMkNew/0+C==");
+    assert_eq!(row.conference_url.as_deref(), Some(TEAMS_LINK));
+}
+
+/// The new part would say how to join a call it hasn't got.
+#[tokio::test]
+async fn a_series_with_a_teams_call_is_not_cut_in_two_by_a_change() {
+    let mut events = weekly();
+    for event in &mut events {
+        settle(
+            event,
+            &json!({ "isOnlineMeeting": true, "onlineMeetingProvider": "teamsForBusiness" }),
+        );
+    }
+    let mailbox = Mailbox::holding(events);
+    let host = host_with(&mailbox);
+    let (_, following, _) = rows_for(&mailbox, &host, &second(), titled("Sync")).await;
+    assert_eq!(
+        refused(&following),
+        SeriesRefusal::MeetingOnOutlook.to_string()
+    );
+}
+
+// --- categories ---
+
+fn in_categories(names: &[&str]) -> EventPatchDraft {
+    EventPatchDraft {
+        colour: Some(ColourDraft::Categories {
+            names: names.iter().map(|n| n.to_string()).collect(),
+        }),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn an_events_categories_are_changed_whole() {
+    let mailbox = Mailbox::holding(vec![single(json!({ "categories": ["Garden", "Work"] }))]);
+    let host = host_with(&mailbox);
+    let (.., load) = opened(&mailbox, &host, EVENT).await;
+    let EditLoad::Ready {
+        permissions, event, ..
+    } = load
+    else {
+        panic!()
+    };
+    assert!(permissions.colour);
+    assert_eq!(event.categories, ["Garden", "Work"]);
+
+    let none = GuestAnswer::default();
+    let same = save(
+        &mailbox,
+        &host,
+        EVENT,
+        in_categories(&["Work", "Garden"]),
+        &none,
+    )
+    .await;
+    assert!(mailbox.writes().is_empty(), "{same:?}");
+    let more = in_categories(&["Garden", "Work", "A, \"B\""]);
+    let outcome = save(&mailbox, &host, EVENT, more, &none).await;
+    assert!(matches!(outcome, WriteOutcome::Saved { .. }), "{outcome:?}");
+    let writes = mailbox.writes();
+    assert_eq!(
+        writes[0].2,
+        json!({ "categories": ["Garden", "Work", "A, \"B\""] })
+    );
+    as_synced(&mailbox, &host, EVENT);
+
+    let off = EventPatchDraft {
+        colour: Some(ColourDraft::Calendar),
+        ..Default::default()
+    };
+    let outcome = save(&mailbox, &host, EVENT, off, &none).await;
+    assert!(matches!(outcome, WriteOutcome::Saved { .. }), "{outcome:?}");
+    assert_eq!(mailbox.writes()[1].2, json!({ "categories": [] }));
+    assert_eq!(host.row(EVENT).event_label_id, None);
+}
+
+/// Google's colours are numbers, which would become a category's name.
+#[tokio::test]
+async fn an_outlook_event_takes_none_of_googles_colours() {
+    let mailbox = Mailbox::holding(vec![single(json!({}))]);
+    let host = host_with(&mailbox);
+    let draft = EventPatchDraft {
+        colour: Some(ColourDraft::Colour { id: "5".into() }),
+        ..Default::default()
+    };
+    let outcome = save(&mailbox, &host, EVENT, draft, &GuestAnswer::default()).await;
+    assert!(
+        matches!(outcome, WriteOutcome::Failed { .. }),
+        "{outcome:?}"
+    );
+    let mut new = new_event("Lunch");
+    new.colour = Some(ColourDraft::Colour { id: "5".into() });
+    create(&mailbox, &host, new, None, &GuestAnswer::default()).await;
+    assert!(mailbox.writes().is_empty());
+}
+
 // --- a new event ---
 
 fn new_event(title: &str) -> NewEventDraft {
@@ -1406,9 +1617,10 @@ async fn an_invitation_opens_only_what_is_the_users_own() {
     let EditLoad::Ready { permissions: p, .. } = load else {
         panic!()
     };
-    assert!(p.show_as && p.reminders && p.delete && p.respond);
+    // Their own copy's categories are theirs too.
+    assert!(p.show_as && p.reminders && p.colour && p.delete && p.respond);
     assert!(!(p.summary || p.time || p.repeat || p.guests || p.location || p.description));
-    assert!(!(p.colour || p.meet || p.calendar));
+    assert!(!(p.meet || p.calendar));
 }
 
 // --- repeating events ---
@@ -1496,12 +1708,11 @@ fn at_ten(day: &str) -> EventPatchDraft {
 }
 
 #[tokio::test]
-async fn a_repeating_event_offers_one_or_all_and_never_from_here_on() {
+async fn a_repeating_event_offers_one_from_here_on_or_all() {
     let mailbox = Mailbox::holding(weekly());
     let host = host_with(&mailbox);
     let (this, following, all) = rows_for(&mailbox, &host, &second(), titled("Daily")).await;
-    assert!(offered(&this) && offered(&all), "{this:?} {all:?}");
-    assert!(refused(&following).contains("from one occurrence on"));
+    assert!(offered(&this) && offered(&following) && offered(&all));
     // From the first one on is all of them.
     let (_, following, _) = rows_for(&mailbox, &host, &first(), titled("Daily")).await;
     assert!(matches!(following, ScopeRow::AsAll { .. }), "{following:?}");
@@ -1557,6 +1768,9 @@ async fn a_series_with_changes_of_its_own_is_never_moved() {
     removed.0.lock().unwrap().remove(&second());
     for mailbox in [changed, removed] {
         let host = host_with(&mailbox);
+        let third = occurrence_id(SERIES, 2);
+        let (_, following, _) = rows_for(&mailbox, &host, &third, titled("Daily")).await;
+        assert!(refused(&following).contains("changed or removed on their own"));
         let (this, _, all) = rows_for(&mailbox, &host, &first(), at_ten("2026-10-12")).await;
         assert!(offered(&this));
         assert!(refused(&all).contains("changed or removed on their own"));
@@ -1608,6 +1822,152 @@ async fn delete_scope(
 }
 
 #[tokio::test]
+async fn a_series_is_deleted_from_one_occurrence_on() {
+    let mailbox = Mailbox::holding(weekly());
+    let host = host_with(&mailbox);
+    let done = delete_scope(&mailbox, &host, &second(), Scope::Following).await;
+    assert!(matches!(done, WriteOutcome::Saved { .. }), "{done:?}");
+    let writes = mailbox.writes();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].2["recurrence"]["range"]["endDate"], "2026-10-18");
+    let left = host.with_conn(|conn| calendar::series_rows(conn, "cal", &[SERIES]));
+    assert_eq!(ids_of(left.unwrap()), [format!("cal:{}", first())]);
+}
+
+/// The ids of the series `title` belongs to, in the mailbox: the series itself and its occurrences.
+fn series_titled(mailbox: &Mailbox, title: &str) -> (Value, Vec<Value>) {
+    let kept = mailbox.0.lock().unwrap();
+    let of = |kind: &str| {
+        let same = |e: &&Value| e["subject"] == title && e["type"] == kind;
+        kept.events.iter().filter(same).cloned().collect::<Vec<_>>()
+    };
+    let masters = of("seriesMaster");
+    assert_eq!(masters.len(), 1, "one series called {title}");
+    (masters[0].clone(), of("occurrence"))
+}
+
+/// "This and following" is two events there: the new one first, so a failure never loses one.
+#[tokio::test]
+async fn a_change_from_one_occurrence_on_makes_a_new_series() {
+    let mailbox = Mailbox::holding(weekly());
+    let host = host_with(&mailbox);
+    let done = save_scope(
+        &mailbox,
+        &host,
+        &second(),
+        titled("Daily"),
+        Scope::Following,
+    )
+    .await;
+    assert!(matches!(done, WriteOutcome::Saved { .. }), "{done:?}");
+    let writes = mailbox.writes();
+    let sent: Vec<Verb> = writes.iter().map(|w| w.0).collect();
+    assert_eq!(sent, [Verb::Post, Verb::Patch]);
+    assert_eq!(
+        writes[0].2["recurrence"]["range"]["startDate"],
+        "2026-10-19"
+    );
+    // It ends the day before, whatever the hour the cut was made at.
+    assert_eq!(writes[1].2["recurrence"]["range"]["endDate"], "2026-10-18");
+
+    let (_, before) = series_titled(&mailbox, "Stand-up");
+    let (rest, after) = series_titled(&mailbox, "Daily");
+    assert_eq!((before.len(), after.len()), (1, 3));
+    for one in before.iter().chain(&after) {
+        as_synced(&mailbox, &host, one["id"].as_str().unwrap());
+    }
+    let gone = |conn: &Connection| calendar::event_by_id(conn, &format!("cal:{}", second()));
+    assert!(host.with_conn(gone).unwrap().is_none());
+
+    // The new one says where it came from, and both can be changed on.
+    let fresh = match get(&mailbox.wire(), CAL, rest["id"].as_str().unwrap()).await {
+        Fetched::Event(fresh) => fresh,
+        _ => panic!("no event"),
+    };
+    assert_eq!(fresh["extendedProperties"]["private"]["pmSplitOf"], SERIES);
+    let next = after[1]["id"].as_str().unwrap().to_string();
+    let (_, following, all) = rows_for(&mailbox, &host, &next, titled("Weekly")).await;
+    assert!(
+        offered(&following) && offered(&all),
+        "{following:?} {all:?}"
+    );
+}
+
+/// A series that ends after so many: PM counts what came before, and the two parts add up.
+#[tokio::test]
+async fn a_counted_series_keeps_its_number() {
+    let mut events = weekly();
+    for event in &mut events {
+        if event["type"] == "seriesMaster" {
+            event["recurrence"]["range"] = json!({
+                "type": "numbered", "startDate": "2026-10-12", "numberOfOccurrences": 3
+            });
+        }
+    }
+    let mailbox = Mailbox::holding(events);
+    let host = host_with(&mailbox);
+    let done = save_scope(
+        &mailbox,
+        &host,
+        &second(),
+        at_ten("2026-10-19"),
+        Scope::Following,
+    )
+    .await;
+    assert!(matches!(done, WriteOutcome::Saved { .. }), "{done:?}");
+    let writes = mailbox.writes();
+    assert_eq!(writes[0].2["recurrence"]["range"]["numberOfOccurrences"], 2);
+    assert_eq!(writes[1].2["recurrence"]["range"]["type"], "endDate");
+}
+
+/// The second half refused: the first is taken back, and the series is as it was.
+#[tokio::test]
+async fn a_cut_that_fails_takes_the_new_series_back() {
+    let mailbox = Mailbox::holding(weekly());
+    let host = host_with(&mailbox);
+    let (session, open, _) = opened(&mailbox, &host, &second()).await;
+    let draft = normalised(titled("Daily"), &open);
+    let refusing = Refusing(mailbox.clone());
+    let wire = OutlookWire::new(
+        refusing,
+        Reader {
+            me: ME.into(),
+            here: Tz::Europe__London,
+        },
+    );
+    let target = on(&second());
+    let ctx = SeriesWrite {
+        wire: &wire,
+        host: &*host,
+        target: &target,
+        editing: EditingStatus::On,
+        missing_ok: true,
+        new_series_id: plan::client_event_id,
+        dest: None,
+    };
+    let scope = Scope::Following;
+    let done = save_series(&ctx, &session, open, draft, scope, None, Some(Notify::All)).await;
+    assert!(!matches!(done, WriteOutcome::Saved { .. }), "{done:?}");
+    let sent: Vec<Verb> = mailbox.writes().iter().map(|w| w.0).collect();
+    assert_eq!(sent, [Verb::Post, Verb::Delete]);
+    assert_eq!(mailbox.count(), 4);
+}
+
+/// The mailbox, refusing every change to what is there and taking everything else.
+struct Refusing(Mailbox);
+
+impl Graph for Refusing {
+    async fn ask(&self, ask: &Ask) -> Result<Told> {
+        if ask.method == Verb::Patch {
+            return Ok(graph_error(400, "ErrorInvalidRequest"));
+        }
+        self.0.ask(ask).await
+    }
+
+    async fn wait(&self, _pause: Duration) {}
+}
+
+#[tokio::test]
 async fn one_occurrence_or_the_whole_series_is_deleted() {
     let mailbox = Mailbox::holding(weekly());
     let host = host_with(&mailbox);
@@ -1618,12 +1978,6 @@ async fn one_occurrence_or_the_whole_series_is_deleted() {
         ids_of(host.with_conn(ids).unwrap())
     };
     assert_eq!(left(&host).len(), 2);
-    let from_here =
-        delete_scope(&mailbox, &host, &occurrence_id(SERIES, 2), Scope::Following).await;
-    assert!(
-        matches!(from_here, WriteOutcome::Failed { .. }),
-        "{from_here:?}"
-    );
     let all = delete_scope(&mailbox, &host, &first(), Scope::All).await;
     assert!(matches!(all, WriteOutcome::Saved { .. }), "{all:?}");
     assert!(left(&host).is_empty());

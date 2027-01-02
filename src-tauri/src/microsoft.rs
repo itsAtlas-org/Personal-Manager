@@ -60,10 +60,25 @@ pub const ONEDRIVE_WRITE_PERMISSION: &str = "Files.ReadWrite";
 /// from every calendar the account owns or is shared on. A connect asks for nothing more.
 pub const CALENDAR_SCOPE: &str = "Calendars.Read offline_access User.Read";
 /// What "Turn on editing" asks for instead of [`CALENDAR_SCOPE`]: `Calendars.ReadWrite` reads and
-/// changes the account's own calendars. Asked for only then, per account.
-pub const CALENDAR_EDIT_SCOPE: &str = "Calendars.ReadWrite offline_access User.Read";
+/// changes the account's own calendars, and `MailboxSettings.Read` is the least that Microsoft takes for
+/// the list of its categories, the one thing PM reads with it ([`crate::outlook_categories`]). Asked for
+/// only then, per account.
+pub const CALENDAR_EDIT_SCOPE: &str =
+    "Calendars.ReadWrite MailboxSettings.Read offline_access User.Read";
 /// The write permission's own name, as a token's granted scopes list it.
 pub const CALENDAR_WRITE_PERMISSION: &str = "Calendars.ReadWrite";
+/// What changing a calendar somebody shared with the account takes besides. Asked for on its own, once the
+/// person wants that: Microsoft's pages don't say that a personal account can give it.
+pub const CALENDAR_SHARED_PERMISSION: &str = "Calendars.ReadWrite.Shared";
+
+/// What turning on editing asks for, with or without the calendars others share.
+pub fn calendar_edit_scope(shared: bool) -> String {
+    if shared {
+        format!("{CALENDAR_SHARED_PERMISSION} {CALENDAR_EDIT_SCOPE}")
+    } else {
+        CALENDAR_EDIT_SCOPE.to_string()
+    }
+}
 /// What the Mail tab asks for: to read mail, and nothing that changes, sends or deletes one, +
 /// `offline_access` (refresh token) + `User.Read` (which account the token grants). Once the person lets PM do
 /// more, for that account: `Mail.ReadWrite` stands in the place of `Mail.Read` and is what moving a mail or
@@ -111,7 +126,8 @@ pub fn holds(granted: Option<&str>, service: Service) -> bool {
     granted.is_none_or(|g| {
         everything_of(service)
             .split_ascii_whitespace()
-            .filter(|s| !matches!(*s, "offline_access" | "User.Read"))
+            // The calendar's `MailboxSettings.Read` only brings the names of its categories.
+            .filter(|s| !matches!(*s, "offline_access" | "User.Read" | "MailboxSettings.Read"))
             .all(|s| scope_grants(g, s))
     })
 }
@@ -1195,8 +1211,8 @@ mod tests {
         let all = everything_scopes(&services);
         assert_eq!(
             all,
-            "Calendars.ReadWrite offline_access User.Read Contacts.Read Files.ReadWrite Mail.ReadWrite \
-             Mail.Send MailboxSettings.ReadWrite"
+            "Calendars.ReadWrite MailboxSettings.Read offline_access User.Read Contacts.Read \
+             Files.ReadWrite Mail.ReadWrite Mail.Send MailboxSettings.ReadWrite"
         );
         let whole = Token {
             access_token: Secret::from("pass".to_string()),
@@ -1216,6 +1232,9 @@ mod tests {
         }
         // PM never asks to change contacts.
         assert!(!all.contains("Contacts.ReadWrite"));
+        // Editing works without the names of the categories.
+        assert!(holds(Some("Calendars.ReadWrite"), Calendar));
+        assert!(!holds(Some("Calendars.Read"), Calendar));
         // As Microsoft writes them.
         assert!(holds(
             Some("https://graph.microsoft.com/files.readwrite"),

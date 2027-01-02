@@ -132,6 +132,44 @@ function inEveryPart(text: string, deep: number): string | undefined {
   return out.join(appLanguage() === "zh-Hans" ? "" : " ");
 }
 
+/** The sentences about changing a calendar are written for Google Calendar, and Rust puts another service's name
+ *  in before they get here (`service.rs`). */
+const SERVICES = [
+  { name: "Outlook", connector: "Outlook Calendar", trash: "Outlook's Deleted Items" },
+  { name: "iCloud", connector: "Apple (iCloud)", trash: "Apple's Calendar" },
+] as const;
+const YOURS = /Your notifications(?:, categories)? and busy or free/g;
+const CALENDAR_WORDS = / (?:Kalender|Calendar|कैलेंडर|日历)/;
+
+/** `text` in PM's language, looked up as the sentence Google's name stands in. */
+function ofAnotherService(text: string): string | undefined {
+  for (const { name, connector, trash } of SERVICES) {
+    if (!text.includes(name) && !text.includes(trash)) continue;
+    const before = text
+      .split(`Connectors › ${connector}`)
+      .join("Connectors › Google Calendar")
+      .split(trash)
+      .join("Google Calendar's Trash")
+      .replace(YOURS, "Your notifications, colour and busy or free");
+    const pieces = before.split(name);
+    if (pieces.length > 5) continue;
+    // Each name was "Google Calendar" or "Google": what was written is the one somebody translated.
+    for (let guess = 0; guess < 2 ** (pieces.length - 1); guess++) {
+      const google = pieces.reduce(
+        (all, piece, i) => all + (guess & (1 << (i - 1)) ? "Google" : "Google Calendar") + piece,
+      );
+      const found = inEveryPart(google, 0);
+      if (found === undefined) continue;
+      const calendar = new RegExp(`(› ?)?Google(${CALENDAR_WORDS.source})?`, "g");
+      return found.replace(calendar, (_, path?: string, word?: string) => {
+        if (!path) return name;
+        return name === "iCloud" ? `${path}${connector}` : `${path}${name}${word ?? ""}`;
+      });
+    }
+  }
+  return undefined;
+}
+
 const KEPT = 500;
 /** What was said lately: the English text by the one shown, for {@link inEnglish}, and the other way round. */
 const was = new Map<string, string>();
@@ -153,7 +191,7 @@ export function said(text: string | null | undefined): string | null | undefined
   if (text.length > 4000) return text;
   const before = known.get(text);
   if (before !== undefined) return before;
-  const now = inEveryPart(text, 0) ?? text;
+  const now = inEveryPart(text, 0) ?? ofAnotherService(text) ?? text;
   keep(known, text, now);
   if (now !== text) keep(was, now, text);
   return now;

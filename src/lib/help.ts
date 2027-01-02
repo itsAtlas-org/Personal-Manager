@@ -2000,7 +2000,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-calendar-editing-microsoft": {
     title: say("Calendar editing"),
     body: say(
-      "Lets PM create, change and delete events in this Outlook account's own calendars, and reply to invitations. Microsoft asks for permission to change your calendars. Outlook always emails an event's guests about a change, so PM says who before you save. PM can't change calendars shared with you. 'Turn off editing' stops PM using it at once.",
+      "Lets PM create, change and delete events in this Outlook account's own calendars, and reply to invitations. Microsoft asks for permission to change your calendars and to read your mailbox settings: PM reads only the list of your categories there. Outlook always emails an event's guests about a change, so PM says who before you save. Calendars others share with you need a permission of their own, which PM asks for separately. 'Turn off editing' stops PM using it at once.",
     ),
   },
   "settings-calendar-editing-apple": {

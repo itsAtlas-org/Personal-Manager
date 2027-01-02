@@ -11,7 +11,7 @@
 //! OAuth client they manage is ONE client serving Calendar *and* Drive, so a change here
 //! reaches `connectors` and `backup::schedule` too.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -32,6 +32,7 @@ use crate::dav::DavError;
 use crate::error::{Error, Result};
 use crate::event_projects::{self, EventProject, ProjectMeetings, Reach};
 use crate::google;
+use crate::outlook_categories::{self, Category};
 use crate::{
     briefing, drive, flags, icloud_editing, microsoft, outlook_calendar, outlook_editing, secrets,
     AppState,
@@ -108,6 +109,29 @@ pub struct CalendarOverview {
     /// only, with an owner PM can name (`calendar_ask`, C20b). Computed here only, so the rule lives
     /// in Rust.
     pub ask_access: BTreeMap<String, AskOwner>,
+    /// Each Outlook account's categories, keyed by account id (`outlook:<email>`): what an event there
+    /// may be given for a colour ([`outlook_categories`]). An account whose list was never read is missing.
+    pub categories: BTreeMap<String, Vec<Category>>,
+}
+
+/// Every Outlook account's categories, which each of its calendars keeps alike.
+fn categories_of(
+    conn: &rusqlite::Connection,
+    calendars: &[calendar::Calendar],
+) -> Result<BTreeMap<String, Vec<Category>>> {
+    let mut out = BTreeMap::new();
+    for cal in calendars
+        .iter()
+        .filter(|c| c.source_id.starts_with("outlook:"))
+    {
+        if out.contains_key(&cal.source_id) {
+            continue;
+        }
+        if let Some(labels) = calendar_labels::stored(conn, &cal.id)? {
+            out.insert(cal.source_id.clone(), outlook_categories::offered(labels));
+        }
+    }
+    Ok(out)
 }
 
 /// `by_email`'s values (keyed by lowercased address) keyed by the id of each Google account in
@@ -186,9 +210,12 @@ pub async fn calendar_overview(app: AppHandle) -> Result<CalendarOverview> {
             calendar::auto_meets(&conn)?,
         )
     };
-    let history_ready = {
+    let (history_ready, categories) = {
         let conn = state.conn()?;
-        history_ready_of(&conn, &calendars, &mirror_start)?
+        (
+            history_ready_of(&conn, &calendars, &mirror_start)?,
+            categories_of(&conn, &calendars)?,
+        )
     };
     let default_length = by_account(&accounts, &lengths);
     let auto_meet = by_account(&accounts, &meets);
@@ -237,6 +264,7 @@ pub async fn calendar_overview(app: AppHandle) -> Result<CalendarOverview> {
         default_length,
         auto_meet,
         ask_access,
+        categories,
     })
 }
 
@@ -849,7 +877,8 @@ pub(super) async fn do_connect_outlook_calendar(
 }
 
 /// Turn on editing for one connected Outlook calendar account: Microsoft's own sign-in, asking for
-/// reading and changing calendars together ([`microsoft::CALENDAR_EDIT_SCOPE`]). Nothing is saved
+/// reading and changing calendars together ([`microsoft::calendar_edit_scope`]), and with `shared` the
+/// calendars others let the account change too. Nothing is saved
 /// unless the account the user signed in with is this one. A sign-in that came back without the
 /// permission to change events (a work account's administrator can hold it back) leaves the one PM had.
 #[tauri::command]
@@ -857,6 +886,7 @@ pub async fn enable_outlook_editing(
     app: AppHandle,
     window: tauri::Window,
     email: String,
+    shared: Option<bool>,
 ) -> Result<EditingStatus> {
     require_calendar_window(&window)?;
     require_vault_owner(&app)?;
@@ -874,9 +904,14 @@ pub async fn enable_outlook_editing(
             "Connect this Outlook calendar account first.".into(),
         ));
     }
+    let token_key = outlook_calendar::account_token_key(&email);
+    let asks_shared = shared == Some(true);
+    // Asked again, a sign-in keeps what an earlier one let PM do.
+    let had_shared = microsoft::token_scope(&token_key)?
+        .is_some_and(|scope| outlook_editing::can_write_shared(&scope));
     let token = microsoft::run_consent(
         &app,
-        microsoft::CALENDAR_EDIT_SCOPE,
+        &microsoft::calendar_edit_scope(asks_shared || had_shared),
         "Outlook Calendar editing",
     )
     .await?;
@@ -888,23 +923,41 @@ pub async fn enable_outlook_editing(
              account on Microsoft's page."
         )));
     }
-    if !outlook_editing::can_write(token.scope.as_deref().unwrap_or_default()) {
-        return Ok(EditingStatus::Off);
-    }
-    // One step, as `enable_calendar_editing`: the key's refresh lock, then the DB guard.
-    let token_key = outlook_calendar::account_token_key(&email);
-    let _refresh = crate::oauth_loopback::refresh_lock(&token_key).await;
-    let conn = state.conn()?;
-    store_unchanged(&state, epoch, "Microsoft")?;
-    if !connected(&conn)? {
+    let granted = token.scope.as_deref().unwrap_or_default();
+    if asks_shared && !outlook_editing::can_write_shared(granted) {
         return Err(Error::Other(
-            "This account was disconnected while Microsoft was asking, so PM didn't keep the \
-             sign-in."
+            "Microsoft didn't give PM permission to change calendars shared with this account, so \
+             nothing changed. A work or school account may need its administrator to allow it."
                 .into(),
         ));
     }
-    microsoft::save_token(&token_key, &token)?;
-    outlook_editing::set_choice(&conn, &email, Some(Choice::On))?;
+    if !outlook_editing::can_write(granted) {
+        return Ok(EditingStatus::Off);
+    }
+    // One step, as `enable_calendar_editing`: the key's refresh lock, then the DB guard.
+    {
+        let _refresh = crate::oauth_loopback::refresh_lock(&token_key).await;
+        let conn = state.conn()?;
+        store_unchanged(&state, epoch, "Microsoft")?;
+        if !connected(&conn)? {
+            return Err(Error::Other(
+                "This account was disconnected while Microsoft was asking, so PM didn't keep the \
+                 sign-in."
+                    .into(),
+            ));
+        }
+        microsoft::save_token(&token_key, &token)?;
+        outlook_editing::set_choice(&conn, &email, Some(Choice::On))?;
+    }
+    if asks_shared {
+        // What the account may do on each calendar changed with the permission.
+        let (raw, _) = outlook_calendar::list_calendars(&token_key).await?;
+        let conn = state.conn()?;
+        store_unchanged(&state, epoch, "Microsoft")?;
+        calendar::register_calendars(&conn, &account, "microsoft", &raw, false, |_| true)?;
+    }
+    // For the editor the user opens next; a sync would read them later.
+    refresh_categories(&app, BTreeSet::from([account.as_str()])).await;
     Ok(EditingStatus::On)
 }
 
@@ -1338,7 +1391,7 @@ async fn fetch_listing(
     }
     let key = outlook_calendar::account_token_key(&email);
     let (events, complete) =
-        outlook_calendar::fetch_events(&key, &cal.id, remote, band, max_pages).await?;
+        outlook_calendar::fetch_events(&key, &cal.id, remote, &cal.facts, band, max_pages).await?;
     Ok(Listing {
         events,
         complete,
@@ -2203,6 +2256,8 @@ async fn sync_calendars_of(app: AppHandle, sources: Option<Vec<String>>) -> Resu
         .filter(|cal| written.contains(&cal.id))
         .collect();
     refresh_labels(&app, &changed, When::Labelled).await;
+    let accounts = changed.iter().map(|c| c.source_id.as_str()).collect();
+    refresh_categories(&app, accounts).await;
     announce_synced(&app, written);
 
     // History, once the live band is on screen, and after this sync has answered: the first sync of
@@ -2490,6 +2545,36 @@ async fn refresh_labels(app: &AppHandle, calendars: &[&calendar::Calendar], when
                 "calendar: a calendar's labels couldn't be read ({})",
                 failure_category(&e)
             ),
+        }
+    }
+}
+
+/// Read the categories of each Outlook account among `accounts` again, where its sign-in lets PM
+/// ([`outlook_categories::readable`]). A list that can't be read leaves the last one.
+async fn refresh_categories(app: &AppHandle, accounts: BTreeSet<&str>) {
+    let state = app.state::<AppState>();
+    for account in accounts.into_iter().filter(|id| id.starts_with("outlook:")) {
+        let Some(email) = calendar::account_email_of(account) else {
+            continue;
+        };
+        let key = outlook_calendar::account_token_key(&email);
+        if !outlook_categories::readable(&key) {
+            continue;
+        }
+        let kept = match outlook_categories::fetch(&key).await {
+            Ok(list) => state.conn().and_then(|conn| {
+                let all = calendar::list_calendars(&conn)?;
+                all.iter()
+                    .filter(|c| c.source_id == account)
+                    .try_for_each(|c| calendar_labels::store(&conn, &c.id, &list))
+            }),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = kept {
+            eprintln!(
+                "calendar: an Outlook account's categories couldn't be read ({})",
+                failure_category(&e)
+            );
         }
     }
 }

@@ -705,10 +705,12 @@ pub enum SeriesRefusal {
     /// One year of a birthday, moved on its own in Google, put back on its day: "All events" has
     /// nothing to move and "This event" won't change one year, so only Google Calendar can.
     SpecialYearAlone,
-    /// "This and following" past an Outlook series' first occurrence.
-    FollowingOnOutlook,
-    /// A new time or repeat for an Outlook series with occurrences changed or removed on their own.
+    /// A new time or repeat for an Outlook series with occurrences changed or removed on their own, or
+    /// one cut in two: that ends the series earlier, which is a new repeat.
     OwnChangesOnOutlook,
+    /// An Outlook series with a Teams call cut in two: its description, which the new part would take
+    /// along, holds the joining details of a call the new part hasn't got.
+    MeetingOnOutlook,
     /// "This and following" past an iCloud series' first occurrence.
     FollowingOnIcloud,
     /// A new time or repeat for an iCloud series with occurrences changed or removed on their own.
@@ -937,15 +939,15 @@ impl fmt::Display for SeriesRefusal {
                 "This year was moved on its own, and PM can't put one year back on its day. Change \
                  it in Google Calendar."
             ),
-            SeriesRefusal::FollowingOnOutlook => write!(
-                f,
-                "PM can't change an Outlook event from one occurrence on yet. Change this one or all \
-                 of them, or do it in Outlook."
-            ),
             SeriesRefusal::OwnChangesOnOutlook => write!(
                 f,
                 "Some occurrences of this event were changed or removed on their own, and Outlook \
-                 could undo that. Change every occurrence's time or repeat in Outlook."
+                 could undo that. Change only this one, or do it in Outlook."
+            ),
+            SeriesRefusal::MeetingOnOutlook => write!(
+                f,
+                "Outlook keeps this online meeting's joining details in its description, so PM \
+                 doesn't cut it in two. Change this one or all of them, or do it in Outlook."
             ),
             SeriesRefusal::FollowingOnIcloud => write!(
                 f,

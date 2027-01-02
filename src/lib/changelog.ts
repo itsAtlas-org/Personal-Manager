@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.540.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Outlook events: change ”This and following”, add a Teams call, set categories, and edit calendars shared with you.",
+    ],
+  },
+  {
     version: "3.539.0-alpha",
     date: "2027-01-01",
     highlights: [

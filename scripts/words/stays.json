@@ -151,6 +151,7 @@
     "icacls \"{}\" /grant \"%USERNAME%:(OI)(CI)F\" /T /C",
     "takeown /f \"{}\" /r /d y"
   ],
+  "src/components/calendar/edit/MeetField.tsx": ["{}"],
   "src/components/calendar/terminal/TerminalChrome.tsx": ["~/pm"],
   "src/components/docEditor/PlainDocEditor.tsx": ["{} invisible absolute"],
   "src/components/docView/FlowView.tsx": ["pm-view-title", "pm-view-subtitle", "pm-view-caption"],
@@ -226,7 +227,10 @@
   "src/lib/projectName.ts": ["Unsorted"],
   "src/lib/said.ts": [
     "January February March April May June July August September October November December",
-    "name description why title body navTab calendarOverlay focusPanel assistantThings"
+    "name description why title body navTab calendarOverlay focusPanel assistantThings",
+    "Outlook Calendar",
+    "Outlook's Deleted Items",
+    "Apple's Calendar"
   ],
   "src/lib/saidRepeat.ts": [
     "Monday",

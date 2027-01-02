@@ -120,7 +120,9 @@ impl<H: Host, T: Transport> Wire for IcloudWire<'_, H, T> {
         let answered = match (plan.method, asked) {
             (Method::Get, Asked::Event(id)) => self.get_event(&place, &id).await,
             (Method::Get, Asked::Stored { ical, page: None }) => self.stored(&place, &ical).await,
-            (Method::Get, Asked::Parts) => Ok(done(json!({ "items": [] }), None)),
+            (Method::Get, Asked::Parts { .. } | Asked::OfAMod) => {
+                Ok(done(json!({ "items": [] }), None))
+            }
             (
                 Method::Get,
                 Asked::Instances {

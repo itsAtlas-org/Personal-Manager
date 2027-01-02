@@ -157,7 +157,7 @@ export function reasonText(reason: ReadOnlyReason): string {
       );
     // What only Google Calendar has. The editor hides those fields, so it never shows this there.
     case "not_on_outlook":
-      return say("PM can't change an Outlook event's colour, video call or calendar.");
+      return say("PM can't move an Outlook event to another calendar.");
     case "not_on_icloud":
       return say(
         "PM can't change an iCloud event's colour, visibility, guests, video call or calendar.",
@@ -396,6 +396,7 @@ export function askText(result: AskResult, calendar: string): string {
 const READABLE_ROLES: readonly string[] = [
   "owner",
   "writer",
+  "sharedWriter",
   "writerWithoutPrivateAccess",
   "reader",
 ];

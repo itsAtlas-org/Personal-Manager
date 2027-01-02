@@ -22,11 +22,14 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Days, Utc};
 use serde_json::{json, Map, Value};
 
 use super::google_io::{self, NoAnswer, Reply};
 use super::{Sent, Wire};
+use crate::calendar_recur::expand::last_occurrence;
+use crate::calendar_recur::lines;
+use crate::calendar_write::call;
 use crate::calendar_write::classify::{self, Method, Verdict};
 use crate::calendar_write::outlook::event::{self, Reader, PM_ID};
 use crate::calendar_write::outlook::{html, Refusal};
@@ -42,6 +45,8 @@ const SELECT_MORE: &str = "body,isReminderOn,reminderMinutesBeforeStart,hasAttac
                            isOnlineMeeting,onlineMeetingProvider,changeKey";
 /// Occurrences on a page of a listing.
 const PAGE: &str = "100";
+/// The longest window Graph lists at once: five years.
+const LISTED_DAYS: i64 = 1_825;
 /// The page token of a listing that can't be read to its end: its next page is refused unasked.
 const NO_MORE: &str = "unread";
 
@@ -151,8 +156,13 @@ pub(super) enum Asked {
         ical: String,
         page: Option<String>,
     },
-    /// The parts PM split off a series: none, since PM doesn't split an Outlook one.
-    Parts,
+    /// The parts PM split off the series `of`, by its note on each.
+    Parts {
+        of: String,
+        page: Option<String>,
+    },
+    /// What PM made for a mod: nothing, since a mod's calendar is a Google one.
+    OfAMod,
     Instances {
         id: String,
         window: Option<(String, String)>,
@@ -185,7 +195,15 @@ impl Asked {
                 whole: !query.contains_key("fields"),
                 page,
             },
-            ([], Method::Get) if query.contains_key("privateExtendedProperty") => Asked::Parts,
+            ([], Method::Get) if query.contains_key("privateExtendedProperty") => {
+                match query["privateExtendedProperty"].strip_prefix("pmSplitOf=") {
+                    Some(of) => Asked::Parts {
+                        of: of.to_string(),
+                        page,
+                    },
+                    None => Asked::OfAMod,
+                }
+            }
             ([], Method::Get) => Asked::Stored {
                 ical: query.get("iCalUID")?.clone(),
                 page,
@@ -267,7 +285,10 @@ impl<G: Graph> Wire for OutlookWire<G> {
             (Method::Get, Asked::Stored { ical, page }) => {
                 self.stored(&calendar, &ical, page.as_deref()).await
             }
-            (Method::Get, Asked::Parts) => Ok(done(json!({ "items": [] }), None)),
+            (Method::Get, Asked::Parts { of, page }) => {
+                self.parts(&calendar, &of, page.as_deref()).await
+            }
+            (Method::Get, Asked::OfAMod) => Ok(done(json!({ "items": [] }), None)),
             (
                 Method::Get,
                 Asked::Instances {
@@ -401,7 +422,11 @@ impl<G: Graph> OutlookWire<G> {
     ) -> std::result::Result<(Value, Option<DateTime<Utc>>), Early> {
         let id = self.graph_id(calendar, id).await?;
         let select = format!("{SELECT_EVENT},{SELECT_MORE}");
-        let url = address(&[calendar, "events", &id], &[("$select", select.as_str())]);
+        let notes = event::notes_asked();
+        let url = address(
+            &[calendar, "events", &id],
+            &[("$select", select.as_str()), ("$expand", notes.as_str())],
+        );
         let (mut raw, told) = self.read(url).await?;
         if let Some(reply) = self.memory(|m| m.replies.get(&id).cloned()) {
             raw["responseStatus"]["response"] = json!(reply.response);
@@ -476,6 +501,35 @@ impl<G: Graph> OutlookWire<G> {
         Ok(done(listing(items, changed.next), None))
     }
 
+    /// The series PM split off the series `of`, each with its notes.
+    async fn parts(
+        &self,
+        calendar: &str,
+        of: &str,
+        page: Option<&str>,
+    ) -> std::result::Result<Sent, Early> {
+        if let Some(page) = page {
+            return self.next_page(page).await;
+        }
+        let of = self.graph_id(calendar, of).await?;
+        let filter = format!(
+            "singleValueExtendedProperties/Any(ep: ep/id eq '{}' and ep/value eq '{}')",
+            event::note_id("pmSplitOf"),
+            of.replace('\'', "''")
+        );
+        let notes = event::notes_asked();
+        let url = address(
+            &[calendar, "events"],
+            &[
+                ("$filter", filter.as_str()),
+                ("$select", SELECT_EVENT),
+                ("$expand", notes.as_str()),
+                ("$top", PAGE),
+            ],
+        );
+        self.page_at(url).await
+    }
+
     /// The series `id` and what was changed in it one occurrence at a time.
     async fn series(
         &self,
@@ -484,7 +538,10 @@ impl<G: Graph> OutlookWire<G> {
     ) -> std::result::Result<(Value, Changed), Early> {
         let fields = format!("{SELECT_EVENT},{SELECT_MORE}");
         let select = format!("{fields},cancelledOccurrences,exceptionOccurrences");
-        let expand = format!("exceptionOccurrences($select={fields})");
+        let expand = format!(
+            "exceptionOccurrences($select={fields}),{}",
+            event::notes_asked()
+        );
         let url = address(
             &[calendar, "events", id],
             &[("$select", select.as_str()), ("$expand", expand.as_str())],
@@ -556,9 +613,10 @@ impl<G: Graph> OutlookWire<G> {
         if let Some(page) = page {
             return self.next_page(page).await;
         }
-        let edges = window.and_then(|(from, to)| {
-            Some((event::graph_instant(&from)?, event::graph_instant(&to)?))
-        });
+        let edges = match window {
+            Some((from, to)) => event::graph_instant(&from).zip(event::graph_instant(&to)),
+            None => self.whole_of(calendar, id).await?,
+        };
         let Some((from, to)) = edges else {
             return Ok(unread());
         };
@@ -574,6 +632,31 @@ impl<G: Graph> OutlookWire<G> {
             ],
         );
         self.page_at(url).await
+    }
+
+    /// A window that holds every occurrence of a series that ends after so many, which is when PM has
+    /// to count them. `None` for any other series, or one longer than Graph lists at once.
+    async fn whole_of(
+        &self,
+        calendar: &str,
+        id: &str,
+    ) -> std::result::Result<Option<(String, String)>, Early> {
+        let (raw, _) = self.event(calendar, id).await?;
+        let edges = |event: &Value| {
+            let start = event::series_start(event.get("start")?, self.reader.here)?;
+            let lines = event.get("recurrence")?.get(0)?.as_str()?.to_string();
+            let parsed = lines::parse(&[lines]);
+            let (_, facts) = lines::series_rule(&parsed).ok()?;
+            facts.count?;
+            let last = last_occurrence(&facts, &start).ok()??;
+            let (from, to) = (
+                start.date() - Days::new(2),
+                last.day_in(start.zone()) + Days::new(2),
+            );
+            let edge = |day: chrono::NaiveDate| format!("{}T00:00:00Z", day.format("%Y-%m-%d"));
+            ((to - from).num_days() <= LISTED_DAYS).then(|| (edge(from), edge(to)))
+        };
+        Ok(edges(&self.reader.read(&raw)))
     }
 
     async fn next_page(&self, link: &str) -> std::result::Result<Sent, Early> {
@@ -676,9 +759,15 @@ impl<G: Graph> OutlookWire<G> {
         if let Some(words) = sent.get("description").and_then(Value::as_str) {
             let as_sent = html::read(Some(&html::write(words)));
             let held = out.get("description").and_then(Value::as_str).unwrap_or("");
-            if as_sent == held {
+            // A Teams call asked for with it puts its joining details below.
+            let with_call = call::asks_for_meet(sent) && held.starts_with(&as_sent);
+            if as_sent == held || with_call {
                 out["description"] = json!(words);
             }
+        }
+        // Graph shows a named property only to a read that asks for it.
+        if let Some(notes) = sent.get("extendedProperties") {
+            out["extendedProperties"] = notes.clone();
         }
         done(out, told.date)
     }

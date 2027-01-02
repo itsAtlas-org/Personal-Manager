@@ -61,6 +61,11 @@ pub fn can_write(granted: &str) -> bool {
     microsoft::scope_grants(granted, microsoft::CALENDAR_WRITE_PERMISSION)
 }
 
+/// Whether a sign-in lets PM change the calendars others share with the account too.
+pub fn can_write_shared(granted: &str) -> bool {
+    microsoft::scope_grants(granted, microsoft::CALENDAR_SHARED_PERMISSION)
+}
+
 /// Whether the account that signed in is the one editing is being turned on for.
 pub fn same_account(expected: &str, signed_in_as: &str) -> bool {
     calendar_editing::account_key(expected) == calendar_editing::account_key(signed_in_as)

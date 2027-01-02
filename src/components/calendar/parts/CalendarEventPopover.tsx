@@ -62,6 +62,7 @@ import { dismissLinkFailure } from "../../../lib/linkFailure";
 import type { Whose } from "../../../lib/birthdays";
 import { titleParts } from "../../../lib/eventPeople";
 import { eventIsPast, isOwedEvent } from "../../../lib/meetings";
+import { categoriesOn } from "../../../lib/outlookCategories";
 import { useRestoreFocus } from "../../../lib/useRestoreFocus";
 import { useDepth } from "../../../theme";
 import { ownColour } from "../../../theme/eventPalette";
@@ -81,7 +82,7 @@ import { RichDescription } from "./RichDescription";
 import { stopLinkAuxClick, useMailLink } from "./useMailLink";
 import { sourceLabel } from "./sourceLabel";
 import { repeatsText, whenText } from "./whenText";
-import { say, sayAs } from "../../../kit/lib/words";
+import { say, sayAs, sayCommas } from "../../../kit/lib/words";
 
 interface Props {
   event: CalendarEvent;
@@ -283,6 +284,7 @@ export function CalendarEventPopover({
   const { showPower } = useDepth();
   // The colour the event was given in Google, if any: its label's, else its own.
   const own = ownColour(event);
+  const categories = categoriesOn(event);
   const panelRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [flags, setFlags] = useState<Flag[]>([]);
@@ -634,16 +636,27 @@ export function CalendarEventPopover({
         {own && (
           // The colour the event was given in Google, by name: what carries it for anyone who can't
           // tell the fill's hue (the colour-blind axis doesn't recolour it).
-          <Field label={event.label?.name ? sayAs("event", "Label") : say("Colour")}>
+          <Field
+            label={
+              categories.length > 0
+                ? say("Categories")
+                : event.label?.name
+                  ? sayAs("event", "Label")
+                  : say("Colour")
+            }
+          >
             <span className="inline-flex items-center gap-1.5">
               <span
                 aria-hidden
                 className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-ink4"
                 style={{ background: own.hex }}
               />
-              {own.name}
+              {categories.length > 0 ? sayCommas(categories) : own.name}
             </span>
           </Field>
+        )}
+        {!own && categories.length > 0 && (
+          <Field label={say("Categories")}>{sayCommas(categories)}</Field>
         )}
         {mark && (
           // The mod's own words, and no more than the views draw.

@@ -232,6 +232,7 @@ mod openai_direct;
 mod openai_speech;
 mod openrouter;
 mod outlook_calendar;
+mod outlook_categories;
 mod outlook_editing;
 mod own_record;
 mod pathguard;

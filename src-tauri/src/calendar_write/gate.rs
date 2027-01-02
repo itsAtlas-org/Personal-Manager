@@ -200,13 +200,19 @@ pub fn edit_rights(facts: &EditFacts) -> FieldPermissions {
     FieldPermissions { respond, ..perms }
 }
 
-/// What an Outlook event has that PM leaves alone: a colour (Outlook's are categories the user names),
-/// a video call, and another calendar, which Outlook has no request for. An online meeting's
+/// What an Outlook event has that PM leaves alone: another calendar, which Outlook has no request for.
+/// Its colour is the categories it carries, which are the user's own. A Teams call can be added and not taken off
+/// again. An online meeting's
 /// description holds its joining details, which a rewrite could lose, so it stays closed with no
 /// offer to make it plain.
 fn outlook_rules(perms: &mut FieldPermissions, facts: &EditFacts) {
-    perms.colour = false;
-    perms.meet = false;
+    perms.meet = perms.meet && facts.call.is_none();
+    if others_outlook(facts) {
+        // Their mailbox's categories, which PM doesn't know; and taking somebody else's event off their
+        // calendar would decline it in their name.
+        perms.colour = false;
+        perms.delete = perms.delete && facts.organizer_self;
+    }
     perms.calendar = false;
     perms.reasons.push(ReadOnlyReason::NotOnOutlook);
     if facts.call.is_some() {
@@ -217,6 +223,11 @@ fn outlook_rules(perms: &mut FieldPermissions, facts: &EditFacts) {
             perms.reasons.push(ReadOnlyReason::MeetingText);
         }
     }
+}
+
+/// Whether an event is on an Outlook calendar somebody shared with the account.
+fn others_outlook(facts: &EditFacts) -> bool {
+    facts.provider == Some(Provider::Outlook) && facts.access_role == Some("writer")
 }
 
 /// What an iCloud event has no place for, or PM leaves alone: a colour, who can see it, a video call,
@@ -460,16 +471,11 @@ pub fn reason_for(perms: &FieldPermissions, field: Field) -> ReadOnlyReason {
             ReadOnlyReason::UnsupportedFormatting,
             ReadOnlyReason::MeetingText,
         ],
-        Field::Colour => &[
-            ReadOnlyReason::LabelReadOnly,
-            ReadOnlyReason::NotOnOutlook,
-            ReadOnlyReason::NotOnIcloud,
-        ],
+        Field::Colour => &[ReadOnlyReason::LabelReadOnly, ReadOnlyReason::NotOnIcloud],
         Field::Reminders => &[ReadOnlyReason::RemindersUnreadable],
         Field::Meet => &[
             ReadOnlyReason::OtherCall,
             ReadOnlyReason::OrganizerOnlyGuests,
-            ReadOnlyReason::NotOnOutlook,
             ReadOnlyReason::NotOnIcloud,
         ],
         Field::Calendar => &[ReadOnlyReason::NotOnOutlook, ReadOnlyReason::NotOnIcloud],
@@ -540,11 +546,11 @@ pub fn reply_block(facts: &EditFacts) -> Option<ReadOnlyReason> {
     access_reason(facts)
         .or((kind_of(facts.event_type) == Kind::SpecialDate)
             .then_some(ReadOnlyReason::SpecialDateFields))
-        // Outlook has no reply of the organiser's own to give.
-        .or(
-            (facts.provider == Some(Provider::Outlook) && facts.organizer_self)
-                .then_some(ReadOnlyReason::NotInvited),
-        )
+        // Outlook has no reply of the organiser's own to give, and on a calendar somebody shared the
+        // reply would be that person's.
+        .or((facts.provider == Some(Provider::Outlook)
+            && (facts.organizer_self || others_outlook(facts)))
+        .then_some(ReadOnlyReason::NotInvited))
         .or((!facts.invited).then_some(ReadOnlyReason::NotInvited))
 }
 
@@ -1574,6 +1580,25 @@ mod tests {
         // Someone else's event: the organiser's reason, "modify" or not.
         assert_eq!(reason_for(&g, Field::Meet), OrganizerOnlyGuests);
         assert_eq!(reason_for(&plain, Field::Meet), NotOrganizer);
+    }
+
+    /// Nothing is answered, declined or put in a category in somebody else's name.
+    #[test]
+    fn a_shared_outlook_calendar_keeps_its_owners_replies() {
+        let on = |role, mine| EditFacts {
+            provider: Some(Provider::Outlook),
+            access_role: Some(role),
+            organizer_self: mine,
+            invited: true,
+            ..editable()
+        };
+        let theirs = edit_rights(&on("writer", false));
+        assert!(!theirs.respond && !theirs.delete && !theirs.colour && theirs.reminders);
+        let made_there = edit_rights(&on("writer", true));
+        assert!(made_there.summary && made_there.delete && !made_there.colour);
+        let own = edit_rights(&on("owner", false));
+        assert!(own.respond && own.delete && own.colour);
+        assert!(!edit_rights(&on(crate::outlook_calendar::SHARED_ROLE, true)).any());
     }
 
     /// C18: who may add or remove a Google Meet call, and why not (§3.3, with critique C1-M1's

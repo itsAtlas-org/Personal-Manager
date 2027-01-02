@@ -296,8 +296,12 @@ fn with_draft(row: &CalendarEvent, draft: &EventPatchDraft) -> CalendarEvent {
         row.visibility = Some(visibility.as_param().into());
     }
     match &draft.colour {
-        Some(ColourDraft::Calendar) => row.color_id = None,
+        Some(ColourDraft::Calendar) => {
+            row.color_id = None;
+            row.event_label_id = None;
+        }
         Some(ColourDraft::Colour { id }) => row.color_id = Some(id.clone()),
+        Some(categories) => row.event_label_id = categories.color_id(),
         None => {}
     }
     row

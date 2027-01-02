@@ -183,6 +183,7 @@ import { CustomRecurrenceDialog } from "./CustomRecurrenceDialog";
 import { EventColorPicker } from "./EventColorPicker";
 import { GuestField } from "./GuestField";
 import { ExpectedChips } from "./ExpectedChips";
+import { CategoryField } from "./CategoryField";
 import { MeetField } from "./MeetField";
 import { NotifyPrompt } from "./NotifyPrompt";
 import { CalendarPicker } from "./CalendarPicker";
@@ -1550,6 +1551,7 @@ export function EventEditor({
               call={loaded.event.call}
               value={draft.meet}
               offered={loaded.event.meet_offered}
+              teams={outlook}
               disabled={!may("meet")}
               onChange={(meet) => draftRef.current && setDraft({ ...draftRef.current, meet })}
             />
@@ -1589,6 +1591,19 @@ export function EventEditor({
               }}
             />
 
+            {outlook && (
+              <CategoryField
+                value={draft.colour}
+                offered={
+                  (perms &&
+                    canEdit(perms, "colour") &&
+                    overview?.categories?.[calendar?.source_id ?? ""]) ||
+                  []
+                }
+                disabled={!may("colour")}
+                onChange={(colour) => draftRef.current && setDraft({ ...draftRef.current, colour })}
+              />
+            )}
             {!outlook && !icloud && (
               <div className="flex flex-col items-start gap-1">
                 <span className="text-sm text-ink2">{say("Colour")}</span>

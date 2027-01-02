@@ -14,12 +14,53 @@ use serde_json::{json, Map, Value};
 
 use super::{html, repeat, Refusal};
 use crate::calendar_recur::SeriesStart;
+use crate::calendar_write::call::TEAMS;
 use crate::outlook_calendar::{same_address, zone_node, ORIGINAL};
-use crate::windows_zones;
+use crate::{outlook_categories, windows_zones};
 
 /// The named property PM keeps its own id for a new event under, so an answer that never arrived can
 /// be looked for. In the namespace Microsoft gives apps for names of their own.
 pub const PM_ID: &str = "String {00020329-0000-0000-C000-000000000046} Name PMEventId";
+
+/// What PM notes on an event it splits ([`crate::calendar_write::series::PM_NOTES`]), each a named
+/// property of its own. Google keeps them as an event's private properties.
+const NOTES: [&str; 4] = ["pmSplitOf", "pmSplitAt", "pmSplitPlan", "pmFence"];
+
+/// The named property Graph keeps PM's note `key` under.
+pub fn note_id(key: &str) -> String {
+    format!("String {{00020329-0000-0000-C000-000000000046}} Name {key}")
+}
+
+/// What a read asks for to get PM's notes with an event: Graph leaves every named property out of an
+/// answer that wasn't asked for it.
+pub fn notes_asked() -> String {
+    let each: Vec<String> = NOTES
+        .iter()
+        .map(|key| format!("id eq '{}'", note_id(key)))
+        .collect();
+    format!(
+        "singleValueExtendedProperties($filter={})",
+        each.join(" or ")
+    )
+}
+
+/// PM's notes on `raw`, as Google would hold them.
+fn notes(raw: &Value) -> Option<Value> {
+    let held = raw.get("singleValueExtendedProperties")?.as_array()?;
+    let private: Map<String, Value> = NOTES
+        .iter()
+        .filter_map(|key| {
+            let id = note_id(key);
+            let same = |p: &&Value| {
+                let held = p.get("id").and_then(Value::as_str);
+                held.is_some_and(|held| held.eq_ignore_ascii_case(&id))
+            };
+            let value = held.iter().find(same)?.get("value")?;
+            Some(((*key).to_string(), value.clone()))
+        })
+        .collect();
+    (!private.is_empty()).then(|| json!({ "private": private }))
+}
 
 /// Whose copy of an event it is, and where this computer is: which Windows zone name reads as what.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,7 +157,12 @@ impl Reader {
             let line = line.unwrap_or_else(|| "RRULE:FREQ=UNKNOWN".to_string());
             put("recurrence", Some(json!([line])));
         }
+        put(
+            "colorId",
+            outlook_categories::key_of(&outlook_categories::on_event(raw)).map(Value::from),
+        );
         put("conferenceData", call(raw));
+        put("extendedProperties", notes(raw));
         out.insert(
             ORIGINAL.into(),
             json!({ "event": raw, "me": self.me, "here": self.here.name() }),
@@ -211,6 +257,7 @@ impl Reader {
     /// changed, `None` for a new one.
     pub fn write(&self, body: &Map<String, Value>, held: Option<&Value>) -> Result<Value, Refusal> {
         let mut out = Map::new();
+        let mut named: Vec<Value> = Vec::new();
         for (key, value) in body {
             let text = || value.as_str().unwrap_or("").to_string();
             match key.as_str() {
@@ -244,6 +291,16 @@ impl Reader {
                         list.iter().filter_map(guest_of).collect(),
                     );
                 }
+                "colorId" => {
+                    let key = value.as_str().filter(|key| !key.is_empty());
+                    let names = match key {
+                        Some(key) => {
+                            outlook_categories::names_in(key).ok_or(Refusal::GoogleOnly)?
+                        }
+                        None => Vec::new(),
+                    };
+                    out.insert("categories".into(), json!(names));
+                }
                 "start" | "end" => {
                     let (node, all_day) = self.write_time(value)?;
                     out.insert(key.clone(), node);
@@ -254,13 +311,27 @@ impl Reader {
                 "id" => {
                     let id = value.as_str().ok_or(Refusal::GoogleOnly)?;
                     out.insert("transactionId".into(), json!(id));
-                    out.insert(
-                        "singleValueExtendedProperties".into(),
-                        json!([{ "id": PM_ID, "value": id }]),
-                    );
+                    named.push(json!({ "id": PM_ID, "value": id }));
+                }
+                "extendedProperties" => {
+                    let private = value.get("private").and_then(Value::as_object);
+                    for (key, value) in private.into_iter().flatten() {
+                        if !NOTES.contains(&key.as_str()) {
+                            return Err(Refusal::GoogleOnly);
+                        }
+                        named.push(json!({ "id": note_id(key), "value": value }));
+                    }
+                }
+                // The one call Outlook makes for an app. It is never taken off again.
+                "conferenceData" if value.get("createRequest").is_some() => {
+                    out.insert("isOnlineMeeting".into(), json!(true));
+                    out.insert("onlineMeetingProvider".into(), json!(TEAMS));
                 }
                 _ => return Err(Refusal::GoogleOnly),
             }
+        }
+        if !named.is_empty() {
+            out.insert("singleValueExtendedProperties".into(), named.into());
         }
         self.write_repeat(body, held, &mut out)?;
         Ok(Value::Object(out))
@@ -385,7 +456,7 @@ fn instant_of(node: &Value, here: Tz) -> Option<(DateTime<Utc>, Tz)> {
 }
 
 /// Where a series whose Google-shaped start is `node` starts.
-fn series_start(node: &Value, here: Tz) -> Option<SeriesStart> {
+pub fn series_start(node: &Value, here: Tz) -> Option<SeriesStart> {
     if let Some(day) = node.get("date").and_then(Value::as_str) {
         return day.parse().ok().map(SeriesStart::AllDay);
     }
@@ -452,24 +523,30 @@ fn guest_of(entry: &Value) -> Option<Value> {
     Some(guest)
 }
 
-/// An online meeting as a call of a kind PM shows and doesn't change.
+/// An online meeting as a call: a Teams one is the kind PM asks for ([`TEAMS`]), still in the making
+/// while it has no link. None of them is one PM takes off.
 fn call(raw: &Value) -> Option<Value> {
     let link = crate::outlook_calendar::graph_conference(raw);
     let meeting = raw.get("isOnlineMeeting").and_then(Value::as_bool) == Some(true);
     if link.is_none() && !meeting {
         return None;
     }
-    let name = match raw.get("onlineMeetingProvider").and_then(Value::as_str) {
-        Some("teamsForBusiness") => "Microsoft Teams",
+    let provider = raw.get("onlineMeetingProvider").and_then(Value::as_str);
+    let teams = provider == Some(TEAMS);
+    let kind = if teams { TEAMS } else { "outlook" };
+    let name = match provider {
+        Some(TEAMS) => "Microsoft Teams",
         Some("skypeForBusiness" | "skypeForConsumer") => "Skype",
         _ => "Online meeting",
     };
     let mut out = json!({
-        "conferenceSolution": { "key": { "type": "outlook" }, "name": name },
+        "conferenceSolution": { "key": { "type": kind }, "name": name },
     });
     if let Some(link) = link {
         out["conferenceId"] = json!(link);
         out["entryPoints"] = json!([{ "entryPointType": "video", "uri": link }]);
+    } else if teams {
+        out["createRequest"] = json!({ "status": { "statusCode": "pending" } });
     }
     Some(out)
 }

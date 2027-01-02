@@ -52,6 +52,23 @@ describe("said", () => {
     expect(said("Something else happened. Try again.")).toBe("Something else happened. Try again.");
   });
 
+  it("finds a sentence about Outlook or iCloud by the one written for Google Calendar", () => {
+    setSaid({
+      "Nothing was sent to Google Calendar.": "An Google Kalender ging nichts.",
+      "Google needs you to sign in again.": "Google will, dass du dich neu anmeldest.",
+      "Turn it on in Settings › Connectors › Google Calendar.":
+        "Schalte es unter Einstellungen › Konnektoren › Google Kalender ein.",
+    });
+    expect(said("Nothing was sent to Outlook.")).toBe("An Outlook ging nichts.");
+    expect(said("iCloud needs you to sign in again. Nothing was sent to iCloud.")).toBe(
+      "iCloud will, dass du dich neu anmeldest. An iCloud ging nichts.",
+    );
+    expect(said("Turn it on in Settings › Connectors › Outlook Calendar.")).toBe(
+      "Schalte es unter Einstellungen › Konnektoren › Outlook Kalender ein.",
+    );
+    expect(said("Outlook said something new.")).toBe("Outlook said something new.");
+  });
+
   it("writes a day as the person's region and language do", () => {
     expect(said("It waits until Thursday 31 December 2026.")).toBe(
       "Es wartet bis Donnerstag, 31. Dezember 2026.",

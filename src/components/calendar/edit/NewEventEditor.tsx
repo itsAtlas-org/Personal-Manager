@@ -93,6 +93,7 @@ import {
   endTimeChoices,
   endsAfterStart,
   firstEndOnItsDate,
+  fitToGoogle,
   fitToIcloud,
   fitToOutlook,
   followStart,
@@ -149,6 +150,7 @@ import { CustomRecurrenceDialog } from "./CustomRecurrenceDialog";
 import { DescriptionEditor, DescriptionView, ReplaceQuestion } from "./DescriptionEditor";
 import { EventColorPicker } from "./EventColorPicker";
 import { GuestField } from "./GuestField";
+import { CategoryField } from "./CategoryField";
 import { MeetField } from "./MeetField";
 import { NotifyPrompt } from "./NotifyPrompt";
 import { ReminderList } from "./ReminderList";
@@ -162,7 +164,7 @@ import {
   ZonePanel,
   type Timed,
 } from "./EventFields";
-import { ServiceContext, serviceOf } from "./service";
+import { ServiceContext, serviceOf, type Service } from "./service";
 import { createEvent, noteCreateResult, noteHeldCreate, type CreateSent } from "./useEventWrites";
 import { ExpectedChips } from "./ExpectedChips";
 import { useExpectedGuests, type AskExpected } from "./useExpectedGuests";
@@ -270,16 +272,18 @@ interface Prompt {
 
 const PRIVATE_OFF = say("This calendar's sharing doesn't let you make private events on it.");
 
-/** Said under the calendar when the new event goes to Outlook or iCloud without some of what it had. */
-const leftText = (icloud: boolean, left: readonly string[]) =>
-  icloud
+/** Said under the calendar when the new event goes to another service without some of what it had. */
+const leftText = (service: Service, left: readonly string[]) =>
+  service.icloud
     ? say("Left out, since PM can't put it on an iCloud event: {join}.", { join: sayCommas(left) })
-    : say("Left out, since Outlook doesn't have it: {join}.", { join: sayCommas(left) });
+    : service.outlook
+      ? say("Left out, since Outlook doesn't have it: {join}.", { join: sayCommas(left) })
+      : say("Left out, since Google Calendar doesn't have it: {join}.", { join: sayCommas(left) });
 
 /** `draft` as the calendar `id` can take it, and what went. */
 function fitTo(id: string, draft: EditorFields): { draft: EditorFields; left: string[] } {
   const { outlook, icloud } = serviceOf(id);
-  return outlook ? fitToOutlook(draft) : icloud ? fitToIcloud(draft) : { draft, left: [] };
+  return outlook ? fitToOutlook(draft) : icloud ? fitToIcloud(draft) : fitToGoogle(draft);
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -675,7 +679,11 @@ export function NewEventEditor({
     setLeftOut(fitted.left);
     // Its description is words from here on, whichever calendar is picked next.
     if (fitted.draft.description !== was.description) setWords(true);
-    setMeetNote(call.off && target ? meetOffText(target.calendar.name) : null);
+    setMeetNote(
+      call.off && target
+        ? meetOffText(target.calendar.name, serviceOf(target.calendar.id).outlook)
+        : null,
+    );
     if (next !== was) setDraft(next);
   }
 
@@ -975,7 +983,9 @@ export function NewEventEditor({
               shapeOf={shapeOf}
               disabled={locked}
             />
-            {leftOut.length > 0 && <p className="text-xs text-ink3">{leftText(icloud, leftOut)}</p>}
+            {leftOut.length > 0 && (
+              <p className="text-xs text-ink3">{leftText(service, leftOut)}</p>
+            )}
           </div>
 
           <div
@@ -1093,6 +1103,7 @@ export function NewEventEditor({
             call={null}
             value={draft.meet}
             offered={meetOffered(target)}
+            teams={outlook}
             disabled={locked}
             // A copy's note asks for a new call only where there's one to add.
             note={
@@ -1148,6 +1159,18 @@ export function NewEventEditor({
             }}
           />
 
+          {outlook && (
+            <CategoryField
+              value={draft.colour}
+              offered={
+                (target?.calendar.access_role === "owner" &&
+                  overview?.categories?.[target.account.id]) ||
+                []
+              }
+              disabled={locked}
+              onChange={(colour) => setDraft({ ...draftRef.current, colour })}
+            />
+          )}
           {!outlook && !icloud && (
             <div className="flex flex-col items-start gap-1">
               <span className="text-sm text-ink2">{say("Colour")}</span>

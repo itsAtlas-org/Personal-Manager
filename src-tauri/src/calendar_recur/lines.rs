@@ -269,7 +269,7 @@ pub enum Stamp {
 }
 
 impl Stamp {
-    fn parse(v: &str) -> Option<Stamp> {
+    pub fn parse(v: &str) -> Option<Stamp> {
         if v.len() == 8 {
             return NaiveDate::parse_from_str(v, "%Y%m%d").ok().map(Stamp::Day);
         }

@@ -3628,6 +3628,9 @@ export interface CalendarOverview {
   /** Whom to ask for edit access, keyed by PM's calendar id (C20b): only calendars shared with you
    *  to view only, with an owner PM can name. The backend decides; the view only offers it. */
   ask_access: Record<string, AskOwner>;
+  /** Each Outlook account's categories, keyed by account id (`outlook:<email>`). One missing here has
+   *  none PM could read. */
+  categories?: Record<string, OutlookCategory[]>;
 }
 
 /** Whom to ask for edit access to one calendar shared with you to view only (`calendar_ask`). */
@@ -4589,7 +4592,17 @@ export interface RemindersDraft {
 
 /** An event's colour: its calendar's, or one of Google's eleven by id ("1" to "11") (C13). A
  *  Google Calendar label isn't PM's to set. */
-export type ColourChoice = { kind: "calendar" } | { kind: "colour"; id: string };
+export type ColourChoice =
+  | { kind: "calendar" }
+  | { kind: "colour"; id: string }
+  /** An Outlook event's categories, by name, all of them (#1490). Never empty: none is `calendar`. */
+  | { kind: "categories"; names: string[] };
+
+/** One category of an Outlook account: a name the person gave it, and its colour (`#rrggbb`) or none. */
+export interface OutlookCategory {
+  name: string;
+  color: string | null;
+}
 export type EventVisibility = "default" | "public" | "private" | "confidential";
 
 /** When an event happens, as the editor holds it: wall-clock times in named zones, or whole days.
@@ -4908,6 +4921,8 @@ export interface EventForEdit {
   organizer_email: string | null;
   /** Its notifications as Google holds them; none at all reads as the calendar's defaults (C13). */
   reminders: RemindersDraft;
+  /** An Outlook event's categories, by name (#1490): `color_id` then holds them as one text. */
+  categories?: string[];
   /** Google's colour id and label id, null when unset. A label sets the colour Google draws. */
   color_id: string | null;
   label_id: string | null;

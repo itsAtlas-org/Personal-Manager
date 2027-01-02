@@ -14,7 +14,8 @@ use tauri::AppHandle;
 use super::file_import::FileBroughtIn;
 use super::icloud_events::IcloudWire;
 use super::outlook_io::{Account, OutlookWire};
-use super::{GoogleWire, Sent, Wire};
+use super::{GoogleWire, Sent, Wire, MEET_NOT_OFFERED, MEET_NOT_OFFERED_CREATE};
+use crate::calendar::CalendarFacts;
 use crate::calendar_editing::{self, Choice, EditingStatus};
 use crate::calendar_write::dto::{
     DeleteStart, EditLoad, EventPatchDraft, NewEventDraft, Notify, ScopeRow, SeriesChoices,
@@ -24,6 +25,7 @@ use crate::calendar_write::outlook::event::{settled_zone, Reader};
 use crate::calendar_write::plan::RequestPlan;
 use crate::dav::client::ReqwestTransport;
 use crate::error::Result;
+use crate::outlook_calendar::whose_copy;
 use crate::{google, icloud_editing, outlook_editing};
 
 /// An account's service, with what reading it takes.
@@ -65,13 +67,19 @@ impl Service {
         }
     }
 
-    pub fn wire<'a>(self, app: &'a AppHandle, email: &str, token_key: &str) -> AccountWire<'a> {
+    pub fn wire<'a>(
+        self,
+        app: &'a AppHandle,
+        email: &str,
+        facts: &CalendarFacts,
+        token_key: &str,
+    ) -> AccountWire<'a> {
         match self {
             Service::Google => AccountWire::Google(token_key.to_string()),
             Service::Outlook { here } => AccountWire::Outlook(OutlookWire::new(
                 Account(token_key.to_string()),
                 Reader {
-                    me: email.to_string(),
+                    me: whose_copy(email, facts).to_string(),
                     here,
                 },
             )),
@@ -133,17 +141,29 @@ impl Service {
     }
 }
 
+/// [`MEET_NOT_OFFERED`] and [`MEET_NOT_OFFERED_CREATE`] on an Outlook calendar.
+pub(super) const TEAMS_NOT_OFFERED: &str =
+    "This calendar doesn't offer Teams calls, so PM can't add a video call to it.";
+pub(super) const TEAMS_NOT_OFFERED_CREATE: &str =
+    "This calendar doesn't offer Teams calls, so PM didn't create the event. Turn the video call \
+     off, or choose another calendar.";
+
 /// `text` with Google's name as Outlook's.
 pub(super) fn in_outlook(text: &str) -> String {
+    match text {
+        MEET_NOT_OFFERED => return TEAMS_NOT_OFFERED.to_string(),
+        MEET_NOT_OFFERED_CREATE => return TEAMS_NOT_OFFERED_CREATE.to_string(),
+        _ => {}
+    }
     text.replace(
         "Connectors › Google Calendar",
         "Connectors › Outlook Calendar",
     )
     .replace("Google Calendar's Trash", "Outlook's Deleted Items")
-    // What a guest may change on their own copy: PM has no Outlook colours.
+    // What a guest may change on their own copy: an Outlook event's colour is its categories.
     .replace(
         "Your notifications, colour and busy or free",
-        "Your notifications and busy or free",
+        "Your notifications, categories and busy or free",
     )
     .replace("Google Calendar", "Outlook")
     .replace("Google", "Outlook")

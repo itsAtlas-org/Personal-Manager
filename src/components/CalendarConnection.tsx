@@ -112,7 +112,7 @@ const PROVIDER_META: Record<
     ),
     asks: "Microsoft",
     editingHelp: "settings-calendar-editing-microsoft",
-    enable: enableOutlookEditing,
+    enable: (email) => enableOutlookEditing(email),
     pause: setOutlookEditingPaused,
     declined: (email) =>
       say(
@@ -264,6 +264,14 @@ export function CalendarConnection({
       await refresh();
     });
 
+  // Microsoft asks for calendars others share with the account on its own.
+  const enableShared = (email: string) =>
+    run(`shared:${email}`, async () => {
+      await enableOutlookEditing(email, true);
+      setNote(say("PM can now change the calendars shared with {email} too.", { email }));
+      await refresh();
+    });
+
   // Switching off is PM's alone: the service keeps the permission, so switching back needs no sign-in.
   const pauseEditing = (email: string, paused: boolean) =>
     run(`pause:${email}`, async () => {
@@ -373,6 +381,12 @@ export function CalendarConnection({
                   onPause={pauseEditing}
                 />
               )}
+              {configured &&
+                a.email != null &&
+                editingOf(a) === "on" &&
+                calendarsFor(a.id).some((c) => c.access_role === "sharedWriter") && (
+                  <SharedControl email={a.email} busy={busy} onEnable={enableShared} />
+                )}
             </AccountBlock>
           ),
         }));
@@ -656,6 +670,42 @@ function AccountBlock({
         </>
       )}
     </>
+  );
+}
+
+/** Calendars somebody else lets an Outlook account change take a permission of their own (#1490). Shown
+ *  while the account has one and PM doesn't have that. */
+function SharedControl({
+  email,
+  busy,
+  onEnable,
+}: {
+  email: string;
+  busy: string | null;
+  onEnable: (email: string) => void;
+}) {
+  return (
+    <div className="conn-row" data-help="settings-calendar-editing-microsoft">
+      <div className="min-w-0 flex-1 basis-56">
+        <span className="text-sm text-ink2">{say("Calendars shared with you")}</span>
+        <p className="text-xs text-ink3">
+          {say(
+            "You may change these in Outlook, but PM only reads them. Microsoft asks for that permission separately.",
+          )}
+        </p>
+      </div>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={busy != null}
+        className="shrink-0"
+        onClick={() => onEnable(email)}
+      >
+        {busy === `shared:${email}`
+          ? say("Waiting for {asks}…", { asks: "Microsoft" })
+          : say("Turn on editing…")}
+      </Button>
+    </div>
   );
 }
 

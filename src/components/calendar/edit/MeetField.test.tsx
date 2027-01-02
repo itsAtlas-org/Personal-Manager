@@ -48,18 +48,20 @@ interface Shown {
   call?: CallForEdit | null;
   value?: boolean;
   offered?: boolean;
+  teams?: boolean;
   disabled?: boolean;
   onChange?: (meet: boolean) => void;
 }
 
 /** The row as the editor holds it: `value` follows `onChange`, as the draft does. */
-function Row({ call = null, value = false, offered = true, disabled, onChange }: Shown) {
+function Row({ call = null, value = false, offered = true, teams, disabled, onChange }: Shown) {
   const [meetOn, setMeetOn] = useState(value);
   return (
     <MeetField
       call={call}
       value={meetOn}
       offered={offered}
+      teams={teams}
       disabled={disabled}
       onChange={(next) => {
         onChange?.(next);
@@ -125,6 +127,25 @@ describe("MeetField", () => {
     noButton("Join with Google Meet");
     fireEvent.click(button("Remove the video call"));
     expect(onChange).toHaveBeenCalledWith(false);
+  });
+
+  it("on an Outlook calendar the call is Teams, added here and never taken off", () => {
+    const onChange = vi.fn();
+    render(<Row teams onChange={onChange} />);
+    fireEvent.click(button("Add a Teams call"));
+    expect(onChange).toHaveBeenCalledWith(true);
+    expect(within(group()).getByText(/PM can't remove it afterwards/)).toBeTruthy();
+    expect(within(group()).queryByText(/Google/)).toBeNull();
+    cleanup();
+    const teams: CallForEdit = {
+      kind: "other",
+      name: "Microsoft Teams",
+      join: null,
+      state: "pending",
+    };
+    render(<Row teams call={teams} offered={false} />);
+    expect(within(group()).getByText(/Outlook is still making the video call/)).toBeTruthy();
+    noButton(/Remove/);
   });
 
   it("a failed request says so and offers Add again", () => {

@@ -14,6 +14,9 @@ use super::patch::PatchError;
 /// Google's name for a Meet call's kind (`conferenceSolutionKey.type`).
 const MEET: &str = "hangoutsMeet";
 
+/// And for the one PM asks Outlook for, in Microsoft's own word (`outlook::event`).
+pub const TEAMS: &str = "teamsForBusiness";
+
 /// The longest service name the editor is given, in characters.
 const NAME_MAX: usize = 100;
 
@@ -67,15 +70,33 @@ fn https(link: &str) -> Option<String> {
 /// The kind of call a `conferenceData` value is: its solution's, else its request's. Google says a
 /// client should still show a kind it doesn't know, and not change it.
 fn kind_of(data: &Value) -> CallKind {
-    let kind = data
-        .pointer("/conferenceSolution/key/type")
-        .or_else(|| data.pointer("/createRequest/conferenceSolutionKey/type"))
-        .and_then(Value::as_str);
-    match kind {
+    match solution(data) {
         Some(MEET) => CallKind::Meet,
         Some("addOn") => CallKind::AddOn,
         _ => CallKind::Other,
     }
+}
+
+/// A `conferenceData` value's kind in its service's word: its solution's, else its request's.
+fn solution(data: &Value) -> Option<&str> {
+    data.pointer("/conferenceSolution/key/type")
+        .or_else(|| data.pointer("/createRequest/conferenceSolutionKey/type"))
+        .and_then(Value::as_str)
+}
+
+/// Whether a `conferenceData` value is of a kind PM asks for: Meet, or Teams on an Outlook event.
+/// Outlook takes no Teams call off again, so to everything else it is a kind PM leaves alone.
+fn ours(data: &Value) -> bool {
+    kind_of(data) == CallKind::Meet || solution(data) == Some(TEAMS)
+}
+
+/// How far the service has got with the call PM asked for on `event`: `None` when there's none of a
+/// kind PM asks for.
+pub fn asked_for(event: &Value) -> Option<CallState> {
+    event
+        .get("conferenceData")
+        .filter(|data| ours(data))
+        .map(state_of)
 }
 
 /// How far Google has got with a `conferenceData` value's request; no request is a call made.
@@ -90,9 +111,9 @@ fn state_of(data: &Value) -> CallState {
     }
 }
 
-/// A Meet call made, or one on its way: not a request that failed.
-fn live_meet(data: &Value) -> bool {
-    kind_of(data) == CallKind::Meet && state_of(data) != CallState::Failed
+/// A call of a kind PM asks for, made or on its way: not a request that failed.
+fn live(data: &Value) -> bool {
+    ours(data) && state_of(data) != CallState::Failed
 }
 
 /// Whether `event` has a Meet call or one on its way (pending). A failed request is no call.
@@ -177,14 +198,14 @@ pub fn same_call(a: Option<&Value>, b: Option<&Value>) -> bool {
     }
 }
 
-/// Whether Google's `held` answers PM's request `asked`: any Meet call that isn't failed, or this
-/// very request however it went. A live Meet call is sound because PM asks for a call only when the
+/// Whether Google's `held` answers PM's request `asked`: any call PM asks for that isn't failed, or
+/// this very request however it went. A live one is sound because PM asks for a call only when the
 /// event has none ([`meet_value`]): one there now is the one asked for, or one someone else added,
 /// and either way the event holds what the user wanted. Its own request failed is still Google's
 /// answer to that write, so the write landed, and the call's failure is said apart; sent again
 /// under the same id, it would be ignored.
 fn answers(asked: &Value, held: &Value) -> bool {
-    live_meet(held) || request_of(asked).is_some_and(|id| request_of(held) == Some(id))
+    live(held) || request_of(asked).is_some_and(|id| request_of(held) == Some(id))
 }
 
 /// A string at `at` in `v`.

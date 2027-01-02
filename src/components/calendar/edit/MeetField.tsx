@@ -7,6 +7,9 @@
 // name and link render as text. After Add, Don't add, Remove or Keep it, focus moves to the button
 // that took the pressed one's place, and the line saying what Save will do is read out.
 //
+// On an Outlook calendar the call is Teams (`teams`): PM can ask for one, and Outlook takes none off
+// again, so one that is there shows as another service's does.
+//
 // Quick create's size (`compact`, C18b) is one pressed-or-not button, "Google Meet", where the
 // calendar offers it: a new event has no call to show yet.
 
@@ -25,6 +28,8 @@ interface Props {
   value: boolean;
   /** The calendar offers Google Meet. */
   offered: boolean;
+  /** The calendar is an Outlook one, whose call is Teams: added here, and never taken off (#1490). */
+  teams?: boolean;
   /** Turns off Add, Remove, Don't add and Keep it; Join stays, so anyone can still join. */
   disabled?: boolean;
   onChange: (meet: boolean) => void;
@@ -55,7 +60,7 @@ export function MeetField(props: Props) {
 }
 
 /** Quick create's button: pressed while the new event will ask for a call. */
-function CompactMeet({ value, offered, disabled = false, onChange, onPointerPress }: Props) {
+function CompactMeet({ value, offered, teams, disabled = false, onChange, onPointerPress }: Props) {
   if (!offered) return null;
   return (
     <button
@@ -76,12 +81,12 @@ function CompactMeet({ value, offered, disabled = false, onChange, onPointerPres
           style={{ background: "currentColor" }}
         />
       )}
-      Google Meet
+      {teams ? "Microsoft Teams" : "Google Meet"}
     </button>
   );
 }
 
-function MeetRow({ call, value, offered, disabled = false, onChange, note }: Props) {
+function MeetRow({ call, value, offered, teams, disabled = false, onChange, note }: Props) {
   const labelId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   // Set by a press, so focus follows to the button that replaced it; never on a value the editor
@@ -133,6 +138,11 @@ function MeetRow({ call, value, offered, disabled = false, onChange, note }: Pro
       <div className="flex flex-col items-start gap-1">
         <span className="break-words text-sm text-ink2">{other.name || say("Video call")}</span>
         {other.join && join(say("Join"), other.join)}
+        {teams && other.state === "pending" && (
+          <span className="text-xs text-ink3">
+            {say("Outlook is still making the video call. Its link shows after a later refresh.")}
+          </span>
+        )}
       </div>
     );
   } else if (held) {
@@ -173,7 +183,11 @@ function MeetRow({ call, value, offered, disabled = false, onChange, note }: Pro
       </div>
     );
   } else if (value) {
-    status = say("Google Meet video conferencing. Google makes the link when you save.");
+    status = teams
+      ? say(
+          "A Teams call. Outlook makes the link when you save, and PM can't remove it afterwards.",
+        )
+      : say("Google Meet video conferencing. Google makes the link when you save.");
     body = (
       <Button
         ref={toggleRef}
@@ -199,7 +213,7 @@ function MeetRow({ call, value, offered, disabled = false, onChange, note }: Pro
           disabled={disabled}
           onClick={() => toggle(true)}
         >
-          {say("Add Google Meet video conferencing")}
+          {teams ? say("Add a Teams call") : say("Add Google Meet video conferencing")}
         </Button>
       </div>
     );
