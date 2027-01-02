@@ -20,7 +20,9 @@ let host: ModHost;
 let on: boolean;
 let calls: { method: string; args: unknown }[];
 /** What PM answers `voice.start` with: a number, or its reason not to. */
-let begins: { id: number; company: string | null; live: boolean } | string;
+let begins: { id: number; company: string | null; live: boolean; checked?: boolean } | string;
+/** Whether PM knows that somebody else may be heard. */
+let others: boolean;
 /** Sent by PM before its answer to `voice.start`. */
 let before: DictationEvent[];
 
@@ -34,12 +36,14 @@ const stops = () => asked(VOICE_CALL.stop);
 
 beforeEach(async () => {
   on = true;
+  others = true;
   calls = [];
   before = [];
   begins = { id: 7, company: null, live: true };
   pm = fakePm((method, args) => {
     calls.push({ method, args });
-    if (method === VOICE_CALL.status) return { kind: "value", value: { on } };
+    if (method === VOICE_CALL.status)
+      return { kind: "value", value: { on, ...(others && { others }) } };
     if (method === VOICE_CALL.stop) return { kind: "value", value: null };
     if (typeof begins === "string") {
       return { kind: "error", error: { code: "MOD-2004", message: begins } };
@@ -108,6 +112,27 @@ describe("the microphone in a mod's page", () => {
     expect(speak()).toBeNull();
   });
 
+  it("shows what somebody else said, where PM tells it", async () => {
+    begins = { id: 7, company: null, live: true, checked: true };
+    await open();
+    await press();
+    await hear(7, { kind: "open" }, { kind: "saying", text: "turn that" });
+    expect(screen.getByText("turn that")).toBeTruthy();
+    expect(box().value).toBe("");
+    await hear(7, { kind: "another", text: "Turn that down!" }, { kind: "saying", text: "" });
+    expect(screen.getByText("Turn that down!")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "That was me" }));
+    await settle();
+    expect(box().value).toBe("Turn that down!");
+  });
+
+  it("asks an older PM for nothing it would refuse", async () => {
+    others = false;
+    await open();
+    await press();
+    expect(asked(VOICE_CALL.start)).toEqual([{}]);
+  });
+
   it("goes when the person takes the permission back, and comes with a yes", async () => {
     await open();
     expect(speak()).not.toBeNull();
@@ -120,7 +145,7 @@ describe("the microphone in a mod's page", () => {
   it("writes what PM hears into the box, and ends with PM", async () => {
     await open();
     await press();
-    expect(asked(VOICE_CALL.start)).toEqual([{}]);
+    expect(asked(VOICE_CALL.start)).toEqual([{ others: true }]);
     await hear(7, { kind: "open" }, { kind: "words", done: [], text: "buy mil" });
     expect(box().value).toBe("buy mil");
     expect(screen.getByRole("status").textContent).toContain("Listening");
@@ -167,7 +192,7 @@ describe("the microphone in a mod's page", () => {
     begins = { id: 8, company: "OpenRouter", live: false };
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await settle();
-    expect(asked(VOICE_CALL.start)).toEqual([{}, { again: 7 }]);
+    expect(asked(VOICE_CALL.start)).toEqual([{ others: true }, { again: 7, others: true }]);
     await hear(
       8,
       { kind: "words", done: ["There it is."], text: "" },

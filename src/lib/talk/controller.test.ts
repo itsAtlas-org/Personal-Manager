@@ -29,6 +29,8 @@ class Room implements Engine {
 
   /** Words come while somebody speaks. */
   live = true;
+  /** Only the person's own voice is among the words. */
+  checked = false;
   /** For each turn whether it was the first of a talk. */
   begun: boolean[] = [];
   done = vi.fn(async () => {});
@@ -37,7 +39,7 @@ class Room implements Engine {
     if (this.deaf) throw this.deaf;
     this.begun.push(begins);
     this.ears.push({ on, over: false });
-    return { id: this.ears.length - 1, company: null, live: this.live };
+    return { id: this.ears.length - 1, company: null, live: this.live, checked: this.checked };
   };
   drop = async (id: number) => {
     this.ears[id].over = true;
@@ -576,6 +578,139 @@ it("doesn't wait with it for a door that was shut", async () => {
   await room.sound(0.1, 20);
   await go();
   expect(room.mouth.said).toEqual(["You asked: When does the museum open?", "At ten."]);
+});
+
+describe("with only their voice", () => {
+  const ask = () => {
+    page.innerHTML = `<p data-aloud>Delete the task Bank</p>
+      <button data-say="yes" data-ask="Shall I do that?">Yes</button><button data-say="no">No</button>`;
+    const pressed = vi.fn(() => (page.innerHTML = ""));
+    page.querySelectorAll("button").forEach((b) => b.addEventListener("click", pressed));
+    return pressed;
+  };
+
+  beforeEach(() => void (room.checked = true));
+
+  it("has a hand press yes, and takes a no", async () => {
+    const it = begin();
+    await go();
+    const pressed = ask();
+    await room.say("Yes.");
+    expect(await room.hear()).toEqual(["Delete the task Bank", "Shall I do that?"]);
+    await room.say("Yes.");
+    expect(await room.hear()).toEqual([expect.stringMatching(/^Please press the button/)]);
+    await room.say("Yes, go ahead.");
+    expect(await room.hear()).toEqual([expect.stringMatching(/^Please press the button/)]);
+    expect(pressed).not.toHaveBeenCalled();
+    // Typed, it is a hand.
+    expect(it.take("Yes")).toBe(true);
+    await go(200);
+    expect(pressed).toHaveBeenCalledOnce();
+    await room.hear();
+    const refused = ask();
+    await room.say("No.");
+    expect(refused).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  /** What PM hears of a voice, which isn't told apart before it is over. */
+  const hears = async (...events: ({ others: string } | { mine: string } | { now: string })[]) => {
+    room.ear.on({ kind: "open" });
+    for (const event of events) {
+      if ("others" in event) room.ear.on({ kind: "another", text: event.others });
+      else if ("mine" in event) room.ear.on({ kind: "words", done: [event.mine], text: "" });
+      room.ear.on({ kind: "saying", text: "now" in event ? event.now : "" });
+    }
+    await go();
+  };
+  const ends = async (why: string | null = null) => {
+    room.ear.over = true;
+    room.ear.on({ kind: "over", why, again: null });
+    await go(200);
+  };
+
+  it("shows what somebody else said, and sends it only when it was them", async () => {
+    const it = begin();
+    await go();
+    await hears({ now: "turn the radio" });
+    expect(it.now()).toMatchObject({ heard: "turn the radio", others: [] });
+    await hears({ others: "Turn the radio up." }, { others: "It is my song." });
+    const others = ["Turn the radio up.", "It is my song."];
+    expect(it.now()).toMatchObject({ phase: "listening", heard: "", others });
+    it.leaveOut();
+    expect(it.now().others).toEqual([]);
+    // In the order it was said, with the rest of that turn.
+    await hears({ mine: "Remind me" }, { others: "to call the bank" }, { now: "tomorrow" });
+    it.thatWasMe();
+    expect(room.done).toHaveBeenCalledWith(0);
+    expect(it.now()).toMatchObject({ heard: "Remind me to call the bank tomorrow", others: [] });
+    expect(send).not.toHaveBeenCalled();
+    await hears({ mine: "tomorrow." });
+    await ends();
+    expect(send.mock.calls).toEqual([["Remind me to call the bank tomorrow."]]);
+  });
+
+  it("keeps it on the screen over the next turns and a pause", async () => {
+    const it = begin();
+    await go();
+    await hears({ others: "Call the bank." });
+    await ends();
+    expect(it.now()).toMatchObject({ phase: "listening", others: ["Call the bank."] });
+    answers(1, ["Nothing."]);
+    await hears({ mine: "What is on today?" });
+    await ends();
+    expect(await room.hear()).toEqual(["Nothing."]);
+    it.pause();
+    expect(it.now()).toMatchObject({ phase: "paused", others: ["Call the bank."] });
+    it.goOn();
+    await go();
+    await hears({ others: "And the baker." });
+    it.pause();
+    it.thatWasMe();
+    await go(200);
+    expect(send.mock.calls[1]).toEqual(["Call the bank. And the baker."]);
+    expect(it.now().others).toEqual([]);
+  });
+
+  it("sends nothing that can't be seen any more", async () => {
+    const it = begin();
+    await go();
+    await hears(...Array.from({ length: 10 }, (_, n) => ({ others: `Song ${n}.` })));
+    it.thatWasMe();
+    await ends();
+    const [[line]] = send.mock.calls;
+    expect(line.startsWith("Song 2.") && line.endsWith("Song 9.")).toBe(true);
+  });
+
+  it("presses yes when they say by hand that it was them", async () => {
+    const it = begin();
+    await go();
+    const pressed = ask();
+    await room.say("Yes.");
+    await room.hear();
+    await hears({ others: "Yes." });
+    it.thatWasMe();
+    await ends();
+    expect(pressed).toHaveBeenCalledOnce();
+  });
+
+  it("pauses after a minute of somebody else, and says so", async () => {
+    const it = begin();
+    await go();
+    for (let n = 0; n < 5; n += 1) {
+      await hears({ others: "The news." });
+      await ends();
+      expect(it.now().phase).toBe("listening");
+      await go(10_000);
+    }
+    await go(10_000);
+    await hears({ others: "The weather." });
+    await ends();
+    expect(it.now()).toMatchObject({
+      phase: "paused",
+      why: expect.stringMatching(/somebody else/),
+    });
+  });
 });
 
 describe("with headphones", () => {

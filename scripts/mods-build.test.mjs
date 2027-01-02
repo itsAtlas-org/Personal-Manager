@@ -331,6 +331,8 @@ describe("the real mods/atlas.map", () => {
     // (lib/pointerFeedback, looks.css), and Skylight's sky is the page's own background again (mods/look.css).
     // Then the kit moved both: Margin is the size of the other looks (looks.css), and the light ends where a
     // box that holds it does (lib/pointerFeedback).
+    // Then the kit moved app.js, which carries the kit's German, Hindi and Chinese: the texts for what somebody
+    // else said into a box.
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -341,11 +343,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "e53b07412037a3497e0fd43a1793085c02b7c95d2eeb7678d4409f847a999383",
+      "assets/app.js": "ae0e1365d63e443572f97abb4c87574039dd866ceabe394d4ccdf93d12f61b83",
       "assets/style.css": "5b5e8a849e1a9891a52b7458589f2fd25df1614452f7a8fd3f1e45cc52eb66f7",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "44fb0efa9573034f6946a3c99da06ff85cf5ff3ec480fb7ae36c25f05c3a4e94",
+      "1392f1bbff53b391221f3061b99b95032415a8c0cf4de10f453edb5051c2ade5",
     );
   }, 60_000);
 

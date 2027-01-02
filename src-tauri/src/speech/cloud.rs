@@ -513,6 +513,10 @@ struct Told {
     items: VecDeque<Item>,
     /// Passages that were closed and whose last word hasn't come.
     open: usize,
+    /// Where PM closed each passage whose words haven't been given on, in seconds, and where the last one
+    /// that were ended.
+    closed: VecDeque<f64>,
+    from: f64,
     /// Seconds of sound it says it has charged for, and the words' tokens when it counts those.
     seconds: f64,
     tokens: Tokens,
@@ -564,21 +568,37 @@ impl Told {
                 add(&mut self.tokens.0, tokens.0);
                 add(&mut self.tokens.1, tokens.1);
             }
-            Event::Empty => self.open = self.open.saturating_sub(1),
+            Event::Empty => {
+                self.open = self.open.saturating_sub(1);
+                // The first one that has no words: its sound goes with the passage after it.
+                if let Some(last) = self.closed.len().checked_sub(1) {
+                    self.closed.remove(self.items.len().min(last));
+                }
+            }
         }
     }
 
-    /// The passages that are whole, in order, and the words after them.
+    /// PM closed the passage that ends `at` so many seconds.
+    fn close(&mut self, at: f64) {
+        self.open += 1;
+        self.closed.push_back(at);
+    }
+
+    /// The passages that are whole, in order, and the words after them. `at` is where the sound is by now, which
+    /// is later than where they were said.
     fn heard(&mut self, at: f64) -> Heard {
         let mut heard = Heard::default();
         while self.items.front().is_some_and(|i| i.whole) {
             let text = self.items.pop_front().expect("there is one").text;
             let text = text.trim();
+            // A company may end one by itself.
+            let end = self.closed.pop_front().unwrap_or(at);
+            let start = std::mem::replace(&mut self.from, end);
             if !text.is_empty() {
                 heard.done.push(Passage {
                     text: text.to_owned(),
-                    start: at,
-                    end: at,
+                    start,
+                    end,
                     ..Passage::default()
                 });
             }
@@ -638,7 +658,7 @@ impl Live {
         }
         let closed = self.line.close_passage();
         self.or_why(closed)?;
-        self.told.open += 1;
+        self.told.close(self.all as f64 / SAMPLE_RATE as f64);
         self.passage = 0;
         self.pauses.forget();
         Ok(())

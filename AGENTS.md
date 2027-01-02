@@ -585,6 +585,13 @@ release remain the open post-v1 work.
   beside the words and never in them: no screen shows them, nothing keeps them, and no other voice reads them out.
   Numbers, days and times become words first (`spoken.rs`). Who reads aloud is chosen apart from who listens
   (`choice.rs`, `components/settings/VoiceAloud.tsx`). `cargo test … by_hand -- --ignored` has the ones that make a sound.
+  **Only the user's voice, when they want that:** `speech/whose.rs`. `Checked` stands between whatever turns sound into
+  words and whoever is told them, so it is the same for the worker and for a company: what is being said comes as
+  `Event::Saying`, which the page shows beside the box and never in it, and what another voice said as `Event::Another`,
+  which stays beside it until the person decides. The crate `voiceprint/` (a workspace of its own, so that the
+  phone can use it too) has the model's arithmetic and the limits, and its README how often it is wrong. What PM learned
+  is `voice_profile.rs`, the page `components/settings/VoiceOwn.tsx` and its commands `commands/own_voice.rs`. It is
+  never a proof: nothing may be allowed because a voice matched (I-48).
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,

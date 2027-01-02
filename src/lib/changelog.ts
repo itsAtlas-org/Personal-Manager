@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.503.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can learn your voice and leave out what others say while you speak to it (Settings, Voice, Only my voice).",
+    ],
+  },
+  {
     version: "3.502.0-alpha",
     date: "2027-01-01",
     highlights: [

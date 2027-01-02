@@ -19,7 +19,7 @@ import {
   stopDictation,
   tidyDictation,
 } from "../../lib/ipc";
-import type { DictationBegun } from "../../lib/types";
+import type { DictationBegun, DictationEvent } from "../../lib/types";
 import type { Late } from "../../kit/dictation/controller";
 import { PageRefusal } from "./modBridge";
 import { say } from "../../kit/lib/words";
@@ -31,6 +31,7 @@ const FRESH_MS = 5000;
 
 interface Last {
   id: number;
+  /** All that was said is in the box by now. */
   live: boolean;
   late: Late;
   ended: boolean;
@@ -55,7 +56,7 @@ export class FrameVoice {
   ) {}
 
   async start(args: unknown): Promise<DictationBegun> {
-    const { again = null } = (args ?? {}) as { again?: unknown };
+    const { again = null, others } = (args ?? {}) as { again?: unknown; others?: unknown };
     if (again !== null && !(isNumber(again) && this.own.has(again))) {
       throw new PageRefusal("badArgs", say("PM has nothing more of that."));
     }
@@ -66,14 +67,15 @@ export class FrameVoice {
     let begun: DictationBegun;
     let late: Late | null = null;
     try {
-      begun = await startModDictation(this.session, again, (event) => late?.hear(event));
+      const on = (event: DictationEvent) => late?.hear(event);
+      begun = await startModDictation(this.session, again, others === true, on);
     } catch (e) {
       // PM's own sentence for the person: no model yet, no key, a meeting being recorded.
       throw new PageRefusal("declined", String(e));
     }
     this.own.add(begun.id);
     late = dictation.late(begun.id, begun.company);
-    this.last = { id: begun.id, live: begun.live, late, ended: false };
+    this.last = { id: begun.id, live: begun.live && !begun.checked, late, ended: false };
     // What came while PM was opening the microphone.
     if (this.closed) this.close();
     else if (this.outside > asked) this.end();
