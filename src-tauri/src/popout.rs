@@ -43,6 +43,12 @@ use crate::{mods, settings, tray, AppState};
 /// The pop-out Calendar's window label. Also named in `capabilities/calendar.json`.
 pub const CALENDAR_LABEL: &str = "calendar";
 
+/// Its title, in PM's language.
+pub fn calendar_title() -> String {
+    let pm = crate::release_stage::window_title();
+    crate::app_language::say_with("Calendar — {pm}", &[("pm", pm)])
+}
+
 /// Sent to the main window to show one of its views: the pop-out's link to a project or to the
 /// Pinboard's tab. `App.tsx` follows it, and decides itself what it accepts (`navigateTarget`).
 pub const NAVIGATE_EVENT: &str = "main://navigate";
@@ -99,7 +105,7 @@ pub fn open(app: &AppHandle) -> Result<()> {
         CALENDAR_LABEL,
         WebviewUrl::App("index.html?window=calendar".into()),
     )
-    .title(crate::app_language::say("Calendar — PM (Alpha)"))
+    .title(calendar_title())
     .inner_size(960.0, 720.0)
     // Small enough to sit beside another window on a laptop screen; the Calendar's narrow layouts
     // take over below its breakpoints.

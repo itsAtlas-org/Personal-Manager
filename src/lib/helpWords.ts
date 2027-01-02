@@ -1,0 +1,90 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Words people ask with that a help text doesn't have: "dictate", "my phone", "full screen". Nobody sees them.
+// The Focus box finds the help for a question by its words (`pmGuide.ts`, `assistant/help_search.rs`), and what
+// it doesn't find, PM's assistant says PM can't do. So when it says that of something PM can do, the word that
+// was asked with belongs here, or for a section of Settings in its `keywords`.
+
+import { sayToFind } from "../kit/lib/words";
+
+/** By the id of a help entry (`help.ts`). */
+export const HELP_WORDS: Readonly<Record<string, string>> = {
+  "nav-chat": sayToFind("ask question talk AI assistant"),
+  "focus-box": sayToFind(
+    "ask assistant add create task tick off done finish complete reminder tell change command",
+  ),
+  "focus-talk": sayToFind("speak voice dictate microphone conversation hands-free"),
+  "focus-today": sayToFind("to-do list tick off finish task done"),
+  "focus-agenda": sayToFind("birthday appointment next meeting what is coming"),
+  "project-tasks": sayToFind("to-do add create task tick off subtask"),
+  "focus-cards": sayToFind("new project create start deadline overview"),
+  "project-milestones": sayToFind("goal deadline target date step"),
+  "project-chat": sayToFind("ask question about one single project"),
+  "nav-teach": sayToFind("rename project merge duplicate nickname other name"),
+  "teach-preferences": sayToFind("forget remember memory knows about me habits"),
+  "teach-tags": sayToFind("label category sort group"),
+  "calendar-new-event": sayToFind("appointment meeting create add invite guest video call"),
+  "calendar-editor": sayToFind("appointment move reschedule invite guest repeat"),
+  "calendar-new-task": sayToFind("to-do create add plan"),
+  "event-reminders": sayToFind("alert notification notify birthday appointment alarm"),
+  "mail-write": sayToFind("email compose reply forward send later schedule draft"),
+  "mail-send-check": sayToFind("email undo unsend recall take back sending seconds"),
+  "mail-list": sayToFind("email search find sort"),
+  "mail-lists": sayToFind("unsubscribe newsletter advertising spam waiting"),
+  "people-record": sayToFind("birthday address phone number contact notes"),
+  "people-merge": sayToFind("duplicate contact twice combine"),
+  "people-import": sayToFind("contacts address book vcard"),
+  "people-export": sayToFind("contacts address book vcard"),
+  "documents-new": sayToFind("write note text page create"),
+  "documents-dropzone": sayToFind("upload import pdf word picture file add"),
+  "document-edit": sayToFind("word docx change write google doc"),
+  "document-editor-find": sayToFind("search word text inside document"),
+  "document-editor-place": sayToFind("full screen fullscreen big whole page larger"),
+  "documents-unsaved": sayToFind("autosave lost crash draft save automatically"),
+  "document-edits": sayToFind("history undo restore older version before"),
+  "documents-dead-banner": sayToFind("missing not found gone broken unreachable file"),
+  "chat-retrieval-explain": sayToFind("cannot find missing wrong answer search depth letter"),
+  "chat-not-working": sayToFind("error failed no answer stuck"),
+  "meetings-record": sayToFind("transcribe transcript minutes call notes"),
+  "settings-voice-by": sayToFind("dictate dictation speak type microphone transcribe speech"),
+  "settings-localai-switch": sayToFind(
+    "offline without internet private free local no cloud ollama",
+  ),
+  "settings-usage-cost": sayToFind("spend spending money price bill expensive tokens"),
+  "settings-daily-limit": sayToFind("spending cap budget stop money"),
+  "settings-api-key": sayToFind("account openrouter start set up ai"),
+  "settings-connectors": sayToFind(
+    "connect link account gmail outlook icloud google microsoft sync",
+  ),
+  "settings-calendar-editing": sayToFind("change move create event google calendar allow"),
+  "settings-devices": sayToFind("phone mobile android smartphone tablet second computer app"),
+  "settings-backup": sayToFind("back up move new computer laptop transfer restore copy everything"),
+  "settings-data": sayToFind(
+    "where stored saved location folder private privacy encrypted cloud send export",
+  ),
+  "settings-app-lock": sayToFind("lock password pin fingerprint"),
+  "settings-record": sayToFind("bug report problem error slow crash log"),
+  "settings-tray-icon": sayToFind("background start login autostart close keep running"),
+  "settings-open-anywhere": sayToFind("shortcut hotkey start login quick"),
+  "settings-region": sayToFind("date time format clock 24 hour week starts"),
+  "settings-help-mode": sayToFind("tour tutorial learn guide explain beginner new start"),
+  "command-palette": sayToFind("keyboard shortcut jump find everything quickly"),
+  "settings-sidebar-placement": sayToFind("hide show tab menu pin order"),
+  "mods-available": sayToFind("add-on plugin extension install map travel news flashcards"),
+  "settings-connected-apps": sayToFind("claude code mcp other program allow"),
+  "settings-vault-share": sayToFind("family partner somebody else same computer user"),
+  "review-row": sayToFind("sort file to project confirm new documents"),
+  "sidebar-search": sayToFind("find everything look for"),
+  "documents-archived": sayToFind("archive project old finished put away"),
+  "meeting-names": sayToFind("speaker who was talking said name voice recognise"),
+  "people-trash": sayToFind("deleted delete contact restore bring back undo"),
+  "mail-attach": sayToFind("attach attachment picture photo file put in email"),
+  "mail-rules": sayToFind("block sender automatically filter somebody"),
+  "documents-source-badge": sayToFind("not searchable no text error cannot read"),
+  "settings-anthropic-key": sayToFind("use claude sonnet opus haiku"),
+  "settings-openai-key": sayToFind("use chatgpt gpt"),
+  "sidebar-whats-new": sayToFind("version update changes news release"),
+  "chat-sources": sayToFind("where did the answer come from proof citation"),
+  "assistant-log": sayToFind("what did it do yesterday undo history"),
+};

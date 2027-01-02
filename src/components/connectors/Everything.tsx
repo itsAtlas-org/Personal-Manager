@@ -34,10 +34,10 @@ export function AboutEverything({ company }: { company: SignInCompany }) {
             )
           : company === "Microsoft"
             ? say(
-                "PM may then see and change your calendar and files, and read, and send your mail and make rules for it. Contacts are only read. It is what PM would ask for later, one by one, as you turn each thing on.",
+                "PM may then see and change your calendar and files, and read, file and send your mail and make rules for it. Contacts are only read. It is what PM would ask for later, one by one, as you turn each thing on.",
               )
             : say(
-                "PM may then see and change your calendar and files, and read, and send your mail and make rules for it. It is what PM would ask for later, one by one, as you turn each thing on.",
+                "PM may then see and change your calendar and files, and read, file and send your mail and make rules for it. It is what PM would ask for later, one by one, as you turn each thing on.",
               )}
       </p>
       <p>

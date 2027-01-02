@@ -96,6 +96,7 @@ pub mod secrets;
 pub mod store;
 pub mod suspend;
 pub mod tab;
+pub mod things;
 pub mod updater;
 pub mod voice;
 pub mod watchdog;
@@ -465,7 +466,8 @@ pub fn build_main_window(app: &AppHandle) -> Result<WebviewWindow> {
         || engine::shared_environment_for(app, config, &state.browser_args),
         |environment| {
             let builder = WebviewWindowBuilder::from_config(app, &hidden)
-                .map_err(|e| Error::Other(e.to_string()))?;
+                .map_err(|e| Error::Other(e.to_string()))?
+                .title(crate::release_stage::window_title());
             build_window_with(builder, app, &state, Role::Main, environment)
         },
         std::thread::sleep,

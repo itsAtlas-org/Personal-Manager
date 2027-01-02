@@ -205,6 +205,16 @@ pub fn in_english(folded: &str) -> String {
     }
 }
 
+/// The language the rules take `text` for, by its code: "en" for English and for one they don't know.
+pub fn code(text: &str) -> &'static str {
+    match language(&fold(text)) {
+        Some(Lang::German) => "de",
+        Some(Lang::Hindi) => "hi",
+        Some(Lang::Chinese) => "zh",
+        None => "en",
+    }
+}
+
 /// What a folded German or Hindi word is to the rules, where it is one of theirs.
 pub fn one_word(word: &str) -> Option<&'static str> {
     [Lang::German, Lang::Hindi]

@@ -25,6 +25,8 @@ import {
   isMoe,
   isUnmodelledArch,
   kvFromHeader,
+  layerBytes,
+  lookupParams,
   matchesQuant,
   pickProjector,
   prettyName,
@@ -358,6 +360,19 @@ describe("activeFromHeader", () => {
   });
 });
 
+describe("lookupParams", () => {
+  it("counts only the table a token reads one row of per layer", () => {
+    // Qwen4 35B A3B's own shapes: 20.48B of n-gram embeddings beside the model proper.
+    const tensors = [
+      { name: "per_layer_token_embd.weight", shape: [128n, 160000000n] },
+      { name: "token_embd.weight", shape: [2048n, 248320n] },
+      { name: "blk.0.ffn_up_exps.weight", shape: [2048n, 512n, 256n] },
+    ];
+    expect(lookupParams(tensors)).toBe(20_480_000_000);
+    expect(lookupParams(tensors.slice(1))).toBe(0);
+  });
+});
+
 describe("kvFromHeader", () => {
   // The KV term fit.rs sizes a model with. Its old params × context proxy could not see attention
   // geometry and under-counted Phi 3.5 mini 13x, which made PM pick a 128k-context config for a 6 GB
@@ -505,12 +520,44 @@ describe("kvFromHeader", () => {
     expect(kvFromHeader({ ...qwen35, "qwen35.ssm.inner_size": undefined })).toBeNull();
   });
 
+  it("adds Qwen4's second cache of index keys to its attention layers", () => {
+    // llama.cpp b13665, llama-memory-hybrid-idx.cpp: one raw and one pooled key of 128 a token, in
+    // the cache's own precision. Ten attention layers of 2 × (256 + 256) × 2 bytes, plus 128 × 2 × 2.
+    const qwen4 = {
+      "general.architecture": "qwen4exp",
+      "qwen4exp.block_count": 41,
+      "qwen4exp.embedding_length": 2048,
+      "qwen4exp.attention.head_count": 16,
+      "qwen4exp.attention.head_count_kv": 2,
+      "qwen4exp.attention.key_length": 256,
+      "qwen4exp.attention.value_length": 256,
+      "qwen4exp.attention.indexer.key_length": 128,
+      "qwen4exp.full_attention_interval": 4,
+      "qwen4exp.ssm.conv_kernel": 4,
+      "qwen4exp.ssm.inner_size": 4096,
+      "qwen4exp.ssm.state_size": 128,
+      "qwen4exp.ssm.group_count": 16,
+    };
+    expect(kvFromHeader(qwen4).bytes_per_token).toBe(10 * (2 * 512 * 2 + 512));
+    // Without the key's length there is no figure at all, rather than one that is too low.
+    expect(
+      kvFromHeader({ ...qwen4, "qwen4exp.attention.indexer.key_length": undefined }),
+    ).toBeNull();
+  });
+
   it("returns null rather than guessing when the header lacks the geometry", () => {
     expect(kvFromHeader({ ...llama31, "llama.block_count": undefined })).toBeNull();
     expect(kvFromHeader({ ...llama31, "llama.attention.head_count": undefined })).toBeNull();
     expect(kvFromHeader({ ...llama31, "llama.attention.head_count_kv": "eight" })).toBeNull();
     expect(kvFromHeader({ ...llama31, "llama.attention.head_count_kv": 0 })).toBeNull();
   });
+});
+
+it("reads what a tag really pulls, by kind", () => {
+  const layer = (kind, size) => ({ mediaType: `application/vnd.ollama.image.${kind}`, size });
+  const manifest = { layers: [layer("model", 15), layer("projector", 4), layer("template", 1)] };
+  expect(layerBytes(manifest, "projector")).toBe(4);
+  expect(layerBytes(null, "projector")).toBe(0);
 });
 
 describe("ollamaTagFor", () => {

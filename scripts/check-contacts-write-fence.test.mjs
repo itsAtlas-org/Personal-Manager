@@ -42,6 +42,9 @@ const FOR_ASSISTANT = `// it doesn't UPDATE\npub fn who_matters() { "SELECT disp
 const GATHER = `use crate::openrouter::clip_prompt_line;\nfn f() { crate::people::for_assistant::who_matters(&conn, &crate::people::for_assistant::Now { today }); }\n`;
 /** What a chat takes: whoever its question is about. */
 const FOR_CHAT = `use crate::openrouter::clip_prompt_line;\nfn f() { crate::people::for_assistant::asked_about(&conn, &crate::people::for_assistant::Asked { typed }); }\n`;
+/** What PM's own list of people reads, and its commands. */
+const FOR_REMEMBERING = `// never a phone number\npub fn ticked() { "SELECT uid FROM people"; }\n`;
+const MOD_PEOPLE = `use crate::people::for_remembering::{self, Ticked};\nfn f() { require_people_main_window(&w); for_remembering::ticked(&conn, &people); }\n`;
 const EVENTS = `pub const MAP_SHOW_PLACE: &str = "map.showPlace";\n`;
 
 /** A tree that passes: the write module, its registration, the wrappers, the hook, and enough
@@ -88,12 +91,23 @@ function fixture(extra = {}) {
     "src-tauri/src/contacts_accounts.rs": `const ME_URL: &str = "https://people.googleapis.com/v1/people/me";`,
     "src-tauri/src/people/outbox.rs": `pub fn mark_dirty() {}`,
     "src-tauri/src/commands/people.rs": `use crate::people::list_people;`,
+    "src-tauri/src/commands/mail_people.rs": `use crate::{mail, people};\nfn f() { people::addresses_to_find(c, 1); }`,
+    "src-tauri/src/commands/mail_people_tests.rs": `use crate::people::merge;`,
     "src-tauri/src/commands/event_people.rs": `use crate::people::on_events;`,
+    "src-tauri/src/commands/task_people.rs": `use crate::people::on_tasks;`,
+    "src-tauri/src/commands/adds_up.rs": `use crate::people::for_reminders;`,
+    "src-tauri/src/commands/adds_up_tests.rs": `use crate::people::create_person;`,
+    "src-tauri/src/commands/network_export.rs": `use crate::people::from_network;`,
+    "src-tauri/src/network_export.rs": `use crate::people::social;`,
     "src-tauri/src/commands/snapchat.rs": `use crate::people::from_snapchat;`,
+    "src-tauri/src/commands/whatsapp.rs": `use crate::people::from_chat;`,
+    "src-tauri/src/commands/whatsapp_tests.rs": `use crate::people::create_person;`,
     "src-tauri/src/commands/mod.rs": `pub mod people;\npub use contacts_google::*;`,
     "src-tauri/src/db/migrations.rs": `// people::PROVIDERS`,
     "src-tauri/src/mods/host.rs": `fn host() {}`,
-    "src-tauri/src/people/mod.rs": `pub mod for_assistant;\npub mod for_mods;\npub mod relations_for_mods;`,
+    "src-tauri/src/people/mod.rs": `pub mod for_assistant;\npub mod for_mods;\npub mod relations_for_mods;\npub mod for_remembering;`,
+    "src-tauri/src/people/for_remembering.rs": FOR_REMEMBERING,
+    "src-tauri/src/commands/mod_people.rs": MOD_PEOPLE,
     "src-tauri/src/people/for_assistant.rs": FOR_ASSISTANT,
     "src-tauri/src/assistant/gather.rs": GATHER,
     "src-tauri/src/assistant/for_chat.rs": FOR_CHAT,
@@ -135,6 +149,45 @@ describe("contacts write fence", () => {
 
   it("passes on its baseline fixture", () => {
     expect(scan(fixture()).problems).toEqual([]);
+  });
+
+  describe("what is ticked in PM's own list of people", () => {
+    const READ = "src-tauri/src/people/for_remembering.rs";
+    const HANDS = "src-tauri/src/commands/mod_people.rs";
+
+    it("is read by that list's commands and nobody else", () => {
+      const takes = `fn f() { crate::people::for_remembering::find(&conn, "a"); }`;
+      for (const path of ["mods/api/people_pick_calls.rs", "commands/people.rs", "briefing.rs"]) {
+        expect(problems({ [`src-tauri/src/${path}`]: takes }), path).toMatch(
+          /rs:1 names `people::for_remembering`/,
+        );
+      }
+    });
+
+    it("never writes, reaches out, asks a model or tells how to reach somebody", () => {
+      for (const planted of [
+        'conn.execute("x", []);',
+        '"DELETE FROM people";',
+        "crate::net_fetch::get(url);",
+        "crate::llm_gateway::complete(&ask);",
+        "use super::KIND_PHONE;",
+        "\"SELECT value FROM person_details WHERE kind = 'email'\";",
+      ]) {
+        expect(problems({ [READ]: `${FOR_REMEMBERING}${planted}` }), planted).toMatch(
+          /for_remembering\.rs:3 is what a mod may be told of somebody/,
+        );
+      }
+      expect(problems({ [READ]: null })).toMatch(/for_remembering\.rs is missing/);
+    });
+
+    it("goes on only as it was ticked, from PM's main window", () => {
+      expect(problems({ [HANDS]: MOD_PEOPLE.replace("::ticked(", "::find(") })).toMatch(
+        /no longer reads what was ticked/,
+      );
+      expect(problems({ [HANDS]: MOD_PEOPLE.replace("require_people", "want_people") })).toMatch(
+        /no longer is for PM's main window alone/,
+      );
+    });
   });
 
   it("refuses a write command named outside its module, lib.rs and ipc.ts", () => {
@@ -195,6 +248,10 @@ describe("contacts write fence", () => {
     const projects = (body) =>
       problems({ "src-tauri/src/projects.rs": `use crate::openrouter::complete;\n${body}` });
     expect(projects(`crate::people::touch_people(conn, &ids)?;`)).toBe("");
+    expect(projects(`crate::people::merge::apart::rename_project(conn, old, new)?;`)).toBe("");
+    expect(projects(`crate::people::merge::apart::separate(conn, 1, 2)?;`)).toMatch(
+      /projects\.rs:2/,
+    );
     expect(projects(`crate::people::list_people(conn)?;`)).toMatch(/projects\.rs:2/);
   });
 
@@ -214,6 +271,46 @@ describe("contacts write fence", () => {
     expect(
       problems({ "src-tauri/src/mcp_shim/tools.rs": `use crate::people::search_people;` }),
     ).toMatch(/tools\.rs:1 is a mod's or the MCP server's Rust and names the address book/);
+  });
+
+  it("keeps who a task is for out of both doors a task leaves PM through, and off every model path", () => {
+    for (const path of [
+      "src-tauri/src/mods/api/task_calls.rs",
+      "src-tauri/src/mods/mcp/tools.rs",
+      "src-tauri/src/model_1.rs",
+    ]) {
+      const gateway = path.includes("model_") ? "use crate::llm_gateway::complete;\n" : "";
+      for (const names of [
+        `fn f() { crate::task_people::on(conn, 1); }`,
+        `const Q: &str = "SELECT person_id FROM task_people";`,
+      ]) {
+        expect(problems({ [path]: gateway + names })).toMatch(/names who a task is for/);
+      }
+      expect(problems({ [path]: `${gateway}fn f() { people_on_tasks(w, s, None); }` })).toMatch(
+        /names the commands for who a task is for/,
+      );
+      // The tests at the doors put people on a task to show that nothing of them comes out.
+      expect(
+        problems({
+          [path]: `${gateway}#[cfg(test)]\nmod tests { const Q: &str = "task_people"; }`,
+        }),
+      ).toBe("");
+    }
+  });
+
+  it("keeps the reminders that put facts together off every model path, a mod and the MCP server", () => {
+    for (const path of ["src-tauri/src/mods/mcp/tools.rs", "src-tauri/src/model_1.rs"]) {
+      const gateway = path.includes("model_") ? "use crate::llm_gateway::complete;\n" : "";
+      for (const names of [
+        `use crate::adds_up::Reminder;`,
+        `fn f() { crate::commands::adds_up::reminders(&conn, now, true); }`,
+        `fn f() { what_adds_up(window, app); }`,
+      ]) {
+        expect(problems({ [path]: gateway + names })).toMatch(
+          /names the reminders that put facts together/,
+        );
+      }
+    }
   });
 
   describe("the three reads a model has", () => {
@@ -261,6 +358,23 @@ describe("contacts write fence", () => {
       ]) {
         expect(problems({ [LETTERS]: `${own}fn g() { ${more} }` }), more).toMatch(
           /letters\.rs:3 is on a model path/,
+        );
+      }
+    });
+
+    it("lets what PM remembers find whom it is about, and call no model", () => {
+      const MEMORIES = "src-tauri/src/assistant/memories.rs";
+      const own = `fn f() { crate::people::for_assistant::about_whom(&conn, text); }\n`;
+      expect(problems({ [MEMORIES]: own })).toBe("");
+      expect(problems({ [MEMORIES]: `${own}use crate::openrouter::complete;` })).toMatch(
+        /memories\.rs:2 calls a model/,
+      );
+      for (const more of [
+        "crate::people::get_person(&conn, 1);",
+        "crate::people::for_assistant::who_matters(&conn, &now);",
+      ]) {
+        expect(problems({ [MEMORIES]: `${own}fn g() { ${more} }` }), more).toMatch(
+          /memories\.rs:2 names the address book/,
         );
       }
     });
@@ -909,6 +1023,7 @@ describe("contacts write fence", () => {
       `const M: &str = "PATCH";`,
       `use reqwest::Client;`,
       `fn f() { crate::microsoft::authorized_write(key, url); }`,
+      `fn f() { crate::microsoft::authorized_read_pictures(key, url); }`,
     ]) {
       expect(problems({ [pass]: `${read}${body}` }), body).toMatch(
         /pass_microsoft\.rs:2 reads Outlook contacts and names a way to change something/,
@@ -917,6 +1032,9 @@ describe("contacts write fence", () => {
     expect(problems({ "src-tauri/src/people_microsoft/map.rs": `const M: &str = "PUT";` })).toMatch(
       /people_microsoft\/map\.rs:1 reads Outlook contacts and names a way/,
     );
+    // A contact's photo has a read of its own.
+    const photo = `fn f() { crate::microsoft::authorized_read_picture(key, url, prefer, most); }`;
+    expect(problems({ [pass]: `${read}${photo}` })).toBe("");
     // A link can be read without the network library's client.
     expect(problems({ [pass]: `use reqwest::Url;\n${read}` })).toBe("");
     // The rule needs the read to be where it looks.

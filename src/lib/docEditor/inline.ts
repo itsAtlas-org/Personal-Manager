@@ -18,6 +18,7 @@ import {
   PARAGRAPH_MARKS,
   parseMarkdown,
 } from "./parse";
+import { spelled } from "./picture";
 import { sayable } from "./sayable";
 import { docSchema as S, isTagged, markName, tagsOf } from "./schema";
 import { type Glyph, glyphs, isAllHtml, rawOf, sameGlyph } from "./shape";
@@ -261,9 +262,10 @@ function plainOn(page: PMNode): ReadonlySet<string> {
   let all = plainMarks.get(page) as Set<string> | undefined;
   if (all) return all;
   all = new Set();
-  page.descendants((block) => {
-    if (!block.isTextblock) return true;
-    if (block.type.spec.code) return false;
+  page.descendants((shown) => {
+    if (!shown.isTextblock) return true;
+    if (shown.type.spec.code) return false;
+    const block = spelled(shown);
     const text = block.textBetween(0, block.content.size, "", "\n");
     block.forEach((child, offset) => {
       if (!child.isText || ["src", "raw", "code"].some((name) => has(child.marks, name))) return;
@@ -678,14 +680,15 @@ function readAgain(
 ): "itself" | { text: string; kind: string | null }[] {
   const words = [{ text, kind: null }];
   const under = definitionsFor(text, definitions);
-  const { firstChild } = parseMarkdown(`x${text}${under && `\n\n${under}`}`).doc;
-  if (!firstChild!.isTextblock) return words;
+  const read = parseMarkdown(`x${text}${under && `\n\n${under}`}`).doc.firstChild!;
+  if (!read.isTextblock) return words;
+  const now = spelled(read);
   if (kind === "html") {
     // Code that is written over two lines is shown as text too.
-    const [, ...read] = glyphs(firstChild!);
-    return read.every((g) => g.raw || g.marks === "code" || g.ch === " ") ? "itself" : words;
+    const [, ...rest] = glyphs(now);
+    return rest.every((g) => g.raw || g.marks === "code" || g.ch === " ") ? "itself" : words;
   }
-  const kids = firstChild!.content.cut(1).content;
+  const kids = now.content.cut(1).content;
   // So is a link that is.
   const linked =
     LINK.test(text) && kids.every((k) => has(k.marks, "link")?.attrs.kind === "inline");
@@ -723,7 +726,8 @@ const again = new WeakMap<PMNode, { definitions: Definitions; now: PMNode }>();
 /** A text block with its Markdown shown as text as that is read now. Edited, it may not be the piece it
  *  was any more (`<!-- note -->` that lost its `!`): then it is the words it says, and escaped like any
  *  others. And a copy of one put beside it is another one. */
-export function asRead(block: PMNode, definitions: Definitions): PMNode {
+export function asRead(shown: PMNode, definitions: Definitions): PMNode {
+  const block = spelled(shown);
   const kids = block.children;
   if (!kids.some(rawOf)) return block;
   const was = again.get(block);
@@ -783,7 +787,7 @@ export const isHeavy = (block: PMNode): boolean =>
   marksIn(block.textContent) + block.childCount > PARAGRAPH_MARKS;
 
 function workOut(block: PMNode, opts: InlineOptions): string {
-  const node = asRead(sayable(block), opts.definitions);
+  const node = asRead(sayable(spelled(block)), opts.definitions);
   const runs = endAddresses(runsOf(node));
   if (runs.length === 0) return "";
   const want = glyphs(node);

@@ -15,6 +15,7 @@ const data = vi.hoisted(() => ({ docs: [] as unknown[] }));
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
     listDocuments: vi.fn(async () => data.docs),
+    listDocumentDrafts: vi.fn(async () => ({ store: "here", drafts: [] })),
     duplicateSnapshot: vi.fn(async () => null),
     getPref: vi.fn(async () => null),
     setPref: vi.fn(async () => {}),

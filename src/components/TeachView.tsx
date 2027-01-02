@@ -21,6 +21,7 @@ import {
 import type { Entity } from "../lib/types";
 import { useDevMode } from "../lib/capabilities";
 import { useDepth } from "../theme";
+import { TeachPlaces } from "./TeachPlaces";
 import { TeachPreferences } from "./TeachPreferences";
 import { TeachTags } from "./TeachTags";
 import { DevRaw } from "./dev/DevRaw";
@@ -45,9 +46,11 @@ import { projectName, UNSORTED } from "../lib/projectName";
 interface TeachViewProps {
   /** Go to Documents, from a Teach tab with no projects yet. Absent: it offers no button. */
   onOpenDocuments?: () => void;
+  /** Open a chat at one of its messages. */
+  onOpenChat?: (conversationId: number, messageId: number | null) => void;
 }
 
-export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
+export function TeachView({ onOpenDocuments, onOpenChat }: TeachViewProps = {}) {
   const { showPower } = useDepth();
   // null = first load (skeleton); [] = loaded-but-empty.
   const [entities, setEntities] = useState<Entity[] | null>(null);
@@ -275,7 +278,9 @@ export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
 
           {/* Structured preferences (§4.5) live here too — shown even with no projects yet, since a
               global/context preference (or one migrated from the old profile) needs no project. */}
-          {entities != null && <TeachPreferences projects={entities} />}
+          {entities != null && <TeachPreferences projects={entities} onOpenChat={onOpenChat} />}
+
+          <TeachPlaces />
         </div>
       </div>
 

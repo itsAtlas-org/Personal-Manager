@@ -93,6 +93,7 @@ import { addedSince, isWhole, linkedName, SERVICES, SINGLES, type Service } from
 import { NOWHERE, ThinkStep, ticked, type Places } from "./ThinkStep";
 import { useSignIns } from "./useSignIns";
 import { VaultStep } from "./VaultStep";
+import { releaseStage, useAppVersion } from "../../lib/releaseStage";
 import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 export interface SetupFlowProps {
@@ -771,14 +772,7 @@ function Flow({ onDone, again = false, from = null }: SetupFlowProps) {
               <span className="font-head text-sm font-semibold text-ink">
                 {again ? say("Run setup again") : say("Welcome to PM")}
               </span>
-              <span
-                title={say(
-                  "PM is in alpha — under active development; expect rough edges and changes between updates.",
-                )}
-                className="pm-badge rounded-[var(--radius-sm)] border border-ink4 px-1.5 text-xs text-ink3"
-              >
-                {say("Alpha")}
-              </span>
+              <StageBadge />
             </div>
             <div className="flex items-center gap-3">
               {at >= 0 && (
@@ -972,5 +966,26 @@ function Flow({ onDone, again = false, from = null }: SetupFlowProps) {
         </div>
       </footer>
     </div>
+  );
+}
+
+/** "Alpha" or "Beta" behind PM's name, and what that means. */
+function StageBadge() {
+  const stage = releaseStage(useAppVersion());
+  if (!stage) return null;
+  const alpha = stage === "alpha";
+  return (
+    <span
+      title={
+        alpha
+          ? say(
+              "PM is in alpha — under active development; expect rough edges and changes between updates.",
+            )
+          : say("PM is in beta: made for every day, but some things still change or go wrong.")
+      }
+      className="pm-badge rounded-[var(--radius-sm)] border border-ink4 px-1.5 text-xs text-ink3"
+    >
+      {alpha ? say("Alpha") : say("Beta")}
+    </span>
   );
 }

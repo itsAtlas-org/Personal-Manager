@@ -12,6 +12,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::blocking::spawn_blocking_result;
 use crate::error::Result;
+use crate::filing_answers::{self, Made};
 use crate::index_only::ManifestCipher;
 use crate::ingest;
 use crate::review::{self, Proposal};
@@ -39,8 +40,14 @@ pub struct Filed {
     last_activity: String,
     /// The suggestion it was approved from, and the hash of the text that is about.
     proposal: Option<(String, Proposal)>,
+    /// Who made that suggestion.
+    #[serde(default)]
+    made: Option<Made>,
     /// The `corrections` rows it logged.
     corrections: Vec<i64>,
+    /// The `filing_answers` row it left.
+    #[serde(default)]
+    answer: Option<i64>,
     /// The other name it taught the project.
     alias: Option<String>,
 }
@@ -50,6 +57,7 @@ pub(super) struct Waiting {
     filing: Filing,
     last_activity: String,
     proposal: Option<(String, Proposal)>,
+    pub(super) made: Option<Made>,
     last_correction: i64,
 }
 
@@ -92,6 +100,7 @@ impl Waiting {
             filing,
             last_activity,
             proposal: review::cached_proposal(conn, id)?,
+            made: review::made_by(conn, id)?,
             last_correction: conn.query_row(
                 "SELECT COALESCE(MAX(id), 0) FROM corrections",
                 [],
@@ -100,8 +109,20 @@ impl Waiting {
         }))
     }
 
+    /// The suggestion it waits with, where PM knows who made it.
+    pub(super) fn suggested(&self) -> Option<(&Proposal, &Made)> {
+        let (_, proposal) = self.proposal.as_ref()?;
+        Some((proposal, self.made.as_ref()?))
+    }
+
     /// The same document once it is filed.
-    pub(super) fn filed(self, conn: &Connection, id: i64, alias: Option<String>) -> Result<Filed> {
+    pub(super) fn filed(
+        self,
+        conn: &Connection,
+        id: i64,
+        alias: Option<String>,
+        answer: Option<i64>,
+    ) -> Result<Filed> {
         let after = filing_of(conn, id)?.map_or_else(|| self.filing.clone(), |(now, ..)| now);
         let mut logged =
             conn.prepare_cached("SELECT id FROM corrections WHERE document_id = ?1 AND id > ?2")?;
@@ -114,7 +135,9 @@ impl Waiting {
             after,
             last_activity: self.last_activity,
             proposal: self.proposal,
+            made: self.made,
             corrections,
+            answer,
             alias,
         })
     }
@@ -149,6 +172,9 @@ fn undo_one(
             params![correction, id],
         )?;
     }
+    if let Some(answer) = filed.answer {
+        filing_answers::forget(tx, id, answer)?;
+    }
     let (project, entity) = resolve_canonical(tx, &filed.before.project)?;
     let written = ingest::write_document_truth(
         tx,
@@ -170,7 +196,7 @@ fn undo_one(
     out.extend(written);
     entities::reassign_document(tx, id, entity)?;
     if let Some((hash, proposal)) = &filed.proposal {
-        review::cache_proposal(tx, id, hash, proposal, None)?;
+        review::put_proposal(tx, id, hash, proposal, filed.made.as_ref())?;
     }
     Ok(true)
 }
@@ -223,6 +249,7 @@ pub async fn undo_review(app: AppHandle, filed: Vec<Filed>) -> Result<Vec<i64>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::filing_answers::Press;
     use crate::review::ReviewDecision;
 
     const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
@@ -262,7 +289,7 @@ mod tests {
             importance: Some("low".into()),
             reasoning: "It names the stalls.".into(),
         };
-        assert!(review::cache_proposal(&conn, 1, "h", &suggested, None).unwrap());
+        assert!(review::cache_proposal(&conn, 1, "h", &suggested, Some("made-up")).unwrap());
         World {
             manifest: ManifestCipher::from_master("test-vault", &[7u8; 32]),
             dir,
@@ -292,6 +319,7 @@ mod tests {
                 &self.manifest,
                 &decision,
                 "2026-06-20",
+                Press::next(&self.conn, 1).unwrap(),
                 &mut written,
             )
             .unwrap()
@@ -331,6 +359,9 @@ mod tests {
         let filed = w.approve();
         assert_eq!(filed.after.project, "Spring fair");
         assert_eq!(filed.corrections.len(), 3);
+        let of_the_model = "SELECT count(*) FROM corrections WHERE model = 'made-up'";
+        assert_eq!(w.count(of_the_model), 3);
+        assert_eq!(w.count("SELECT count(*) FROM filing_answers"), 1);
         assert_eq!(filed.alias.as_deref(), Some("The fair"));
         assert_eq!(ingest::review_queue_count(&w.conn).unwrap(), 0);
         assert!(w.file().contains("reviewed: true"));
@@ -350,6 +381,10 @@ mod tests {
             assert!(born.contains(line) && w.file().contains(line), "{line}");
         }
         assert_eq!(w.count("SELECT count(*) FROM corrections"), 0);
+        // Nobody answered, and it is still known who suggested it.
+        assert_eq!(w.count("SELECT count(*) FROM filing_answers"), 0);
+        assert_eq!(review::made_by(&w.conn, 1).unwrap(), filed.made);
+        assert_eq!(filed.made.unwrap().model, "made-up");
         assert_eq!(
             entities::resolve_project(&w.conn, "The fair", false).unwrap(),
             None

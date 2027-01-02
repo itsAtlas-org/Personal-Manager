@@ -30,6 +30,7 @@ pub mod online_voice;
 pub mod pauses;
 pub mod reader;
 pub mod recorder;
+pub mod recording;
 mod resample;
 pub mod speakers;
 mod spoken;
@@ -37,7 +38,9 @@ mod spread;
 pub mod system_sound;
 mod tape;
 pub mod tidy;
+pub mod tone;
 pub mod trial;
+pub mod whose;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -126,6 +129,12 @@ pub struct Heard {
     /// What is being said now once more, as [`Passage::words`] has it.
     #[serde(default)]
     pub words: Vec<Word>,
+    /// What another voice said, which isn't among the above ([`whose`]).
+    #[serde(skip)]
+    pub others: Vec<String>,
+    /// What is being said now, while nobody knows yet whose voice it is. `text` is empty then.
+    #[serde(skip)]
+    pub unsure: String,
 }
 
 /// A word with the space before it, and when it was said, in seconds since the session began.
@@ -158,6 +167,8 @@ struct Settings {
     cloud_model: Option<String>,
     /// Whether PM's Background model tidies up what was said into a text box ([`tidy`]).
     tidy: bool,
+    /// Whether what another voice says is left out, once PM knows the user's ([`whose`]).
+    only_me: bool,
     pill: PillChoice,
     /// How PM speaks to the user.
     aloud: AloudChoice,
@@ -282,6 +293,11 @@ pub struct Status {
     model: String,
     /// The one that tells a meeting's voices apart.
     speakers: WeightsView,
+    /// The one that knows the user's voice from others, whether PM has learned that voice, and whether it
+    /// leaves out what others say.
+    own_voice: WeightsView,
+    knows_voice: bool,
+    only_me: bool,
     /// The ones that read aloud, and how the user wants that done.
     voices: Vec<VoiceView>,
     aloud: AloudView,
@@ -381,6 +397,16 @@ impl Speech {
         runtime.join("models").join("speakers")
     }
 
+    pub fn data_dir(&self) -> &Path {
+        &self.0.data_dir
+    }
+
+    /// Where the one that knows the user's voice is. PM runs it itself.
+    pub fn own_voice_dir(&self) -> PathBuf {
+        let runtime = self.0.data_dir.join("runtime");
+        runtime.join("models").join("own-voice")
+    }
+
     pub(crate) fn manager(&self) -> &SidecarManager {
         self.0.manager.get_or_init(|| {
             let paths = SidecarPaths::speech(self.0.source_dir.clone(), &self.0.data_dir);
@@ -393,10 +419,14 @@ impl Speech {
     fn settings(&self) -> Settings {
         let mut kept = self.0.settings.lock().unwrap();
         kept.get_or_insert_with(|| {
-            std::fs::read(self.0.data_dir.join(SETTINGS_FILE))
-                .ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                .unwrap_or_default()
+            let read = std::fs::read(self.0.data_dir.join(SETTINGS_FILE)).ok();
+            let read = read.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+            // Without the file, whoever has taught PM their voice wants it for this until they say otherwise:
+            // a switch that went off by itself would say nothing of it.
+            read.unwrap_or_else(|| Settings {
+                only_me: crate::voice_profile::is_here(&self.0.data_dir),
+                ..Settings::default()
+            })
         })
         .clone()
     }
@@ -480,6 +510,16 @@ impl Speech {
         self.change_settings(|s| s.tidy = on)
     }
 
+    /// Whether what another voice says is left out. Also when what PM has learned is gone: it then listens to
+    /// nobody, until the user has read the sentences again or turned this off.
+    pub fn only_me(&self) -> bool {
+        self.settings().only_me
+    }
+
+    pub fn choose_only_me(&self, on: bool) -> Result<(), Trouble> {
+        self.change_settings(|s| s.only_me = on)
+    }
+
     /// The chosen language as companies name it, in two or three letters, or `None` for whichever they hear.
     /// Norwegian is `no` to them: not each of them knows its two written forms apart.
     pub fn cloud_language(&self) -> Option<String> {
@@ -511,6 +551,12 @@ impl Speech {
                 catalogue::speakers(),
                 catalogue::speakers().on_disk(&self.speakers_dir()),
             ),
+            own_voice: WeightsView::of(
+                catalogue::own_voice(),
+                catalogue::own_voice().on_disk(&self.own_voice_dir()),
+            ),
+            knows_voice: crate::voice_profile::is_here(&self.0.data_dir),
+            only_me: self.only_me(),
             voices: catalogue::voices()
                 .iter()
                 .map(|v| VoiceView {
@@ -582,6 +628,19 @@ impl Speech {
         })
     }
 
+    /// Download the model that knows the user's voice from others.
+    pub fn install_own_voice(&self) -> Result<(), Trouble> {
+        self.begin(JobKind::Install, catalogue::own_voice(), |speech, job| {
+            job.fetch(&speech.own_voice_dir())
+        })
+    }
+
+    pub fn remove_own_voice(&self) -> Result<(), Trouble> {
+        self.begin(JobKind::Remove, catalogue::own_voice(), |speech, _| {
+            gone(&speech.own_voice_dir())
+        })
+    }
+
     /// Let the chosen model listen to its own recording and see whether this computer keeps up.
     pub fn try_it(&self) -> Result<(), Trouble> {
         let model = self.model();
@@ -641,7 +700,8 @@ impl Speech {
         self.begin(JobKind::Remove, self.model(), |speech, _| {
             speech.delete(&in_the_folder().collect::<Vec<_>>())?;
             speech.change_settings(|s| s.trial = None)?;
-            gone(&speech.speakers_dir())
+            gone(&speech.speakers_dir())?;
+            gone(&speech.own_voice_dir())
         })?;
         self.wait_for_the_job();
         match &*self.0.went_wrong.lock().unwrap() {
@@ -922,8 +982,9 @@ pub fn hang_up(app: &tauri::AppHandle) {
     }
 }
 
-/// Nobody sees `window` any more: a talk in it is over, so that no microphone is open and nothing is said by
-/// what isn't there. Its page isn't told by every system that it is hidden.
+/// Nobody sees `window` any more: a talk in it is over, and so is reading sentences aloud there, so that no
+/// microphone is open and nothing is said by what isn't there. Its page isn't told by every system that it is
+/// hidden.
 pub fn out_of_sight(app: &tauri::AppHandle, window: &str) {
     use tauri::Manager;
     if let Some(dictation) = app.try_state::<dictation::Dictation>() {
@@ -932,6 +993,7 @@ pub fn out_of_sight(app: &tauri::AppHandle, window: &str) {
     if let Some(aloud) = app.try_state::<aloud::Aloud>() {
         aloud.hush_in(window);
     }
+    whose::stop_learning(app, Some(window));
 }
 
 /// Take a folder away, whatever it holds. On Windows an engine that has just ended holds its files for a

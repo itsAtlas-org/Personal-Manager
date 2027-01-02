@@ -521,7 +521,7 @@ describe("what sending to iCloud says", () => {
   it("names everything of PM's own that never leaves it, at either provider", () => {
     for (const provider of ["google", "icloud"]) {
       expect(consentNote(provider), provider).toContain(
-        "Relation to you, where you met, where they are now, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM.",
+        "Relation to you, where you met, where they are now, how often to be in touch, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM.",
       );
     }
   });

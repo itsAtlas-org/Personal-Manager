@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: 2026 Bobby Yu
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Local model list check: once a week, build PM's list of local models again from Hugging Face and keep
+# ONE issue saying what would change, which licence somebody has to read again, which new models people
+# download a lot, and when nobody has looked for better ones in 60 days. It never commits, pushes or
+# opens a PR: a person decides which models PM offers (scripts/model-list-check.mjs).
+#
+# A run that cannot finish goes red and touches no issue, so a bad day at Hugging Face never takes a
+# model out of the list. It is not a required check.
+#
+# SECURITY: schedule and manual dispatch only, never `pull_request`. No secrets, no environment and no
+# `id-token`, and no Hugging Face token. The job that reads the web has `contents: read` and nothing
+# else; the job that posts has `issues: write` and takes from the first only repository names, numbers,
+# dates and words from a fixed list, checked for shape. Actions are SHA-pinned, with the version
+# Dependabot reads in the trailing comment.
+name: Local model list check
+
+on:
+  schedule:
+    - cron: "37 5 * * 2" # Tuesdays, 05:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# So a manual run and the scheduled one never both open the issue.
+concurrency:
+  group: model-list-check
+  cancel-in-progress: false
+
+jobs:
+  look:
+    name: Build the list again
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      found: ${{ steps.look.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install the reader of model files
+        run: npm ci --ignore-scripts
+      - name: Compare a fresh list with the committed one
+        id: look
+        run: node scripts/model-list-check.mjs
+
+  # No `if:` here on purpose: a failed or skipped look skips this job, so it never closes the issue.
+  report:
+    name: Report
+    needs: [look]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # opens, updates and closes its one issue; this job holds no secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: File, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FOUND: ${{ needs.look.outputs.found }}
+        run: node scripts/model-list-check.mjs report
