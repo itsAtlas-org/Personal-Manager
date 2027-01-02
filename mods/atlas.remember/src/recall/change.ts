@@ -6,6 +6,7 @@
 
 import { dateToIso } from "../../../../src/kit/lib/dateField";
 import { withAsks } from "./cards";
+import { gapAnswer, gapNumbers } from "./gaps";
 import { answered, startOf } from "./timing";
 import type { AskKind, Ask, Coming, Deck, Item, Rating } from "./types";
 
@@ -68,11 +69,28 @@ export const addItems = (
         all.push(withAsks(item, now));
       }
     }
-    return { ...deck, items: all };
+    // The people of a set stand before the rest.
+    const isOne = ({ kind }: Item) => kind === "person";
+    return { ...deck, items: [...all.filter(isOne), ...all.filter((item) => !isOne(item))] };
   });
 
 export const editItem = (id: string, edit: (item: Item) => Item, now: number): Change =>
   onItem(id, (item) => withAsks(edit(item), now));
+
+/** Other words for a card. A gap that hides the same words as before is the same question, whatever its number is now. */
+export const rewrite = (id: string, draft: object, now: number): Change =>
+  onItem(id, (item) => {
+    const next = { ...item, ...draft } as Item;
+    if (item.kind !== "gap" || next.kind !== "gap") return withAsks(next, now);
+    const was = new Map(gapNumbers(item.text).map((n) => [gapAnswer(item.text, n), n]));
+    const asks = Object.fromEntries(
+      gapNumbers(next.text).flatMap((n) => {
+        const ask = item.asks[`gap-${was.get(gapAnswer(next.text, n)) ?? 0}`];
+        return ask === undefined ? [] : [[`gap-${n}`, ask]];
+      }),
+    );
+    return withAsks({ ...next, asks }, now);
+  });
 
 export const removeItem =
   (id: string): Change =>
@@ -91,12 +109,16 @@ export const stop = (id: string, stopped: boolean): Change =>
 export const moveOne = (id: string, kind: AskKind, at: number): Change =>
   onAsk(id, kind, (ask) => ({ ...ask, moved: at }));
 
+export const putBack = (id: string, kind: AskKind, was: Ask): Change => onAsk(id, kind, () => was);
+
 export const answer = (id: string, kind: AskKind, rating: Rating, now: number): Change =>
   onAsk(id, kind, (ask) => answered(ask, rating, now));
 
 /** The reminder of a day was put away, on that day of the calendar. */
 export const saw = (id: string, day: string): Change =>
-  onItem(id, (item) => (item.kind === "point" ? item : { ...item, seen: day }));
+  onItem(id, (item) =>
+    item.kind === "person" || item.kind === "date" ? { ...item, seen: day } : item,
+  );
 
 /** The day an event of the calendar has now, when it isn't the one that was kept. Of a series only the time that was
  *  chosen counts: which of the others it became isn't known. */

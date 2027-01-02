@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the page holds and every way to change it. What is kept stands in two keys of PM's storage: `sets`, with the
-// points and the dates, and `private-people`, with whoever is in a set (stored.ts says why). The page sees them as one.
-// A third, `settings`, holds how the quiz is answered.
+// What the page holds and every way to change it. The page sees whole sets; `keep.ts` knows in which keys of PM's storage
+// they stand. `settings` beside them holds how the quiz is answered.
 //
 // Every answer is stored at once, because PM's panel on Focus can go at any time, and after every change PM gets the
 // lines for Focus again, and its assistant the list of what it may suggest to move or to pause. Nothing is sent for
@@ -14,6 +13,7 @@ import {
   readPeoplePicked,
   type PickedPerson,
 } from "../../../../src/kit/peoplePick";
+import { formatNumber } from "../../../../src/kit/lib/format";
 import { say } from "../../../../src/kit/lib/words";
 import {
   askForDocument,
@@ -28,22 +28,34 @@ import { reasonOf, shelf, type Queue } from "../lib/shelf";
 import * as change from "./change";
 import type { Change } from "./change";
 import { focusLines } from "./focus";
+import { picturesOf, withAsks } from "./cards";
+import { keep } from "./keep";
+import { dropLeft, dropPicture, keepHeld } from "./pictures";
 import {
+  ALL_MOST,
   DECKS_MOST,
+  isKeepable,
   ITEMS_MOST,
-  readDecks,
-  readPeople,
+  PER_DAY,
   readSettings,
-  writeDecks,
-  writePeople,
   writeSettings,
-  type Placed,
   type Settings,
-  type Shelved,
 } from "./stored";
 import { carryOut, thingsOf } from "./things";
 import { morningIn } from "./timing";
-import type { AskKind, Coming, DateItem, Deck, Item, Person, Point, Rating } from "./types";
+import type {
+  Ask,
+  AskKind,
+  Coming,
+  DateItem,
+  Deck,
+  Gap,
+  Hidden,
+  Item,
+  Point,
+  Rating,
+  Steps,
+} from "./types";
 
 export interface RememberState {
   /** Everything was read once. */
@@ -62,8 +74,18 @@ export interface RememberState {
   notice: string | null;
 }
 
-export type DeckDraft = Pick<Deck, "title" | "when" | "link" | "keep">;
-export type NewPoint = Pick<Point, "front" | "back">;
+export type DeckDraft = Pick<Deck, "title" | "when" | "link" | "keep"> &
+  Partial<Pick<Deck, "perDay">>;
+type Own<T extends Item> = Omit<T, "id" | "by" | "stopped" | "added" | "asks">;
+/** What a card says, in whichever shape it has. */
+export type Draft = Own<Point> | Own<Gap> | Own<Steps> | Own<Hidden>;
+export type NewPoint = Pick<Point, "front" | "back"> & Partial<Own<Point>>;
+/** A set that comes from somewhere else, with what was learnt there where that is known. What is in it goes into the set
+ *  of that name, if there is one without a day. */
+export interface Brought {
+  title: string;
+  cards: { draft: Draft; stopped: boolean; asks: Item["asks"] }[];
+}
 export type NewDate = Pick<DateItem, "what" | "on" | "yearly" | "link">;
 
 export interface StoreEnv {
@@ -84,30 +106,22 @@ const EMPTY: RememberState = {
   notice: null,
 };
 
-const unplaced = ({ deck, ...person }: Placed): Person => {
-  void deck;
-  return person;
-};
+/** A question with its answer, and nothing beside it. */
+export const pointOf = (point: NewPoint): Own<Point> => ({
+  kind: "point",
+  both: false,
+  hook: "",
+  place: "",
+  frontPicture: null,
+  backPicture: null,
+  ...point,
+});
 
-/** The people of a set come before its points, in the order they were added. */
-const joined = (decks: readonly Shelved[], people: readonly Placed[]): Deck[] =>
-  decks.map((deck) => ({
-    ...deck,
-    items: [...people.filter((person) => person.deck === deck.id).map(unplaced), ...deck.items],
-  }));
+const count = (decks: readonly Deck[]): number =>
+  decks.reduce((sum, { items }) => sum + items.length, 0);
 
-const withoutPeople = (decks: readonly Deck[]): Shelved[] =>
-  decks.map((deck) => ({
-    ...deck,
-    items: deck.items.filter((item) => item.kind !== "person"),
-  }));
-
-const peopleOf = (decks: readonly Deck[]): Placed[] =>
-  decks.flatMap((deck) =>
-    deck.items
-      .filter((item) => item.kind === "person")
-      .map((person) => ({ ...person, deck: deck.id })),
-  );
+const picturesIn = (decks: readonly Deck[]): Set<string> =>
+  new Set(decks.flatMap(({ items }) => items.flatMap(picturesOf)));
 
 export function createStore(env: StoreEnv) {
   let state = EMPTY;
@@ -124,36 +138,14 @@ export function createStore(env: StoreEnv) {
     return done;
   };
 
-  let kept: readonly Shelved[] | null = [];
-  let people: readonly Placed[] | null = [];
-  const show = (problem: string | null) =>
-    set({
-      locked: kept === null || people === null,
-      decks: joined(kept ?? [], people ?? []),
-      ...(problem === null ? {} : { notice: problem }),
-    });
-
-  const decksShelf = shelf<readonly Shelved[]>({
-    key: "sets",
-    empty: [],
-    read: readDecks,
-    write: writeDecks,
-    show: (value, problem) => {
-      kept = value;
-      show(problem);
-    },
+  const kept = keep({
     queue,
-  });
-  const peopleShelf = shelf<readonly Placed[]>({
-    key: "private-people",
-    empty: [],
-    read: readPeople,
-    write: writePeople,
-    show: (value, problem) => {
-      people = value;
-      show(problem);
-    },
-    queue,
+    show: (decks, problem) =>
+      set({
+        locked: decks === null,
+        decks: decks ?? [],
+        ...(problem === null ? {} : { notice: problem }),
+      }),
   });
 
   // Nothing is lost with it, so one that can't be read locks nothing: the quiz then goes without choices.
@@ -213,18 +205,31 @@ export function createStore(env: StoreEnv) {
     });
   };
 
-  /** Make a change. It is made on each key by itself, beside what the other one held before it, so a write that lost
-   *  to another window's is made again there. */
+  /** The pictures of a card that were chosen just now go into PM's storage before the card does. */
+  const keepPictures = (draft: Draft) => {
+    for (const id of picturesOf(draft as Item)) {
+      void queue(async () => {
+        try {
+          await keepHeld(id);
+        } catch (error) {
+          set({ notice: say("The picture couldn't be kept. {why}", { why: reasonOf(error) }) });
+        }
+      });
+    }
+  };
+
+  /** Make a change: shown at once, and kept as what it made different. */
   const make = (to: Change) => {
     if (!state.ready || state.locked) return;
     const before = state.decks;
     const after = to(before);
-    const [sets, had] = [withoutPeople(before), people ?? []];
-    if (JSON.stringify(sets) !== JSON.stringify(withoutPeople(after))) {
-      decksShelf.change((decks) => withoutPeople(to(joined(decks, had))));
-    }
-    if (JSON.stringify(peopleOf(before)) !== JSON.stringify(peopleOf(after))) {
-      peopleShelf.change((all) => peopleOf(to(joined(sets, all))));
+    set({ decks: after });
+    kept.change(before, after);
+    const now = new Set(after);
+    const left = picturesIn(before.filter((deck) => !now.has(deck)));
+    if (left.size > 0) {
+      const still = picturesIn(after);
+      for (const id of left) if (!still.has(id)) void queue(() => dropPicture(id));
     }
     tellFocus();
     tellAssistant();
@@ -244,32 +249,45 @@ export function createStore(env: StoreEnv) {
   const ask = (job: () => Promise<void>) =>
     void job().catch((error: unknown) => set({ notice: reasonOf(error) }));
 
-  const base = () => ({ id: env.newId(), by: "person" as const, stopped: false, asks: {} });
+  const base = () => ({
+    id: env.newId(),
+    by: "person" as const,
+    stopped: false,
+    added: env.now(),
+    asks: {},
+  });
   const addDeck = (draft: DeckDraft): string | null => {
     if (!state.ready || state.locked) return null;
     if (state.decks.length >= DECKS_MOST) {
-      set({ notice: say("Remember holds up to {most} sets.", { most: DECKS_MOST }) });
+      set({ notice: say("Remember holds up to {most} sets.", { most: formatNumber(DECKS_MOST) }) });
       return null;
     }
     const id = env.newId();
-    make(change.addDeck({ id, ...draft, items: [] }));
+    make(change.addDeck({ id, perDay: PER_DAY, ...draft, items: [] }));
     return id;
   };
+  const namesake = (title: string): Deck | undefined =>
+    state.decks.find((deck) => deck.title === title && deck.when === null);
   /** The set for what belongs to none (null): the first without a day, or one that is made now. */
   const general = (): string | null =>
     state.decks.find(({ when }) => when === null)?.id ??
     addDeck({ title: say("In general"), when: null, link: null, keep: false });
   const room = (deckId: string, more: number): boolean => {
     const deck = state.decks.find((one) => one.id === deckId);
-    if (deck !== undefined && deck.items.length + more <= ITEMS_MOST) return true;
-    set({ notice: say("A set holds up to {most} things.", { most: ITEMS_MOST }) });
+    const isFull = deck === undefined || deck.items.length + more > ITEMS_MOST;
+    if (!isFull && count(state.decks) + more <= ALL_MOST) return true;
+    set({
+      notice: isFull
+        ? say("A set holds up to {most} things.", { most: formatNumber(ITEMS_MOST) })
+        : say("Remember holds up to {most} things.", { most: formatNumber(ALL_MOST) }),
+    });
     return false;
   };
-  const add = (wanted: string | null, items: readonly Item[]) => {
+  const add = (wanted: string | null, items: readonly Item[]): boolean => {
     const deckId = items.length === 0 ? null : (wanted ?? general());
-    if (deckId !== null && room(deckId, items.length)) {
-      make(change.addItems(deckId, items, env.now(), ITEMS_MOST));
-    }
+    if (deckId === null || !room(deckId, items.length)) return false;
+    make(change.addItems(deckId, items, env.now(), ITEMS_MOST));
+    return true;
   };
 
   /** The set that waits for what is picked in PM's own list, and the people told of so far. */
@@ -283,8 +301,7 @@ export function createStore(env: StoreEnv) {
       return () => void listeners.delete(listener);
     },
     async start(): Promise<void> {
-      await decksShelf.open();
-      await peopleShelf.open();
+      await kept.open();
       await settingsShelf.open();
       set({ ready: true });
       tellFocus();
@@ -311,12 +328,82 @@ export function createStore(env: StoreEnv) {
     addPoints: (deckId: string | null, points: readonly NewPoint[]) =>
       add(
         deckId,
-        points.map((point) => ({ kind: "point", ...base(), ...point })),
+        points.map((point) => ({ ...base(), ...pointOf(point) })),
       ),
+    /** A card of any shape. False when there was no room for it. */
+    addCard(deckId: string | null, draft: Draft): boolean {
+      keepPictures(draft);
+      return add(deckId, [{ ...base(), ...draft } as Item]);
+    },
+    /** The same card with other words: what was learnt of each question that is still there stays. */
+    editCard(id: string, draft: Draft): void {
+      keepPictures(draft);
+      make(change.rewrite(id, draft, env.now()));
+    },
+    /** Whether a card shows that picture. */
+    isShown: (id: string): boolean => picturesIn(state.decks).has(id),
+    /** What an import that was cut off left behind goes. */
+    tidyPictures(): void {
+      if (!state.ready || state.locked) return;
+      void queue(async () => {
+        const shown = picturesIn(state.decks);
+        await dropLeft((id) => shown.has(id));
+      });
+    },
+    /** Why these sets have no room, or null when they have. */
+    noRoomFor(sets: readonly Brought[]): string | null {
+      const all = sets.reduce((sum, { cards }) => sum + cards.length, 0);
+      const isFull = sets.some(
+        ({ title, cards }) => cards.length + (namesake(title)?.items.length ?? 0) > ITEMS_MOST,
+      );
+      return isFull ||
+        state.decks.length + sets.length > DECKS_MOST ||
+        count(state.decks) + all > ALL_MOST
+        ? say(
+            "Remember holds up to {sets} sets, {items} things in each, and {most} in all. Take fewer.",
+            {
+              sets: formatNumber(DECKS_MOST),
+              items: formatNumber(ITEMS_MOST),
+              most: formatNumber(ALL_MOST),
+            },
+          )
+        : null;
+    },
+    /** Sets from another app. How many things were taken in: 0 when nothing could be. */
+    bring(sets: readonly Brought[]): number {
+      if (!state.ready || state.locked) return 0;
+      const now = env.now();
+      let taken = 0;
+      const made = sets.map(({ title, cards }) => {
+        const items = cards.flatMap(({ draft, stopped, asks }) => {
+          const item = withAsks({ ...base(), ...draft, stopped, asks } as Item, now);
+          // Read back before it is kept: one thing that can't be read would lock all the others in.
+          return isKeepable(item) ? [item] : [];
+        });
+        taken += items.length;
+        return { id: namesake(title)?.id ?? null, title, items };
+      });
+      make((decks) => [
+        ...decks.map((deck) => {
+          const more = made.filter(({ id }) => id === deck.id).flatMap(({ items }) => items);
+          return more.length === 0 ? deck : { ...deck, items: [...deck.items, ...more] };
+        }),
+        ...made
+          .filter(({ id, items }) => id === null && items.length > 0)
+          .map(({ title, items }) => ({
+            id: env.newId(),
+            title,
+            when: null,
+            link: null,
+            keep: false,
+            perDay: PER_DAY,
+            items,
+          })),
+      ]);
+      return taken;
+    },
     addDate: (deckId: string | null, date: NewDate) =>
       add(deckId, [{ kind: "date", ...base(), seen: null, ...date }]),
-    editPoint: (id: string, point: NewPoint) =>
-      make(change.editItem(id, (i) => (i.kind === "point" ? { ...i, ...point } : i), env.now())),
     editDate: (id: string, date: NewDate) =>
       make(
         change.editItem(
@@ -331,6 +418,8 @@ export function createStore(env: StoreEnv) {
 
     answer: (id: string, kind: AskKind, rating: Rating) =>
       make(change.answer(id, kind, rating, env.now())),
+    /** As it was before an answer. */
+    putBack: (id: string, kind: AskKind, ask: Ask) => make(change.putBack(id, kind, ask)),
     /** One question tomorrow instead. */
     later: (id: string, kind: AskKind) => make(change.moveOne(id, kind, morningIn(env.now(), 1))),
     setChoices: (choices: boolean) => settingsShelf.change(() => ({ choices })),

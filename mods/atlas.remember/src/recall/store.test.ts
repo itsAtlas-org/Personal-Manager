@@ -8,8 +8,9 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { connectPm } from "../lib/pm";
 import { memoryPm, refuse, type Answers, type MemoryPm } from "../testing";
 import { createStore, type RememberStore } from "./store";
-import { writeDecks, type Shelved } from "./stored";
-import { at, date, deck, NOW, point } from "./testing";
+import { answered } from "./timing";
+import { at, date, deck, NOW, point, storedAs } from "./testing";
+import { waysOf, type Deck } from "./types";
 import type { Thing } from "./things";
 
 let pm: MemoryPm;
@@ -53,7 +54,7 @@ async function start(seed: Record<string, unknown> = {}, answers: Answers = {}) 
 const kept = (key: string) => pm.storage.get(key)?.value as { items: Record<string, unknown>[] };
 const lastFocus = () => pm.of("focus.panel.set").slice(-1)[0]?.args;
 const onFocus = () => (lastFocus() as { items: { text: string }[] }).items.map((l) => l.text);
-const seeded = (...decks: unknown[]) => ({ sets: writeDecks(decks as Shelved[]) });
+const seeded = (...decks: Deck[]) => storedAs(decks);
 
 const forMeeting = { start: MEETING.start, allDay: false };
 const link = { uid: MEETING.uid, start: MEETING.start };
@@ -79,7 +80,7 @@ it("keeps people apart from the rest, under the key PM's assistant doesn't read"
     "person",
     "point",
   ]);
-  expect(JSON.stringify(kept("sets"))).not.toMatch(/Ada|Bo Guest|Fennel/);
+  expect(JSON.stringify([kept("sets"), kept("cards-1")])).not.toMatch(/Ada|Bo Guest|Fennel/);
   expect(kept("private-people").items.map(({ name, deck }) => [name, deck])).toEqual([
     ["Ada Quist", id],
     ["Bo Guest", id],
@@ -132,13 +133,22 @@ it("stores each answer, and tells Focus only when its lines are other ones", asy
 
 it("makes an answer again on top of what another window wrote first", async () => {
   await start(seeded(deck("a", [point("p1", "One", "1")])));
-  pm.storage.set("sets", {
-    value: writeDecks([deck("a", [point("p1", "One", "1")]), deck("b")] as Shelved[]),
-    revision: 7,
-  });
+  // It answered another question, and made a set.
+  const other = point("p2", "Two", "2");
+  other.asks.back = answered(other.asks.back!, "knew", NOW);
+  const theirs = seeded(deck("a", [point("p1", "One", "1"), other]), deck("b"));
+  for (const [key, value] of Object.entries(theirs)) pm.storage.set(key, { value, revision: 7 });
   store.answer("p1", "back", "knew");
+  store.editDeck("a", { title: "Mine" });
   await pm.quiet();
-  expect(kept("sets").items.map(({ id }) => id)).toEqual(["a", "b"]);
+  await pm.quiet();
+  const asks = () => (pm.storage.get("private-recall-1")?.value as { asks: object }).asks;
+  expect(Object.keys(asks()).sort()).toEqual(["p1", "p2"]);
+  expect(kept("sets").items.map(({ id, title }) => [id, title])).toEqual([
+    ["a", "Mine"],
+    ["b", "Set b"],
+  ]);
+  expect(store.get().decks.map(({ id }) => id)).toEqual(["a", "b"]);
   expect(store.get().decks[0].items[0].asks.back?.step).toBe(1);
   expect(store.get().notice).toBe(null);
 });
@@ -243,7 +253,7 @@ it("makes what the person said yes to in PM, lists again so that PM knows, and a
   expect(items[1].stopped).toBe(true);
   expect(told().find(({ id }) => id === "p1")?.next).toBe("2027-03-09");
   expect(told().find(({ id }) => id === "p2")?.paused).toBe(true);
-  expect(JSON.stringify(kept("sets"))).toContain(new Date(at(9)).toISOString());
+  expect(JSON.stringify(pm.storage.get("private-recall-1"))).toContain(String(at(9) / 1000));
   // PM's answer is the same once more here, and it is made already: one list to tell, and no end of them.
   expect(pm.of("assistant.things.set")).toHaveLength(before + 2);
 });
@@ -261,7 +271,7 @@ it("moves a whole set, with the people in it, and takes that back", async () => 
   store.later(one.id, "back");
   await pm.quiet();
   const dues = () =>
-    store.get().decks[0].items.map((item) => Object.values(item.asks).map(({ moved }) => moved));
+    store.get().decks[0].items.map((item) => waysOf(item.asks).map(([, { moved }]) => moved));
   const first = dues();
 
   orders = [{ id: `set:${id}`, next: "2027-03-09" }];

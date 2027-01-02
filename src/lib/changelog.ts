@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.487.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Remember has its own pages: flashcards, pictures with hidden parts, a memory walk, and it brings in your decks from Anki.",
+    ],
+  },
+  {
     version: "3.486.0-alpha",
     date: "2027-01-01",
     highlights: [

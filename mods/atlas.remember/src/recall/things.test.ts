@@ -8,15 +8,13 @@ import { dateToIso } from "../../../../src/kit/lib/dateField";
 import { at, date, deck, NOW, person, point } from "./testing";
 import { carryOut, THINGS_MOST, thingsOf, type Order } from "./things";
 import { startOf } from "./timing";
-import type { Deck, Item } from "./types";
+import { waysOf, type Deck, type Item } from "./types";
 
 const TEST = { start: new Date(at(12, 14)).toISOString(), allDay: false };
 const link = { uid: "m1@example.com", start: TEST.start };
 const due = (item: Item, time: number): Item => ({
   ...item,
-  asks: Object.fromEntries(
-    Object.entries(item.asks).map(([kind, ask]) => [kind, { ...ask, due: time }]),
-  ),
+  asks: Object.fromEntries(waysOf(item.asks).map(([kind, ask]) => [kind, { ...ask, due: time }])),
 });
 const listed = (decks: Deck[], id: string) => thingsOf(decks, NOW).find((t) => t.id === id);
 /** What PM sees after it. */
