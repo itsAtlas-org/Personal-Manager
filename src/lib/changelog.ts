@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.481.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Focus tells you when several things add up: a mail nobody has answered and the deadline that waits for it, or somebody you meet today and what you owe them.",
+    ],
+  },
+  {
     version: "3.480.0-alpha",
     date: "2027-01-01",
     highlights: [

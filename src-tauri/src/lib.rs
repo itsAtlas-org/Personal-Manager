@@ -16,6 +16,7 @@ macro_rules! eprintln {
     }};
 }
 
+mod adds_up;
 // Your own Anthropic key: the one module that knows Anthropic's wire (its own request, stream and
 // error shapes, not a flavour of the shared dialect) and its key check.
 mod anthropic_direct;
@@ -3129,6 +3130,8 @@ pub fn run() {
             commands::remind_of_event,
             commands::keep_for_new_event,
             commands::due_event_reminders,
+            commands::what_adds_up,
+            commands::put_away_what_adds_up,
             commands::expected_guests,
             commands::people_at_meeting,
             commands::dismiss_event_reminder,

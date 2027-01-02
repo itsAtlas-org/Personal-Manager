@@ -1953,6 +1953,13 @@ contacts may be read, so a chat that was allowed one of the two gets what it got
 the assistant, which never reads contacts, hears of nobody. A mod or an app that should know is a new decision, made
 here.
 
+**What adds up is for the person alone** (#148). A reminder on top of Focus puts facts together: a mail without an
+answer, whom a task is for, who comes to a meeting. `people/for_reminders.rs` says who is who,
+`commands/adds_up.rs` reads the facts and `adds_up.rs` has the rules, which are plain code and ask no model. The page
+words each fact itself (`AddsUp.tsx`). Nothing of a reminder is kept but, once it was put away, a hash of what it
+rested on (`focus_shown`). The fence keeps both modules and the command off every model path, mod and the MCP
+server. What speaks up by itself one day may say a reminder in the same words and may not hand it to a model.
+
 **Why.** Contacts are third parties' personal data. Each step that would let model output edit or
 read someone's address book is small and plausible on its own: a chat helper that imports a wrapper
 "to add a number", a briefing that calls a People command, a model path that builds a People URL and
@@ -2399,13 +2406,18 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   the kind of question, the status and Google's reason codes (`mail/gmail/odd.rs`), so that it can be reported. A test reads the whole tree and fails when a file outside a short
   list names the mail.
 - **A person's page shows the mail with them, once that is switched on** (#1506). One switch for all pages, off at
-  first. `commands/mail_people.rs` is the one file where the address book and the mailboxes meet: it hands the
+  first. `commands/mail_people.rs` is one of the two files where the address book and the mailboxes meet: it hands the
   addresses on somebody's record to `mail/store/with.rs`, which says in which conversations they are. The page gets
   the day, what it is about, how many mails, and the row it opens in the Mail tab, and nothing of their words.
   Nothing of it is kept in People: it is read out of PM's copy each time, so a mail that is gone at its provider
   leaves no line behind, and two people who become one have the mail of both. Spam, the bin and drafts aren't in
   it, and neither is the person's own record. A mail is no meeting: "last met" doesn't move for one. It is for the
   vault owner's eyes like all mail. The assistant reads a person's timeline without it, and so does everybody else.
+- **A reminder on Focus may rest on a mail that has no answer** (#148, `commands/adds_up.rs`, the other of the two).
+  It takes who wrote or was written to, the subject, the day and who waits for whom (`mail/store/waiting.rs`), never
+  the mail's own words, and only of somebody in People. It is there beside something due soon or a meeting, never
+  alone, and links to the mail. It is read each time and kept nowhere, for the vault owner's eyes, on by default, with a tick under
+  Panels to switch it off. No model is asked and none is told (I-40 says what keeps it so).
 - **A booking goes to a mod only when the person ticks it, and only what was booked** (`mail/bookings.rs`,
   `mail/looking.rs`, `commands/mail_bookings.rs`). One of PM's own mods can have PM open its list of flights,
   trains and stays (`ui.pickBookings`). PM looks in the mail only when the person presses the button for it in
@@ -2482,7 +2494,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`, `commands/mail_people.rs`,
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`, `commands/mail_people.rs`, `commands/adds_up.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
 `assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/mail_today.rs`, `assistant/for_chat.rs`, `commands/mail_today.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`

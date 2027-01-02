@@ -314,6 +314,7 @@ import type {
   DupesReport,
   EventGuests,
   CreatedEvent,
+  AddsUp,
   DueEventReminder,
   EventKept,
   EventProject,
@@ -3044,6 +3045,13 @@ export const keepForNewEvent = (made: string, people: number[], days: number | n
 
 /** The reminders due today, soonest first. */
 export const dueEventReminders = () => invoke<DueEventReminder[]>("due_event_reminders");
+
+/** What adds up today: reminders made of several facts, the most pressing first. */
+export const whatAddsUp = () => invoke<AddsUp[]>("what_adds_up");
+
+/** Put one of them away for today, or as it is (until it rests on something else), or bring it back. */
+export const putAwayWhatAddsUp = (key: string, going: "today" | "as_it_is" | "back") =>
+  invoke<void>("put_away_what_adds_up", { key, going });
 
 /** "Got it": quiet until the event's next time, if it has one. */
 export const dismissEventReminder = (eventId: string) =>

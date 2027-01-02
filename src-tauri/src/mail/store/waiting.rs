@@ -76,6 +76,52 @@ pub(super) fn ids(conn: &Connection, list: Waiting, now: DateTime<Utc>) -> Resul
         .collect())
 }
 
+/// A mail that waits for an answer, with everybody else it is with.
+pub struct Unanswered {
+    pub id: i64,
+    pub waits: Waiting,
+    /// Who asked, or who was asked: addresses, as the mail has them.
+    pub with: Vec<String>,
+    pub subject: String,
+    pub at: String,
+}
+
+/// What both lists hold from `since` on, the newest first.
+pub fn unanswered(conn: &Connection, since: DateTime<Utc>) -> Result<Vec<Unanswered>> {
+    let mine = own_addresses(conn)?;
+    let mut row = conn.prepare(
+        "SELECT from_address, recipients, subject, received_at FROM mail_messages WHERE id = ?1",
+    )?;
+    let mut out = Vec::new();
+    for Waiter {
+        id, list: waits, ..
+    } in waiting(conn, &stamp(since))?
+    {
+        let (from, recipients, subject, at): (String, String, String, String) =
+            row.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        let with = match waits {
+            Waiting::You => vec![from],
+            Waiting::Others => {
+                let Recipients { to, cc } = serde_json::from_str(&recipients).unwrap_or_default();
+                to.into_iter()
+                    .chain(cc)
+                    .map(|p| p.address)
+                    .filter(|a| !mine.contains(&plain(a)) && !is_automatic(a))
+                    .collect()
+            }
+        };
+        out.push(Unanswered {
+            id,
+            waits,
+            with,
+            subject,
+            at,
+        });
+    }
+    out.sort_by(|a, b| (&b.at, b.id).cmp(&(&a.at, a.id)));
+    Ok(out)
+}
+
 /// Say that nobody waits in this mail's conversation, or (`waiting`) take that back.
 pub fn settle(conn: &Connection, id: i64, waiting: bool) -> Result<()> {
     let found: Option<(String, String)> = conn
