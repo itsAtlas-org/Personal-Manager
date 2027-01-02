@@ -6,7 +6,12 @@
 // anything typed is lost, and that the clipboard's HTML never gets in.
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { type EditorState, TextSelection, type Transaction } from "prosemirror-state";
+import {
+  type EditorState,
+  NodeSelection,
+  TextSelection,
+  type Transaction,
+} from "prosemirror-state";
 import { type ReactNode, useEffect, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,6 +21,8 @@ import type {
   DocumentEdit,
   DocumentRefusal,
   DocumentWrite,
+  ImageData,
+  PictureAdded,
   SidecarStatus,
 } from "../../lib/types";
 
@@ -26,6 +33,7 @@ const ipc = vi.hoisted(() => ({
   keepDocumentDraft: vi.fn(async () => Promise.reject(new Error("The vault is changing."))),
   documentEditText: vi.fn(),
   saveDocumentText: vi.fn(),
+  joinDocumentText: vi.fn(async () => null),
   createDocument: vi.fn(),
   getDocument: vi.fn(),
   setDocumentMetadata: vi.fn(),
@@ -35,9 +43,29 @@ const ipc = vi.hoisted(() => ({
   sidecarStatus: vi.fn<() => Promise<SidecarStatus>>(async () => ({ state: "ready" })),
   ensureSidecar: vi.fn<() => Promise<void>>(async () => {}),
   setUnsavedText: vi.fn(async () => {}),
+  addDocumentPicture: vi.fn<(base64: string) => Promise<PictureAdded>>(),
+  addDocumentPictureFile: vi.fn<(path: string) => Promise<PictureAdded>>(),
+  readDocumentPicture: vi.fn(async (): Promise<ImageData | null> => ({
+    base64: "R0lG",
+    mime: "image/gif",
+  })),
   answerQuit: vi.fn<(goOn: boolean) => Promise<void>>(async () => {}),
   onQuitHeld: vi.fn<(heard: () => void) => Promise<() => void>>(async () => () => {}),
 }));
+type Dropped = { payload: { type: string; paths: string[]; position: { x: number; y: number } } };
+const tauri = vi.hoisted(() => ({
+  drop: null as ((e: Dropped) => void) | null,
+  pick: vi.fn<() => Promise<string[] | null>>(async () => null),
+}));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({
+    onDragDropEvent: async (heard: (e: Dropped) => void) => {
+      tauri.drop = heard;
+      return () => (tauri.drop = null);
+    },
+  }),
+}));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: tauri.pick }));
 vi.mock("../../lib/ipc", () => {
   const known: Record<string, unknown> = {
     ...ipc,
@@ -66,6 +94,7 @@ import {
   answerUnsavedAsk,
   beforeLosingText,
   dropAllText,
+  dropsAreTheEditors,
   editDocument,
   editorShown,
   newDocument,
@@ -322,6 +351,121 @@ describe("the toolbar", () => {
     fireEvent.click(button);
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete table" }));
     expect(session().text()).toBe(edit().body);
+  });
+});
+
+describe("pictures", () => {
+  const A = `${"a".repeat(32)}.png`;
+  const B = `${"b".repeat(32)}.gif`;
+  const kept = (name: string): PictureAdded => ({ status: "kept", name });
+  const pictures = () => [...page().querySelectorAll<HTMLElement>(".pm-doc-picture")];
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => "blob:one");
+    URL.revokeObjectURL = vi.fn();
+    ipc.addDocumentPicture.mockResolvedValue(kept(A));
+    ipc.addDocumentPictureFile.mockImplementation(async (path) => kept(/b\./.test(path) ? B : A));
+  });
+  /** Everything waiting on the vault, and the page after it. */
+  const settle = () => act(() => new Promise((done) => setTimeout(done, 20)));
+  const clipboard = (words: string) => ({
+    types: ["Files"],
+    getData: (kind: string) => (kind === "text/plain" ? words : ""),
+    files: [new File(["GIF"], "image.png", { type: "image/png" })],
+  });
+
+  it("come from the clipboard, unless it has words too", async () => {
+    await openDocument();
+    fireEvent.paste(page(), { clipboardData: clipboard("") });
+    await settle();
+    expect(ipc.addDocumentPicture).toHaveBeenCalledWith(btoa("GIF"));
+    expect(session().text()).toMatch(`![](pictures/${A})Hello there`);
+    expect(pictures()[0].querySelector("img")!.src).toBe("blob:one");
+    fireEvent.paste(page(), { clipboardData: clipboard("words ") });
+    await settle();
+    expect(ipc.addDocumentPicture).toHaveBeenCalledTimes(1);
+    expect(session().text()).toMatch(`![](pictures/${A})words Hello there`);
+  });
+
+  it("come from the clipboard itself where the paste doesn't have them", async () => {
+    const read = vi.fn(async () => [
+      { types: ["image/png"], getType: async () => new Blob(["GIF"], { type: "image/png" }) },
+    ]);
+    Object.defineProperty(navigator, "clipboard", { value: { read }, configurable: true });
+    await openDocument();
+    const nothing = { ...clipboard(""), types: [], files: [] };
+    fireEvent.paste(page(), { clipboardData: nothing });
+    await settle();
+    expect(ipc.addDocumentPicture).toHaveBeenCalledWith(btoa("GIF"));
+    expect(session().text()).toMatch(`![](pictures/${A})Hello there`);
+    read.mockRejectedValueOnce(new Error("not allowed"));
+    fireEvent.paste(page(), { clipboardData: nothing });
+    await settle();
+    expect(ipc.addDocumentPicture).toHaveBeenCalledTimes(1);
+  });
+
+  it("come from files, chosen or dropped, in the Markdown too", async () => {
+    await openDocument();
+    tauri.pick.mockResolvedValueOnce(["/p/a.png"]);
+    fireEvent.click(screen.getByRole("button", { name: "Picture" }));
+    await settle();
+    expect(dropsAreTheEditors()).toBe(true);
+    act(() =>
+      tauri.drop!({ payload: { type: "drop", paths: ["/p/b.gif"], position: { x: 1, y: 1 } } }),
+    );
+    await settle();
+    expect(session().text()).toMatch(`![](pictures/${B})![](pictures/${A})Hello there`);
+    fireEvent.click(screen.getByRole("switch", { name: "Markdown" }));
+    const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes, as Markdown" });
+    box.setSelectionRange(0, 0);
+    fireEvent.paste(box, { clipboardData: clipboard("") });
+    await settle();
+    expect(session().text()).toMatch(`![](pictures/${A})![](pictures/${B})![](pictures/${A})`);
+    fireEvent.click(footer("Close"));
+    await settle();
+    expect(dropsAreTheEditors()).toBe(false);
+  });
+
+  it("says why one wasn't added, and adds the others", async () => {
+    await openDocument();
+    ipc.addDocumentPictureFile.mockResolvedValueOnce({ status: "unknown_kind" });
+    tauri.pick.mockResolvedValueOnce(["/p/x.svg", "/p/b.gif"]);
+    fireEvent.click(screen.getByRole("button", { name: "Picture" }));
+    await settle();
+    expect(session().text()).toMatch(`![](pictures/${B})Hello`);
+    expect(screen.getByText(/PNG, JPEG, GIF and WebP/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/PNG, JPEG, GIF and WebP/)).toBeNull();
+  });
+
+  it("have a description and a size, and go with Delete", async () => {
+    await openDocument({ body: `Hello ![](pictures/${A}) there` });
+    const select = () =>
+      act(() => {
+        const s = session();
+        const { state } = s.rich!;
+        s.setState(state.apply(state.tr.setSelection(NodeSelection.create(state.doc, 7))));
+      });
+    select();
+    const panel = within(screen.getByRole("group", { name: "Picture" }));
+    const box = panel.getByRole<HTMLInputElement>("textbox", { name: "What the picture shows" });
+    for (const value of ["a", "a ", "a [spade]"]) fireEvent.change(box, { target: { value } });
+    expect(box.value).toBe("a [spade]");
+    fireEvent.click(panel.getByRole("button", { name: "Medium" }));
+    expect(session().text()).toBe(`Hello ![a spade|400](pictures/${A}) there`);
+    const img = pictures()[0].querySelector("img")!;
+    expect(img.alt).toBe("a spade");
+    expect(img.style.getPropertyValue("--picture-width")).toBe("400px");
+    expect(panel.getByRole("button", { name: "Medium" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(panel.getByRole("button", { name: "Delete" }));
+    expect(session().text()).toBe("Hello  there");
+    expect(screen.queryByRole("group", { name: "Picture" })).toBeNull();
+  });
+
+  it("says so where one is missing", async () => {
+    ipc.readDocumentPicture.mockResolvedValueOnce(null);
+    await openDocument({ body: `![a fork](pictures/${"c".repeat(32)}.png)` });
+    await settle();
+    expect(pictures()[0].dataset.missing).toBe("Picture not found: a fork");
   });
 });
 

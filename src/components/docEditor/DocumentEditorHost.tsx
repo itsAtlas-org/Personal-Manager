@@ -19,6 +19,7 @@ import {
   useEditorShown,
 } from "../../lib/docEditor/shown";
 import { providerOf } from "../../lib/docEditor/keptEdit";
+import { TurnQuestion } from "./TurnQuestion";
 import { useReader } from "../../lib/reader";
 import { SignInWait } from "../SignInWait";
 import { Button, Callout, IconButton, Modal } from "../ui";
@@ -40,7 +41,7 @@ function Inside({
   closeRef: RefObject<(() => void) | null>;
 }): ReactNode {
   const { openReaderById } = useReader();
-  const waiting = (title: string) => (
+  const waiting = (title: string, doing = say("Opening…")) => (
     <div className="p-5">
       <div className="flex items-start gap-3">
         <h1
@@ -54,7 +55,7 @@ function Inside({
         </IconButton>
       </div>
       <p role="status" className="mt-2 text-sm text-ink3">
-        {say("Opening…")}
+        {doing}
       </p>
     </div>
   );
@@ -74,7 +75,9 @@ function Inside({
           />
         </div>
       ) : shown.state === "opening" ? (
-        waiting(shown.title)
+        waiting(shown.title, shown.doing)
+      ) : shown.state === "turning" ? (
+        <TurnQuestion shown={shown} titleId={titleId} />
       ) : shown.state === "asking" ? (
         <div className="p-5">
           <h1 id={titleId} className="truncate font-head text-lg font-semibold text-ink">
@@ -160,13 +163,14 @@ export function DocumentEditorHost<V extends string>({ view, onView }: Tabs<V>) 
   const small =
     shown.state === "failed" ||
     shown.state === "asking" ||
-    (shown.state === "opening" && shown.waitingFor != null);
+    shown.state === "turning" ||
+    (shown.state === "opening" && (shown.waitingFor ?? shown.doing) != null);
   return (
     <Modal
       open
       onClose={() => (close.current ?? closeEditor)()}
       labelledBy={titleId}
-      widthClassName="max-w-5xl"
+      widthClassName={small ? "max-w-[44rem]" : "max-w-[66rem]"}
       heightClassName={small ? undefined : "h-full"}
       overflowClassName="overflow-hidden"
       className="flex flex-col"

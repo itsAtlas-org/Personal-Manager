@@ -33,6 +33,7 @@ import {
   startOfDay,
 } from "../../../lib/calendar-layout";
 import { localFormat } from "../../../lib/format";
+import type { TintOf } from "../../../lib/moodDays";
 import {
   coverSlices,
   focusRow,
@@ -56,6 +57,8 @@ interface Props {
   onSelectDay: (d: Date) => void;
   /** Reports the year filling the view as the user scrolls, so the header label can track it. */
   onFocusDate: (d: Date) => void;
+  /** The wash behind a day for its mood, when Options has that on. */
+  tintOf?: TintOf;
   /** Drawn as text (Options, Show as). */
   text?: boolean;
 }
@@ -87,7 +90,14 @@ const maxGlideRows = (cols: number) => Math.ceil(MAX_GLIDE_MONTHS / cols) + 1; /
 const monthKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}`;
 const firstOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
 
-export function YearView({ cursor, events, onSelectDay, onFocusDate, text = false }: Props) {
+export function YearView({
+  cursor,
+  events,
+  onSelectDay,
+  onFocusDate,
+  tintOf,
+  text = false,
+}: Props) {
   const today = new Date();
   const [anchor, setAnchor] = useState(() => firstOfMonth(cursor));
   const windowStart = useMemo(
@@ -366,6 +376,7 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate, text = fals
                   today={today}
                   onSelectDay={onSelectDay}
                   hasEvent={hasEvent}
+                  tintOf={tintOf}
                   spans={spans}
                   showWeekdays
                   cellPx={cellPx}

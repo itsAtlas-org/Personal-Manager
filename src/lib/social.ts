@@ -31,6 +31,8 @@ export const SOCIAL_SUGGESTIONS = [
   say("Snapchat"),
   say("Spotify"),
   say("Discord"),
+  // Its ID opens nothing outside the app, so the row stays text, to copy.
+  "WeChat",
 ] as const;
 
 /** Labels that put a link row under Social: the ones offered, and the other networks people add by

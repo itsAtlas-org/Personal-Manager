@@ -34,7 +34,14 @@ import {
 } from "./personRecord";
 import { insertFlatLine } from "./places";
 import { isSocial, networkOf, shownName, siteName, socialValue } from "./social";
-import type { LeapDay, Person, PersonDetailDraft, PersonDetailKind, PersonDraft } from "./types";
+import type {
+  LeapDay,
+  NoteBlock,
+  Person,
+  PersonDetailDraft,
+  PersonDetailKind,
+  PersonDraft,
+} from "./types";
 import { formatNumber } from "./format";
 import { say } from "../kit/lib/words";
 
@@ -131,6 +138,8 @@ export interface EditorModel {
   metWhere: string;
   met: DateFields;
   notes: string;
+  /** The same with its formatting (lib/personNotes.ts writes both); empty when it has none. */
+  noteBlocks: NoteBlock[];
   starred: boolean;
   rows: EditorRow[];
   /** Their own order of the record. Sent beside the draft, never in it. */
@@ -188,6 +197,7 @@ export function modelFromPerson(person: Person | null): EditorModel {
       metWhere: "",
       met: { ...NO_DATE },
       notes: "",
+      noteBlocks: [],
       starred: false,
       rows: [],
       order: recordOrder(null),
@@ -211,6 +221,7 @@ export function modelFromPerson(person: Person | null): EditorModel {
     metWhere: person.met_where,
     met: fieldsFromIso(person.met_on),
     notes: person.notes,
+    noteBlocks: person.note_blocks ?? [],
     starred: person.starred,
     order: recordOrder(person.order),
     rows: details.map((d) => {
@@ -431,6 +442,7 @@ export function modelToDraft(model: EditorModel): PersonDraft {
     met_where: model.metWhere,
     met_on: isoFromFields(model.met, "dated").iso,
     notes: model.notes,
+    note_blocks: model.noteBlocks,
     starred: model.starred,
     details: model.rows.filter((r) => !isBlank(r)).map(draftOf),
   };

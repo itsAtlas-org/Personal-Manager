@@ -16,16 +16,28 @@
 
 import { useSyncExternalStore } from "react";
 
+import { announceWritten } from "../documentWrites";
 import {
   allowConnectedEditing,
   answerQuit,
   documentEditPolicy,
   documentEditText,
+  followOriginal,
   getDocument,
+  leaveAsFile,
+  lookBeforeTurning,
+  onDocumentEdit,
   readDocumentDraft,
+  turnIntoDocument,
 } from "../ipc";
 import { stopSignInsFor } from "../signInPages";
-import type { Document, DocumentDraft, DocumentDraftListed, DocumentElsewhere } from "../types";
+import type {
+  Document,
+  DocumentDraft,
+  DocumentDraftListed,
+  DocumentElsewhere,
+  FileHolds,
+} from "../types";
 import {
   draftOf,
   forgetDraft,
@@ -43,12 +55,36 @@ import { say } from "../../kit/lib/words";
 export type EditorShown =
   | { state: "closed" }
   /** `waitingFor` is set while Google's or Microsoft's page is open in the browser, which can take minutes. */
-  | { state: "opening"; title: string; waitingFor?: DocumentElsewhere["home"] }
-  /** PM may only read the account this one is in: the first Edit asks for more. */
-  | { state: "asking"; title: string; home: DocumentElsewhere["home"]; doc: Document }
+  | {
+      state: "opening";
+      title: string;
+      waitingFor?: DocumentElsewhere["home"];
+      /** What takes the time, when it isn't the opening. */
+      doing?: string;
+    }
+  /** PM may only read the account this one is in: the first Edit asks for more, and goes on with `next`. */
+  | {
+      state: "asking";
+      title: string;
+      home: DocumentElsewhere["home"];
+      next: () => Promise<EditorShown>;
+    }
+  /** What a file has that a document of PM's can't hold, before it becomes one. */
+  | {
+      state: "turning";
+      title: string;
+      home: DocumentElsewhere["home"];
+      doc: Document;
+      holds: FileHolds;
+      from: TurnedFrom;
+    }
   /** `draft`: there is text for it that wasn't saved, and it can be opened without the document. */
   | { state: "failed"; title: string; message: string; draft?: string }
   | { state: "open"; session: DocumentSession };
+
+/** Where "Turn into a PM document" was pressed, or that it was Edit, for an account whose files all become
+ *  documents. */
+export type TurnedFrom = "reader" | "editor" | "edit";
 
 const FAILED = say("Something went wrong, and PM can't say what.");
 
@@ -127,6 +163,16 @@ export function useEditorShown(): EditorShown {
   return useSyncExternalStore(onChange, editorShown);
 }
 
+let takesDrops = false;
+
+/** The editor puts files dropped on PM's window into its document, for as long as this is on. */
+export function takeDrops(on: boolean): void {
+  takesDrops = on;
+}
+
+/** Whether what is dropped now is the editor's: every view hears of a drop, wherever it was. */
+export const dropsAreTheEditors = (): boolean => takesDrops;
+
 /** The documents that go on being saved with no window, and those whose save came to nothing. */
 export const leftSaving = (): readonly DocumentSession[] => leftNow;
 
@@ -168,18 +214,18 @@ export function goBackTo(session: DocumentSession): void {
 async function open(
   title: string,
   make: () => Promise<EditorShown>,
-  waitingFor?: DocumentElsewhere["home"],
+  about: { waitingFor?: DocumentElsewhere["home"]; doing?: string } = {},
 ): Promise<void> {
   if (shown.state === "opening") return;
   if (shown.state === "open") {
     beforeLosingText("close", () => {
       closeEditor();
-      void open(title, make, waitingFor);
+      void open(title, make, about);
     });
     return;
   }
   const mine = ++asked;
-  show({ state: "opening", title, waitingFor });
+  show({ state: "opening", title, ...about });
   come();
   let next: EditorShown;
   try {
@@ -221,7 +267,9 @@ async function withTyped(
   const draft = listed && (await readDocumentDraft(listed.id));
   if (!draft) return next;
   const { session } = next;
-  if (!session.resume(draft)) return onItsOwn(draft, CHANGED_THERE);
+  // A file's page, where the file has become a document since: its text, then.
+  const fits = session.elsewhere || draft.form !== "page";
+  if (!fits || !session.resume(draft)) return onItsOwn(draft, CHANGED_THERE);
   resumed(session);
   return next;
 }
@@ -259,26 +307,127 @@ export function openOnItsOwn(id: string, title: string): Promise<void> {
   });
 }
 
+/** `next`, once PM may change files there. */
+async function onceAllowed(
+  doc: Document,
+  next: (at: DocumentElsewhere) => Promise<EditorShown>,
+): Promise<EditorShown> {
+  const { elsewhere, reason } = await documentEditPolicy(doc.id);
+  if (!elsewhere) return { state: "failed", title: doc.title, message: reason };
+  if (elsewhere.allowed) return next(elsewhere);
+  return {
+    state: "asking",
+    title: doc.title,
+    home: elsewhere.home,
+    next: async () => {
+      const allowed = await allowConnectedEditing(doc.id);
+      return next(allowed.elsewhere ?? elsewhere);
+    },
+  };
+}
+
 /** The yes to `asking`: the provider's own page opens in the browser, and the document after it. */
 export function allowEditing(): Promise<void> {
   if (shown.state !== "asking") return Promise.resolve();
-  const { doc, home } = shown;
-  return open(
-    doc.title,
-    async () => {
-      await allowConnectedEditing(doc.id);
-      return openConnected(doc);
-    },
-    home,
-  );
+  return open(shown.title, shown.next, { waitingFor: shown.home });
 }
 
-function editThere(doc: Document): Promise<void> {
-  return open(doc.title, async () => {
-    const { elsewhere, reason } = await documentEditPolicy(doc.id);
-    if (!elsewhere) return failed(doc, reason);
-    if (elsewhere.allowed) return openConnected(doc);
-    return { state: "asking", title: doc.title, home: elsewhere.home, doc };
+const editThere = (doc: Document): Promise<void> =>
+  open(doc.title, () =>
+    onceAllowed(
+      doc,
+      async ({ turns }) => (turns ? await turnFirst(doc) : null) ?? openConnected(doc),
+    ),
+  );
+
+// --- files that become documents -----------------------------------------------------------------
+
+/** The edit of a file whose account's files all become documents. Null when it stays one this time: there
+ *  is no internet, say. */
+async function turnFirst(doc: Document): Promise<EditorShown | null> {
+  // What was typed in the file and not saved is a page of the file.
+  if (draftOf(doc.id)) return null;
+  const found = await lookBeforeTurning(doc.id).catch(() => null);
+  if (found?.status !== "looked") return null;
+  const { home, holds } = found;
+  if (Object.keys(holds).length) {
+    return { state: "turning", title: doc.title, home, doc, holds, from: "edit" };
+  }
+  const done = await turnIntoDocument(doc.id).catch(() => null);
+  if (done?.status !== "done") return null;
+  announceWritten(done.document);
+  return openOwn(done.document);
+}
+
+/** Look through a file and ask whether to make it a document of PM's own. */
+export const turnDocument = (doc: Document, from: TurnedFrom): Promise<void> =>
+  open(
+    doc.title,
+    () =>
+      onceAllowed(doc, async () => {
+        const found = await lookBeforeTurning(doc.id);
+        if (found.status === "refused") throw new Error(found.message);
+        const { home, holds } = found;
+        return { state: "turning", title: doc.title, home, doc, holds, from };
+      }),
+    { doing: say("Looking through the document…") },
+  );
+
+/** The yes to `turning`. */
+export function turnNow(): Promise<void> {
+  if (shown.state !== "turning") return Promise.resolve();
+  const { doc, from, title } = shown;
+  const make = async (): Promise<EditorShown> => {
+    const done = await turnIntoDocument(doc.id);
+    if (done.status === "refused") throw new Error(done.message);
+    announceWritten(done.document);
+    return from === "reader" ? { state: "closed" } : openOwn(done.document);
+  };
+  return open(title, make, { doing: say("Turning it into a PM document…") });
+}
+
+/** The no: the file stays one, and is edited if that is what it was about. */
+export function stayFile(): Promise<void> {
+  if (shown.state !== "turning") return Promise.resolve();
+  const { doc, from, title } = shown;
+  if (from === "reader") {
+    closeEditor();
+    return Promise.resolve();
+  }
+  return open(title, async () => {
+    // It isn't asked about again.
+    if (from === "edit") await leaveAsFile(doc.id).catch(() => {});
+    return openConnected(doc);
+  });
+}
+
+/** PM lost the yes to change the file a document of its own stays in step with: its account was disconnected
+ *  and is back. Ask as the first Edit does. */
+export function followAgain(doc: Document, home: DocumentElsewhere["home"]): void {
+  if (shown.state === "open" || shown.state === "opening") return;
+  const next = async (): Promise<EditorShown> => {
+    await allowConnectedEditing(doc.id);
+    await followOriginal(doc.id);
+    return { state: "closed" };
+  };
+  show({ state: "asking", title: doc.title, home, next });
+}
+
+/** A document that has an original in the cloud, or had one. */
+export const hasOriginal = (doc: Pick<Document, "source_type" | "source_id">): boolean =>
+  doc.source_type === "vault" && /^(?:gdrive|onedrive):/.test(doc.source_id ?? "");
+
+let followed = false;
+
+/** What is changed in the original of the document on screen comes into its text. */
+function listenForOriginals(): void {
+  if (followed) return;
+  followed = true;
+  void onDocumentEdit((id) => {
+    const session = current();
+    if (session?.id === id) void session.catchUp();
+  }).catch(() => {
+    followed = false;
   });
 }
 
@@ -302,16 +451,24 @@ export function editDocument(doc: Document): Promise<void> {
     return Promise.resolve();
   }
   if (doc.source_type === "index_only") return editThere(doc);
-  return open(doc.title, async () => {
-    const [edit, { DocumentSession }] = await Promise.all([
-      documentEditText(doc.id),
-      import("./session"),
-    ]);
-    if (edit.body == null) return failed(doc, edit.policy.reason);
-    return withTyped(doc, {
-      state: "open",
-      session: DocumentSession.of(edit, place(doc.project), doc),
-    });
+  return open(doc.title, () => openOwn(doc));
+}
+
+async function openOwn(doc: Document): Promise<EditorShown> {
+  const [edit, { DocumentSession }] = await Promise.all([
+    documentEditText(doc.id),
+    import("./session"),
+  ]);
+  if (edit.body == null) {
+    return failed(doc, edit.policy.reason);
+  }
+  if (hasOriginal(doc)) {
+    listenForOriginals();
+    void followOriginal(doc.id).catch(() => {});
+  }
+  return withTyped(doc, {
+    state: "open",
+    session: DocumentSession.of(edit, place(doc.project), doc),
   });
 }
 

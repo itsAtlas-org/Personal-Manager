@@ -80,6 +80,9 @@ vi.mock("../../lib/ipc", () => {
     },
   });
 });
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
+}));
 
 import { CapabilityProvider } from "../../lib/capabilities";
 import { resetDrafts } from "../../lib/docEditor/drafts";

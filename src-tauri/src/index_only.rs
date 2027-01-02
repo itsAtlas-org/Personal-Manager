@@ -28,8 +28,10 @@ use zeroize::Zeroizing;
 use crate::error::{Error, Result};
 use crate::ingest::{self, DocMeta, SourceMeta};
 use crate::model_gateway::ModelGateway;
+use crate::readers::ReadText;
 use crate::vault::crypto;
 use crate::versions::VersionLinks;
+use crate::written_by::WrittenBy;
 use crate::AppState;
 
 /// Current manifest schema version.
@@ -108,6 +110,10 @@ pub struct ManifestItem {
     /// the reason above, and written only for a document that has either.
     #[serde(default, skip_serializing_if = "VersionLinks::is_empty")]
     pub versions: VersionLinks,
+    /// Who made the document's text out of its file (`readers.rs`, #1703): the counterpart to a vault
+    /// file's `read_by:` line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_by: Option<String>,
 }
 
 /// One non-anchor place a file lives, as the portable manifest carries it.
@@ -295,7 +301,7 @@ fn mirror_items(conn: &Connection) -> Result<Vec<ManifestItem>> {
     let mut stmt = conn.prepare(
         "SELECT source_id, title, project, tags, importance, reviewed, last_activity, \
                 external_ref, source_modified_at, source_content_hash, source_state, stored_summary, \
-                id, version_key, replaced_by \
+                id, version_key, replaced_by, read_by \
          FROM documents \
          WHERE source_type = ?1 AND source_id IS NOT NULL \
          ORDER BY source_id",
@@ -335,6 +341,7 @@ fn mirror_items(conn: &Connection) -> Result<Vec<ManifestItem>> {
                     key: r.get(13)?,
                     replaced_by: r.get(14)?,
                 },
+                read_by: r.get(15)?,
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -842,6 +849,7 @@ fn apply_classification(conn: &Connection, manifest: &Manifest) -> Result<bool> 
         let entity_id = crate::entities::resolve_project(conn, &it.project, true)?;
         let tags_json = serde_json::to_string(&it.tags)
             .map_err(|e| Error::Other(format!("encode tags: {e}")))?;
+        // `read_by` is left out of both: this row's passages are what this computer read.
         // Compares EVERY column the UPDATE writes, so any drift still rewrites exactly as before;
         // the every-boot in-sync case becomes read-only.
         // Memberships join the drift comparison: a link added on another machine arrives only in
@@ -1001,6 +1009,8 @@ pub struct PointerInput {
     pub source_modified_at: Option<String>,
     pub source_content_hash: Option<String>,
     pub body: String,
+    /// Who made `body` out of the file ([`crate::readers`]).
+    pub read_by: Option<String>,
     /// The source folder this item was found in (Drive today), for sorting-review context only. Rides
     /// alongside the body but is never chunked or embedded. `None` for sources with no folder concept.
     pub source_parent_folder_id: Option<String>,
@@ -1357,6 +1367,7 @@ pub fn register_pointer(
         importance: None,
         reviewed: false,
         last_activity: Some(now),
+        read_by: input.read_by,
         source: SourceMeta {
             source_type: ingest::SOURCE_TYPE_INDEX_ONLY.into(),
             source_state: ingest::SOURCE_STATE_OK.into(),
@@ -1372,6 +1383,7 @@ pub fn register_pointer(
             source_last_modified_by: input.source_last_modified_by,
             source_created_at: input.source_created_at,
             source_size_bytes: input.source_size_bytes,
+            written_by: WrittenBy::NotKnown,
         },
     };
     // F-04: landing this item resolves its project with `create_if_new`, which MINTS a mirror entity
@@ -1614,6 +1626,7 @@ pub(crate) fn restore_item(
         importance: item.importance.clone(),
         reviewed: item.reviewed,
         last_activity: item.last_activity.clone().or(Some(ingested_at)),
+        read_by: item.read_by.clone(),
         source: SourceMeta {
             source_type: ingest::SOURCE_TYPE_INDEX_ONLY.into(),
             source_state: item.source_state.clone(),
@@ -1636,6 +1649,7 @@ pub(crate) fn restore_item(
             source_last_modified_by: None,
             source_created_at: None,
             source_size_bytes: None,
+            written_by: WrittenBy::NotKnown,
         },
     };
     let document = embed_and_index(state, gateway, &summary, &meta, false)?;
@@ -2300,7 +2314,8 @@ fn commit_reembed(conn: &mut Connection, r: ReEmbedded<'_>, input: &PointerInput
                 source_parent_folder_id   = COALESCE(?9, source_parent_folder_id), \
                 source_parent_folder_name = COALESCE(?10, source_parent_folder_name), \
                 source_folder_path        = COALESCE(?11, source_folder_path), \
-                pm_refreshed_at           = ?12 \
+                pm_refreshed_at           = ?12, \
+                read_by                   = ?13 \
          WHERE id = ?1",
         params![
             doc_id,
@@ -2319,6 +2334,7 @@ fn commit_reembed(conn: &mut Connection, r: ReEmbedded<'_>, input: &PointerInput
                 .filter(|_| anchor)
                 .map(crate::locations::encode_folder_path),
             now,
+            input.read_by,
         ],
     )?;
     // A location PM has just re-read is a location PM can reach, so this is also what clears a
@@ -2360,7 +2376,7 @@ pub fn reindex_pointer(
     reembed_item(state, gateway, &input.source_id, &source_hash, input)
 }
 
-/// What a Re-index of `doc_id` writes for the `body` it read at `at`, the place
+/// What a Re-index of `doc_id` writes for what it read at `at`, the place
 /// [`crate::locations::fetchable`] chose: that place's own id, path and change pointers. Taken from
 /// the document's row instead, a document whose first place had gone would be read from the copy
 /// that is there and then have the gone one recorded as reachable (#1212).
@@ -2368,7 +2384,7 @@ pub fn reindex_input(
     conn: &Connection,
     doc_id: i64,
     at: &crate::locations::Location,
-    body: String,
+    read: ReadText,
 ) -> Result<PointerInput> {
     let title: String = conn.query_row(
         "SELECT title FROM documents WHERE id = ?1 AND source_type = 'index_only'",
@@ -2381,7 +2397,8 @@ pub fn reindex_input(
         external_ref: at.external_ref.clone(),
         source_modified_at: at.source_modified_at.clone(),
         source_content_hash: at.source_content_hash.clone(),
-        body,
+        body: read.text,
+        read_by: Some(read.by),
         // Not used by the re-embed (it rewrites only the chunk map + summary + title); the DB's
         // existing folder and source-metadata columns are left untouched.
         source_parent_folder_id: None,
@@ -2736,6 +2753,7 @@ mod tests {
         Manifest {
             schema: MANIFEST_SCHEMA,
             items: vec![ManifestItem {
+                read_by: Some("convert 1".into()),
                 source_id: "drive:42".into(),
                 title: "Quarterly plan".into(),
                 project: "Project Falcon".into(),
@@ -2812,6 +2830,7 @@ mod tests {
 
     fn item(source_id: &str, project: &str) -> ManifestItem {
         ManifestItem {
+            read_by: None,
             source_id: source_id.into(),
             title: "T".into(),
             project: project.into(),
@@ -3907,6 +3926,7 @@ mod tests {
     /// A manifest item with only the fields these tests care about.
     fn manifest_item(source_id: &str, project: &str) -> ManifestItem {
         ManifestItem {
+            read_by: None,
             source_id: source_id.into(),
             title: "T".into(),
             project: project.into(),
@@ -4224,7 +4244,8 @@ mod tests {
         .unwrap();
 
         let at = crate::locations::fetchable(&conn, doc).unwrap().unwrap();
-        let input = reindex_input(&conn, doc, &at, "Read from the copy.".into()).unwrap();
+        let read = ReadText::of("Read from the copy.", &[crate::readers::Reader::Convert]).unwrap();
+        let input = reindex_input(&conn, doc, &at, read).unwrap();
         assert_eq!(
             (input.source_id.as_str(), input.title.as_str()),
             (here, "notes")
@@ -4299,6 +4320,7 @@ mod tests {
         };
         crate::locations::record(&conn, doc, &place("local:k:a")).unwrap();
         let input = |id: &str| PointerInput {
+            read_by: None,
             source_id: id.to_string(),
             title: "notes.txt".into(),
             external_ref: Some("w/notes.txt".into()),
@@ -4392,6 +4414,7 @@ mod tests {
             .unwrap();
         }
         let input = PointerInput {
+            read_by: Some("convert 1, ocr 1".into()),
             source_id: second.to_string(),
             title: "notes".into(),
             external_ref: Some(format!("where/{second}")),
@@ -4422,6 +4445,9 @@ mod tests {
         )
         .unwrap();
         assert!(wrote);
+        // Who read it is on the row, and in what the manifest is written from.
+        let item = mirror_items(&conn).unwrap().remove(0);
+        assert_eq!(item.read_by.as_deref(), Some("convert 1, ocr 1"));
         let folder = |sql: &str| -> (Option<String>, Option<String>, Option<String>) {
             conn.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                 .unwrap()

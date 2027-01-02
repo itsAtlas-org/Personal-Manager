@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "mood-window",
+  "description": "The small window that asks how the day was (mood_reminder.rs). It can be dragged, since it has no frame, and it can LISTEN, for a mood that was entered elsewhere (`health-changed`). Neither emit nor emit-to is granted. Answering, asking again later, closing it and opening the Moods tab are PM's own commands, which are not ACL-gated.",
+  "windows": ["mood"],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

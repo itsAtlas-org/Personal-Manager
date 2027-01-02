@@ -21,7 +21,7 @@ import type { MapEngine, StartEngine } from "./engine";
 import { withGround } from "./ground";
 import { drawPin, readPinImage } from "./pinImage";
 import { DATA } from "./parts";
-import { SAVED_DOTS } from "./saved";
+import { OWN_DOTS, SAVED_DOTS } from "./saved";
 import { PIN_LAYERS, SCHEME, buildStyle, dataAddress } from "./style";
 import type { TileDesk } from "./tiles";
 import { CLOSEST_ZOOM, roundView, type View } from "./view";
@@ -198,16 +198,20 @@ export const startMapLibre: StartEngine = ({ container, view, scene, calm, desk,
     return found ? Number(found.properties.n) : null;
   };
   const pinAt = (event: MapMouseEvent) => numberAt(event, PIN_LAYERS);
-  // The library has the layer only while they are shown.
+  // The library has each layer only while they are shown.
+  const ownAt = (event: MapMouseEvent) => (shown.own ? numberAt(event, [OWN_DOTS]) : null);
   const savedAt = (event: MapMouseEvent) => (shown.saved ? numberAt(event, [SAVED_DOTS]) : null);
   map.on("click", (event) => {
     const pin = pinAt(event);
+    const own = pin === null ? ownAt(event) : null;
     events.picked(pin);
-    events.pickedSaved(pin === null ? savedAt(event) : null);
+    events.pickedOwn(own);
+    events.pickedSaved(pin === null && own === null ? savedAt(event) : null);
   });
   map.on("mousemove", (event) => {
     const isOnPin = wanted.pins.length > 0 && pinAt(event) !== null;
-    map.getCanvas().style.cursor = isOnPin || savedAt(event) !== null ? "pointer" : "";
+    const isOnAny = isOnPin || ownAt(event) !== null || savedAt(event) !== null;
+    map.getCanvas().style.cursor = isOnAny ? "pointer" : "";
   });
 
   /** Where the pin of the open card is, while it is in view. The map goes closer to it, and not past it: it

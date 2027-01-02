@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// How a linked device is doing, in words (Settings › Devices).
+// How a linked device is doing, in words (the Dev tab, "Linked phone").
 
 import { say } from "../../kit/lib/words";
 import type { LinkDifference, LinkedDevice } from "../../lib/types";

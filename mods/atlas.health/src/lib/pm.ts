@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The page's door to PM: the calls it makes, each over the bridge (src/kit/host.ts), and its theme
-// (frame/theme.ts). What PM answers is read defensively (src/kit/healthData.ts for the figures); what PM
+// (frame/theme.ts). What PM answers is read defensively (src/kit/healthData.ts for the figures, tripData.ts for
+// the trips); what PM
 // refuses comes out as a `PmError` whose text is PM's own sentence, ready to be shown.
 
 import { HostError, ModCallError, type ModHost } from "../../../../src/kit/host";
@@ -13,6 +14,12 @@ import {
   readHealthAnswer,
   type HealthAnswer,
 } from "../../../../src/kit/healthData";
+import {
+  readTripsAnswer,
+  TRIP_CALL,
+  TripsAnswerError,
+  type TripsOfMod,
+} from "../../../../src/kit/tripData";
 
 /** PM refused or failed a call. Its text is PM's own sentence, never the call's arguments. */
 export class PmError extends Error {
@@ -88,5 +95,15 @@ export async function readHealth(from: string, to: string): Promise<HealthAnswer
     return readHealthAnswer(reply);
   } catch (error) {
     throw error instanceof HealthAnswerError ? odd() : error;
+  }
+}
+
+/** The trips that the person's other mods left. Asked for only once they turned that on. */
+export async function readTrips(): Promise<TripsOfMod[]> {
+  const reply = await call(TRIP_CALL.read, {});
+  try {
+    return readTripsAnswer(reply);
+  } catch (error) {
+    throw error instanceof TripsAnswerError ? odd() : error;
   }
 }

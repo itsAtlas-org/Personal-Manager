@@ -2,6 +2,16 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.11.0
+
+- A place you saved in Google Maps can go on your own list in PM: press Tell PM it's yours on its card, or Tell PM which
+  are yours under Find one. PM shows them, and keeps the ones you tick.
+
+## 1.10.0
+
+- Your places puts your home, where you work and the other places you told PM about on the map. You add them in the
+  Teach tab. It is off until you turn it on, and while it is on, PM streams the map no closer than a town.
+
 ## 1.9.1
 
 - Some words come from PM's own translations now. Nothing looks different.

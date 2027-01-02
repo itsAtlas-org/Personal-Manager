@@ -39,6 +39,7 @@ use crate::error::{Error, Result};
 use crate::openrouter::{clip_prompt_line, ChatMessage};
 use crate::own_record::asked::{self, Step};
 use crate::retrieval::RetrievedChunk;
+use crate::speech::tone::Tone;
 
 /// The most characters a line may have: it is one line, and a pasted page belongs in a chat.
 const TYPED_MOST: usize = 4_000;
@@ -79,6 +80,9 @@ pub struct Exchange {
     pub web: Option<FromWeb>,
     /// It was told from the person's health figures, so only a question about those goes on from it, and no chat.
     pub health: bool,
+    /// PM knows that the person typed the question here, and didn't say it aloud.
+    #[serde(skip)]
+    pub typed: bool,
 }
 
 /// An answer that is about to be kept.
@@ -91,6 +95,7 @@ pub struct New<'a> {
     pub about_pm: Option<&'a Offer>,
     pub web: Option<&'a FromWeb>,
     pub health: bool,
+    pub typed: bool,
 }
 
 fn at(when: DateTime<Utc>) -> String {
@@ -108,6 +113,8 @@ struct Extra {
     web: Option<FromWeb>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     health: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    typed: bool,
 }
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Exchange> {
@@ -126,6 +133,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Exchange> {
         about_pm: extra.about_pm,
         web: extra.web,
         health: extra.health,
+        typed: extra.typed,
     })
 }
 
@@ -155,10 +163,12 @@ pub fn earlier(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Exchange>> {
 
 /// Keep one, and let go of the oldest past [`KEPT_MOST`].
 pub fn keep(conn: &Connection, new: &New<'_>, now: DateTime<Utc>) -> Result<Exchange> {
-    let extra = (new.about_pm.is_some() || new.web.is_some() || new.health).then(|| Extra {
+    let more = new.about_pm.is_some() || new.web.is_some() || new.health || new.typed;
+    let extra = more.then(|| Extra {
         about_pm: new.about_pm.cloned(),
         web: new.web.cloned(),
         health: new.health,
+        typed: new.typed,
     });
     let extra = extra
         .map(|e| serde_json::to_string(&e).map_err(|e| Error::Other(e.to_string())))
@@ -199,6 +209,37 @@ fn one(conn: &Connection, id: i64, now: DateTime<Utc>) -> Result<Exchange> {
     conn.query_row(&sql, params![too_old(now), id], row)
         .optional()?
         .ok_or_else(|| Error::Other("That answer isn't there any more.".into()))
+}
+
+/// A question as the Archivist sees it (`chat_prefs.rs`).
+pub struct Typed {
+    pub id: i64,
+    pub at: DateTime<Utc>,
+    /// Its words, where PM knows that the person typed them and they aren't about their health figures.
+    pub own: Option<String>,
+}
+
+/// The questions after the one with the id `after`, the oldest first.
+pub fn typed_after(conn: &Connection, after: i64) -> Result<Vec<Typed>> {
+    let sql = format!("SELECT {COLUMNS} FROM assistant_exchanges WHERE id > ?2 ORDER BY id");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params!["", after], row)?;
+    rows.map(|e| {
+        let e = e?;
+        let at = DateTime::parse_from_rfc3339(&e.asked_at);
+        Ok(Typed {
+            id: e.id,
+            at: at.map_or_else(|_| Utc::now(), |at| at.to_utc()),
+            own: (e.typed && !e.health).then_some(e.question),
+        })
+    })
+    .collect()
+}
+
+/// The id of the newest question there ever was, 0 before the first.
+pub fn last_id(conn: &Connection) -> Result<i64> {
+    let sql = "SELECT COALESCE(MAX(id), 0) FROM assistant_exchanges";
+    Ok(conn.query_row(sql, [], |r| r.get(0))?)
 }
 
 /// The person is done with it: the next line starts afresh.
@@ -278,6 +319,8 @@ pub struct Sees {
     pub mail: bool,
     /// Their health figures, once they said so and with a model that may have them ([`super::health_yes`]).
     pub health: bool,
+    /// And the moods they logged, for the same readers.
+    pub moods: bool,
 }
 
 /// Look up what the line is about, in everything the person lets the assistant read.
@@ -295,7 +338,9 @@ pub fn look_up(
         Area::Mail => sees.mail,
         _ => true,
     });
-    let access = Access::of(all.chain(sees.health.then_some(Area::Health)));
+    let of_health = sees.health.then_some(Area::Health);
+    let moods = (sees.health && sees.moods).then_some(Area::Mood);
+    let access = Access::of(all.chain(of_health).chain(moods));
     let last = earlier.last();
     // What the web said picks nothing in PM.
     let answer = last
@@ -317,8 +362,9 @@ pub fn look_up(
     )
 }
 
-/// Whether the line asks after the person's own health figures, by itself or by what it goes on from.
-pub fn is_about_health(typed: &str, earlier: &[Exchange], today: NaiveDate) -> bool {
+/// Whether the line asks after the person's own health figures, by itself or by what it goes on from. `moods`: they
+/// let the assistant see those too, so a question about them narrows who may answer as well.
+pub fn is_about_health(typed: &str, earlier: &[Exchange], today: NaiveDate, moods: bool) -> bool {
     let read = |line: &str| super::question::Question::read(line, today);
     let question = read(typed);
     let question = match earlier
@@ -328,7 +374,7 @@ pub fn is_about_health(typed: &str, earlier: &[Exchange], today: NaiveDate) -> b
         Some(before) => question.after(read(&before.question)),
         None => question,
     };
-    question.own.contains(&Kind::Health)
+    question.own.contains(&Kind::Health) || (moods && question.own.contains(&Kind::Mood))
 }
 
 /// Whether the line plainly asks after something of the person's own, by its words and the names in PM.
@@ -650,6 +696,9 @@ pub fn passages(found: &[RetrievedChunk]) -> Option<Gathered> {
             if c.summary_only {
                 line.push_str(" (a summary)");
             }
+            if let Some(writer) = c.written_by.says() {
+                line.push_str(&format!(" ({writer})"));
+            }
             line.push_str(&format!(": {}", c.content));
             let item = Item::new(u8::try_from(n).unwrap_or(u8::MAX), line);
             let target = match c.conversation_id {
@@ -700,6 +749,18 @@ The user is talking with you: they said this line, and PM reads your answer to t
 person says it, in one to three short sentences, also where this names several things. No list, no table, \
 nothing in bold. They can't see the line you read, so say what a thing is before you say when it is.";
 
+/// Behind [`ALOUD`], for a voice that says a sentence in a tone (`speech/tone.rs`).
+const IN_TONE: &str = "\
+The voice can say a sentence with feeling. Where a person would, put one of these words in front of the sentence, \
+with its brackets: TONES. Use only these, one or two in an answer and never more than one for a sentence, and only \
+what fits what the sentence says: nothing playful about bad news. The user never sees or hears the word, so don't speak of \
+it. For a free evening: \"[cheerful] You have nothing on after five.\" Ids stay behind the things they belong to.";
+
+fn in_tone() -> String {
+    let tones = Tone::ALL.map(|t| format!("[{}]", t.word())).join(" ");
+    IN_TONE.replace("TONES", &tones)
+}
+
 /// One line, with what goes to the model besides what PM looked up.
 pub struct Turn<'a> {
     pub typed: &'a str,
@@ -710,6 +771,8 @@ pub struct Turn<'a> {
     pub web: Option<&'a str>,
     /// The line was said, and the answer is read aloud.
     pub aloud: bool,
+    /// By a voice that says a sentence in the tone it is told.
+    pub tone: bool,
 }
 
 impl Turn<'_> {
@@ -720,10 +783,9 @@ impl Turn<'_> {
             content,
         };
         let mut system = HOW.to_owned();
-        for more in [self.aloud.then_some(ALOUD), self.profile]
-            .into_iter()
-            .flatten()
-        {
+        let aloud = self.aloud.then_some(ALOUD);
+        let tone = (self.aloud && self.tone).then(in_tone);
+        for more in [aloud, tone.as_deref(), self.profile].into_iter().flatten() {
             system.push_str(&format!("\n\n{more}"));
         }
         // In the one message, as data, and not as turns of a conversation: a small model takes its own last

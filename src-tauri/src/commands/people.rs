@@ -28,9 +28,11 @@ use crate::blocking::spawn_blocking_result;
 use crate::calendar::Attendee;
 use crate::contacts_sync::label_undo;
 use crate::error::{Error, Result};
+use crate::identity::{self, What};
 use crate::people::dupes::DupesReport;
 use crate::people::export::{ExportDone, ExportScope, TableRow};
 use crate::people::import::{ImportOptions, ImportPreview, ImportResult};
+use crate::people::in_touch::{Every, Mail};
 use crate::people::meet::{EventGuests, MeetingAnswer, MeetingAnswered, OwedMeeting, PersonRef};
 use crate::people::merge::{MergeChoices, MergeDone, MergePreview};
 use crate::people::order::PersonOrder;
@@ -61,10 +63,78 @@ pub fn list_people(
 
 /// One person with everything (also one in Trash, so the Trash list can open them).
 #[tauri::command]
-pub fn get_person(window: tauri::Window, state: State<'_, AppState>, id: i64) -> Result<Person> {
+pub fn get_person(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<Person> {
     require_people_window(&window)?;
     let conn = state.conn()?;
-    people::get_person(&conn, id)
+    let mut person = people::get_person(&conn, id)?;
+    if person.in_touch.is_some() {
+        let mail = mail_with(&window, &app, &conn, Some(id))?;
+        person.in_touch = people::in_touch::of(&conn, id, &mail)?;
+    }
+    Ok(person)
+}
+
+/// The photos of these people for a list, small, each as an address the page can show. Who has none is left
+/// out; at most [`people::photos::LIST_MAX`] are answered, in the order they were asked for.
+#[tauri::command]
+pub async fn people_photos(
+    window: tauri::Window,
+    app: AppHandle,
+    ids: Vec<i64>,
+) -> Result<Vec<(i64, String)>> {
+    require_people_window(&window)?;
+    spawn_blocking_result("photos of people", move || {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        let mut out = Vec::new();
+        for id in ids.into_iter().take(people::photos::LIST_MAX) {
+            if let Some(photo) = people::photos::small(&conn, id)? {
+                out.push((id, as_address(&photo)));
+            }
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// One person's photo for their page, or none.
+#[tauri::command]
+pub fn person_photo(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<Option<String>> {
+    require_people_window(&window)?;
+    let conn = state.conn()?;
+    let photo = people::photos::large(&conn, id)?;
+    Ok(photo.map(|photo| as_address(&photo)))
+}
+
+fn as_address(jpeg: &[u8]) -> String {
+    use base64::Engine;
+    let letters = base64::engine::general_purpose::STANDARD.encode(jpeg);
+    format!("data:image/jpeg;base64,{letters}")
+}
+
+/// When there was last a mail with those the user keeps in touch with (I-47): the day and nothing else of any
+/// mail, in PM's main window and for the vault's owner alone, as every read of mail. Anybody else gets none.
+fn mail_with(
+    window: &tauri::Window,
+    app: &AppHandle,
+    conn: &rusqlite::Connection,
+    of: Option<i64>,
+) -> Result<Mail> {
+    if super::mail::require_own_mail(window, app).is_err() {
+        return Ok(Mail::default());
+    }
+    Mail::look(conn, of, |addresses| {
+        crate::mail::store::last_with(conn, addresses, None)
+    })
 }
 
 /// Find people for Ctrl K and the pickers. Never returns anyone in Trash.
@@ -216,6 +286,57 @@ pub fn star_people(
     drop(conn);
     people::announce_changed(&app);
     Ok(changed)
+}
+
+// --- keeping in touch (main window) ------------------------------------------------------------------------------
+
+/// Who it is time to be in touch with, the longest overdue first (#1689). Worked out now: nothing is stored
+/// about it and nothing fires.
+#[tauri::command]
+pub fn people_to_reach(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<people::in_touch::ReachOut>> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let mail = mail_with(&window, &app, &conn, None)?;
+    people::in_touch::reach_out(&conn, &mail)
+}
+
+/// Say how often to be in touch with people (`P6W`), or (absent) that it doesn't matter. Returns how many
+/// changed.
+#[tauri::command]
+pub fn keep_in_touch(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    every: Option<Every>,
+) -> Result<usize> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let changed = people::in_touch::keep(&conn, &ids, every)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(changed)
+}
+
+/// Not now: ask about this person again after `wait` (`P1W`). Returns the day.
+#[tauri::command]
+pub fn put_off_reaching(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    wait: Every,
+) -> Result<String> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let until = people::in_touch::put_off(&conn, id, wait)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(until)
 }
 
 // --- "This is me" (main window) ----------------------------------------------------------------------------------
@@ -640,6 +761,23 @@ pub fn undo_merge_people(
     Ok(back)
 }
 
+/// Take a merge apart: whoever was merged into `person` is there again. Returns their id.
+#[tauri::command]
+pub fn separate_people(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    person: i64,
+    merge: i64,
+) -> Result<i64> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let back = people::merge::apart::separate(&conn, person, merge)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(back)
+}
+
 /// Say two people are not the same: the finder never offers the pair again.
 #[tauri::command]
 pub fn mark_people_distinct(
@@ -718,7 +856,7 @@ pub async fn pick_vcard_and_preview(
     let app2 = app.clone();
     let (parsed, counts, epoch) = spawn_blocking_result("contacts file", move || {
         let bytes = people::import::read_capped(&path)?;
-        let parsed = people::import::prepare(people::vcard::parse_vcf(&bytes));
+        let parsed = people::import::read(&bytes);
         let state = app2.state::<AppState>();
         let conn = state.conn()?;
         let epoch = state.store_epoch();
@@ -796,7 +934,7 @@ pub fn discard_vcard_preview(
     Ok(())
 }
 
-/// Write people as a vCard 3.0 file, and with `timeline` their timeline as a spreadsheet beside it
+/// Write people as a vCard 3.0 file, with their photos if `photos`, and with `timeline` their timeline as a spreadsheet beside it
 /// (spec 5.3). The backend opens the save dialog (rule L-5: decrypted data is never written to a
 /// path the webview names). People in Trash are never written. A cancelled dialog answers `None`.
 #[tauri::command]
@@ -806,12 +944,14 @@ pub async fn export_people(
     state: State<'_, AppState>,
     scope: ExportScope,
     timeline: bool,
+    photos: bool,
 ) -> Result<Option<ExportDone>> {
     use tauri_plugin_dialog::DialogExt;
     require_people_main_window(&window)?;
+    identity::confirm(&app, What::Export).await?;
     let exported = {
         let conn = state.conn()?;
-        people::export::build(&conn, &scope, timeline)?
+        people::export::build(&conn, &scope, timeline, photos)?
     };
     let app2 = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
@@ -1002,6 +1142,8 @@ mod tests {
     const TIERS: &[(&str, Tier)] = &[
         ("list_people", Tier::Read),
         ("get_person", Tier::Read),
+        ("people_photos", Tier::Read),
+        ("person_photo", Tier::Read),
         ("search_people", Tier::Read),
         ("people_guest_matches", Tier::Read),
         ("compose_address", Tier::Main),
@@ -1011,6 +1153,9 @@ mod tests {
         ("restore_people", Tier::Main),
         ("delete_people_now", Tier::Main),
         ("star_people", Tier::Main),
+        ("people_to_reach", Tier::Main),
+        ("keep_in_touch", Tier::Main),
+        ("put_off_reaching", Tier::Main),
         ("people_me_prompt", Tier::Main),
         ("choose_people_me", Tier::Main),
         ("dismiss_people_me_prompt", Tier::Main),
@@ -1035,6 +1180,7 @@ mod tests {
         ("merge_people", Tier::Main),
         ("merge_identical_pairs", Tier::Main),
         ("undo_merge_people", Tier::Main),
+        ("separate_people", Tier::Main),
         ("mark_people_distinct", Tier::Main),
         ("restore_people_distinct", Tier::Main),
         ("pick_vcard_and_preview", Tier::Main),
@@ -1071,6 +1217,7 @@ mod tests {
         "people_table_rows",
         "list_timeline",
         "people_me_prompt",
+        "people_to_reach",
     ];
 
     /// The shipped part of this file, and each command's body in it (name, body).

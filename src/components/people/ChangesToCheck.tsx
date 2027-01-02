@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// "Changes to check (N)": everything a linked address book (Google Contacts, iCloud, Outlook) left for the
-// user to decide (spec 7.3, 7.4, 7.5). On the People tab it lists them all; on a person's record,
+// "Changes to check (N)": everything a linked address book (Google Contacts, iCloud, Outlook), or a contact
+// file imported again, left for the user to decide (spec 7.3, 7.4, 7.5). On the People tab it lists them all; on a person's record,
 // that person's. Nothing resolves silently, however old: a field both sides changed (Keep PM's, use
 // theirs, and Keep both for a whole item), a contact deleted there (Keep in PM only, Move to Trash,
 // Add back), a contact that changed there after you asked PM to delete it (Keep it there, Delete it
@@ -16,6 +16,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import {
+  askedByWords,
   changeCount,
   changesHeading,
   conflictKey,
@@ -23,6 +24,7 @@ import {
   deleteChangedWords,
   fieldWords,
   GONE_FROM_PM,
+  isFromFile,
   isUnreadable,
   keepListWords,
   keepPmWords,
@@ -34,6 +36,7 @@ import {
   mergeDeletesWords,
   offersKeepBoth,
   turnOnWords,
+  takeTheirsWords,
   type SendGate,
 } from "../../lib/contactsWords";
 import { canSendTo, contactsBookName, providerName } from "../../lib/contactsProvider";
@@ -156,16 +159,14 @@ export function ChangesToCheck({
               <>
                 {showPerson && <p className="font-medium text-ink">{c.person_name}</p>}
                 {/* One question per account: a person in two address books names which this is. */}
-                <p className="text-xs text-ink3">
-                  {contactsBookName(c.provider)} ({c.account})
-                </p>
+                <p className="text-xs text-ink3">{askedByWords(c.provider, c.account)}</p>
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {c.conflicts.map((k) => (
                     <ConflictRow
                       key={conflictKey(k)}
                       conflict={k}
                       provider={c.provider}
-                      gate={gateFor(c.provider, c.account)}
+                      gate={isFromFile(c.provider) ? "open" : gateFor(c.provider, c.account)}
                       busy={busy}
                       onAnswer={(a) =>
                         void answer(() =>
@@ -438,7 +439,7 @@ function ConflictRow({
             disabled={busy}
             onClick={() => onAnswer("use_google")}
           >
-            {say("Use {provider}'s", { provider: providerName(provider) })}
+            {takeTheirsWords(provider)}
           </Button>
         )}
         {offersKeepBoth(conflict) && (

@@ -21,6 +21,7 @@ const LOOK: Looked = {
   months: false,
   today: TODAY,
   as: "chart",
+  away: null,
 };
 const averages = (container: HTMLElement) =>
   [...container.querySelectorAll<HTMLElement>("[data-average]")].map((line) => ({

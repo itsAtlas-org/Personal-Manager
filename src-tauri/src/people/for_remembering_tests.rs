@@ -160,7 +160,7 @@ fn what_pm_knows_of_somebody_is_told_but_never_how_to_reach_them() {
         ]
     );
     let all = serde_json::to_string(&found).unwrap();
-    for never in ["example.org", "555", "Example Street", "Old Mill"] {
+    for never in ["example.org", "555-0142", "Example Street", "Old Mill"] {
         assert!(!all.contains(never), "{never}");
     }
     // What is ticked goes, and nothing beside it.

@@ -13,15 +13,18 @@ const offer = (over: Partial<Parameters<typeof addOffer>[0]> = {}) =>
 describe("addOffer", () => {
   it("makes an event everywhere but the Agenda, which makes a task; the arrow has the other", () => {
     // Month, Year, and the text table's Day and Week.
-    expect(offer()).toEqual({ main: "event", menu: ["task", "quick"] });
+    expect(offer()).toEqual({ main: "event", menu: ["task", "quick", "file"] });
     // Day and Week's grid, whose hours have the time zones.
-    expect(offer({ zones: true })).toEqual({ main: "event", menu: ["task", "quick", "zone"] });
+    expect(offer({ zones: true })).toEqual({
+      main: "event",
+      menu: ["task", "quick", "file", "zone"],
+    });
     // The Agenda's two layouts: a window is a column of the Runway.
     expect(offer({ agenda: true, runway: true })).toEqual({
       main: "task",
-      menu: ["event", "window", "quick"],
+      menu: ["event", "window", "quick", "file"],
     });
-    expect(offer({ agenda: true })).toEqual({ main: "task", menu: ["event", "quick"] });
+    expect(offer({ agenda: true })).toEqual({ main: "task", menu: ["event", "quick", "file"] });
   });
 
   it("without a Google account makes a task in every view, and lists nothing that makes an event", () => {

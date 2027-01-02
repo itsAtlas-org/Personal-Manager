@@ -25,8 +25,9 @@ use crate::context_budget::{est_tokens_upper, prompt_ceiling};
 use crate::openrouter::clip_prompt_line;
 use crate::retrieval::{sanitize_source_field, SOURCE_FENCE};
 
-/// What a part of the bundle is about, in the order the model reads them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+/// What a part of the bundle is about, in the order the model reads them. Each has its entry in the list of
+/// sources ([`super::sources::of`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     /// The plan the assistant made for today, for a question in the Focus box about it (#1446).
@@ -55,6 +56,8 @@ pub enum Kind {
     Mail,
     /// Steps, sleep and workouts, for a question in the Focus box alone ([`super::health_found`]).
     Health,
+    /// Moods from an app that logs them, for a question in the Focus box alone ([`super::mood_found`]).
+    Mood,
     /// What PM says about itself, for a question about PM (#1478). None of the next five is in the daily
     /// bundle, and no chat sees them.
     Guide,
@@ -107,6 +110,7 @@ impl Kind {
             Kind::Preferences => "How the user likes things",
             Kind::Mail => "Mail",
             Kind::Health => "Health figures",
+            Kind::Mood => "Moods",
             Kind::Guide => "How PM works",
             Kind::Here => "On this computer",
             Kind::Troubles => "What went wrong in PM lately",
@@ -119,7 +123,12 @@ impl Kind {
     /// the others ([`share_out`]).
     fn weight(self) -> i64 {
         match self {
-            Kind::Calendar | Kind::Tasks | Kind::Notes | Kind::Passages | Kind::Health => 18,
+            Kind::Calendar
+            | Kind::Tasks
+            | Kind::Notes
+            | Kind::Passages
+            | Kind::Health
+            | Kind::Mood => 18,
             Kind::People | Kind::Mail => 12,
             Kind::Projects | Kind::Plan | Kind::Watched => 10,
             Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents | Kind::Work => 8,
@@ -138,7 +147,12 @@ impl Kind {
         match self {
             Kind::Passages => 2_400,
             Kind::People | Kind::Mail => 1_200,
-            Kind::Chats | Kind::Documents | Kind::Watched | Kind::Health | Kind::Troubles => 600,
+            Kind::Chats
+            | Kind::Documents
+            | Kind::Watched
+            | Kind::Health
+            | Kind::Mood
+            | Kind::Troubles => 600,
             Kind::Guide => 1_000,
             Kind::Pinboard => 400,
             Kind::Mods => 200,

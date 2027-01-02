@@ -1,0 +1,768 @@
+{
+  "language": "en",
+  "filler": [
+    "Please keep this paper in a dry place and hand it on to whoever follows you.",
+    "If something is unclear, call us in the morning, when somebody is always at the desk.",
+    "We have written this as plainly as we could and are glad to hear what is missing.",
+    "The pictures at the end are examples and may look a little different from the real thing.",
+    "Everybody who helped with this text read it once more before it was sent.",
+    "An earlier draft had more pages, which nobody read, so it became shorter.",
+    "Changes are only good once both sides have written them down.",
+    "The office is closed on public holidays and between Christmas and New Year.",
+    "A copy goes to the archive, where it stays for as long as the law asks.",
+    "We thank everyone for their patience during the last months.",
+    "Small things can be settled on the phone, larger ones are better put in a letter.",
+    "The order of the chapters says nothing about how important they are."
+  ],
+  "binder": "House folder, all papers in one",
+  "old_version": "{t}, first version",
+  "reference": "Reference: {c}",
+  "ask_reference": ["What is {c}?", "What does the reference {c} belong to?"],
+  "ask_nothing": [
+    "What is my blood type?",
+    "When does my passport run out?",
+    "Who won the school chess tournament?",
+    "What is the wifi password of the office?",
+    "How many calories are in the lasagne recipe?",
+    "Which size are my ski boots?",
+    "What did the vet say about the cat's teeth?",
+    "When is Grandma's birthday?",
+    "What did I write in my thesis about bees?",
+    "Which tyres does the car need in winter?"
+  ],
+  "kinds": [
+    {
+      "kind": "lease",
+      "title": "Lease {n}",
+      "names": [
+        "Rose Lane 4",
+        "Mill Road 17",
+        "Harbour Street 2",
+        "Castle Hill 9",
+        "Station Road 31",
+        "Birch Avenue 12",
+        "Chapel Street 6",
+        "Orchard Way 21",
+        "Bridge Street 8",
+        "Linden Square 3",
+        "Garden Row 15",
+        "King's Parade 40"
+      ],
+      "nobody": ["Willow Close 77", "Tower Street 55"],
+      "compare": {
+        "section": 0,
+        "ask": "Which costs more rent, {a} or {b}?"
+      },
+      "sections": [
+        {
+          "heading": "Rent",
+          "fact": "The monthly rent for {n} is {v} euros, due on the third working day.",
+          "values": [
+            "742",
+            "1180",
+            "865",
+            "930",
+            "1415",
+            "690",
+            "1020",
+            "785",
+            "1290",
+            "610",
+            "975",
+            "1340"
+          ],
+          "ask": "How much is the rent for {n}?",
+          "other_words": "What do I transfer to the landlord each month for {n}?",
+          "goes_on": "And the rent?",
+          "beside": [
+            "Heating and water come on top and are settled once a year.",
+            "A late payment costs a small fee after the second reminder."
+          ]
+        },
+        {
+          "heading": "Deposit",
+          "fact": "Before moving into {n} the tenant pays a deposit of {v} euros.",
+          "values": [
+            "1500",
+            "2360",
+            "1700",
+            "1850",
+            "2800",
+            "1400",
+            "2050",
+            "1560",
+            "2580",
+            "1200",
+            "1950",
+            "2690"
+          ],
+          "ask": "How high is the deposit for {n}?",
+          "other_words": "What sum do I get back when I hand over the keys of {n} undamaged?",
+          "goes_on": "And the deposit?",
+          "beside": [
+            "It is kept in a separate savings account.",
+            "It is returned within three months, less what repairs have cost."
+          ]
+        },
+        {
+          "heading": "Notice",
+          "fact": "The lease for {n} can be ended with {v} weeks' notice.",
+          "values": ["4", "6", "8", "10", "12", "5", "7", "9", "11", "14", "13", "16"],
+          "ask": "What is the notice period for {n}?",
+          "other_words": "I want to move out of {n}, how long am I still tied to it?",
+          "goes_on": "And how long is the notice?",
+          "beside": [
+            "Notice must be given in writing and signed.",
+            "An email is not enough for this."
+          ]
+        },
+        {
+          "heading": "Small repairs",
+          "fact": "In {n} the tenant pays for small repairs up to {v} euros each.",
+          "values": ["80", "95", "110", "75", "120", "60", "100", "85", "130", "70", "90", "105"],
+          "ask": "Up to what amount does the tenant of {n} pay for small repairs?",
+          "other_words": "A tap is dripping in {n}, from what price on does the owner have to pay?",
+          "goes_on": "And for small repairs?",
+          "beside": [
+            "Light bulbs and seals are always the tenant's business.",
+            "The owner has larger damage repaired by a firm of their choice."
+          ]
+        },
+        {
+          "heading": "Pets",
+          "fact": "In {n} these are allowed: {v}.",
+          "values": [
+            "one cat",
+            "two budgies",
+            "one small dog",
+            "fish only",
+            "no animals at all",
+            "one rabbit",
+            "two cats",
+            "one tortoise",
+            "hamsters in a cage",
+            "one dog up to 10 kilos",
+            "a parrot",
+            "guinea pigs"
+          ],
+          "ask": "Which pets are allowed in {n}?",
+          "other_words": "Could I bring my furry friend along if I live in {n}?",
+          "goes_on": "And pets?",
+          "beside": [
+            "Guests may bring theirs for an afternoon.",
+            "Noise after ten in the evening is to be avoided."
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "insurance",
+      "title": "Insurance policy {n}",
+      "names": [
+        "camper van",
+        "cargo bike",
+        "violin",
+        "garden shed",
+        "sailing boat",
+        "drone",
+        "camera bag",
+        "horse trailer",
+        "electric scooter",
+        "beehives",
+        "market stall",
+        "telescope"
+      ],
+      "nobody": ["hot air balloon", "tractor"],
+      "compare": {
+        "section": 0,
+        "ask": "Is the insurance dearer for the {a} or for the {b}?"
+      },
+      "sections": [
+        {
+          "heading": "Premium",
+          "fact": "The premium for the {n} is {v} euros a year.",
+          "values": ["412", "96", "148", "61", "537", "88", "119", "203", "74", "132", "265", "57"],
+          "ask": "What is the yearly premium for the {n}?",
+          "other_words": "What do I spend each year on being covered for the {n}?",
+          "goes_on": "And the premium?",
+          "beside": [
+            "It is taken from the account in January.",
+            "Whoever pays for two years at once gets a discount."
+          ]
+        },
+        {
+          "heading": "Excess",
+          "fact": "For each claim on the {n} the excess is {v} euros.",
+          "values": ["300", "50", "75", "40", "500", "60", "80", "150", "45", "90", "200", "35"],
+          "ask": "What is the excess for the {n}?",
+          "other_words": "If the {n} gets damaged, which part comes out of my own pocket?",
+          "goes_on": "And the excess?",
+          "beside": [
+            "It does not apply to damage by lightning.",
+            "Two claims in one year are counted apart."
+          ]
+        },
+        {
+          "heading": "Reporting a claim",
+          "fact": "Damage to the {n} must be reported within {v} days.",
+          "values": ["3", "5", "7", "10", "2", "4", "6", "14", "8", "21", "9", "30"],
+          "ask": "Within how many days must damage to the {n} be reported?",
+          "other_words": "Something happened to my {n}, how long may I wait before I tell the insurer?",
+          "goes_on": "And how fast do I have to report it?",
+          "beside": [
+            "Photos and the receipt help us to decide quickly.",
+            "In case of theft we also need the police report."
+          ]
+        },
+        {
+          "heading": "Not covered",
+          "fact": "Damage to the {n} is not covered in case of {v}.",
+          "values": [
+            "racing",
+            "loading over 200 kilos",
+            "transport as air freight",
+            "rot",
+            "sailing beyond the coastal waters",
+            "flights over crowds",
+            "being left in an unlocked car",
+            "driving without a licence",
+            "riding with two people",
+            "disease",
+            "storm above force nine",
+            "use without a tripod"
+          ],
+          "ask": "In which case is damage to the {n} not covered?",
+          "other_words": "When will they refuse to pay for the {n}?",
+          "goes_on": "And what is left out?",
+          "beside": [
+            "Wear and tear is never paid for.",
+            "The full list is in the general conditions."
+          ]
+        },
+        {
+          "heading": "Term",
+          "fact": "The policy for the {n} renews itself every year on {v}.",
+          "values": [
+            "1 March",
+            "15 April",
+            "1 June",
+            "30 September",
+            "1 May",
+            "12 February",
+            "20 July",
+            "1 November",
+            "8 August",
+            "25 March",
+            "3 October",
+            "18 December"
+          ],
+          "ask": "On which date does the policy for the {n} renew?",
+          "other_words": "When does the contract for the {n} roll over if I do nothing?",
+          "goes_on": "And when does it renew?",
+          "beside": ["It can be ended one month before that.", "We send a letter six weeks ahead."]
+        }
+      ]
+    },
+    {
+      "kind": "quote",
+      "title": "Quote {n}",
+      "names": [
+        "roof repair",
+        "bathroom tiles",
+        "garden fence",
+        "staircase railing",
+        "kitchen worktop",
+        "solar panels",
+        "front door",
+        "cellar drainage",
+        "attic insulation",
+        "parquet floor",
+        "chimney sweep",
+        "terrace awning"
+      ],
+      "nobody": ["swimming pool", "lift"],
+      "compare": {
+        "section": 0,
+        "ask": "Which is cheaper, the {a} or the {b}?"
+      },
+      "sections": [
+        {
+          "heading": "Costs",
+          "fact": "The {n} costs {v} euros including tax.",
+          "values": [
+            "8640",
+            "3275",
+            "1990",
+            "1480",
+            "2760",
+            "11350",
+            "2240",
+            "6430",
+            "5120",
+            "4380",
+            "175",
+            "1890"
+          ],
+          "ask": "What does the {n} cost?",
+          "other_words": "How deep do I have to dig into my wallet for the {n}?",
+          "goes_on": "And what does it cost?",
+          "beside": ["Material and work are listed apart on the last page.", "Travel is included."]
+        },
+        {
+          "heading": "Start",
+          "fact": "We can start on the {n} on {v}.",
+          "values": [
+            "4 May",
+            "18 May",
+            "2 June",
+            "9 June",
+            "23 June",
+            "1 July",
+            "14 July",
+            "3 August",
+            "17 August",
+            "1 September",
+            "12 October",
+            "26 October"
+          ],
+          "ask": "When can the work on the {n} start?",
+          "other_words": "What is the earliest day the people for the {n} could come?",
+          "goes_on": "And when can you start?",
+          "beside": [
+            "Bad weather can move this by a few days.",
+            "Please clear the way for our van that morning."
+          ]
+        },
+        {
+          "heading": "Payment",
+          "fact": "For the {n} we ask {v} percent in advance.",
+          "values": ["30", "25", "20", "15", "40", "35", "10", "45", "50", "33", "5", "28"],
+          "ask": "How many percent are asked in advance for the {n}?",
+          "other_words": "What share is due before anybody lifts a finger for the {n}?",
+          "goes_on": "And how much in advance?",
+          "beside": ["The rest is due two weeks after the work is done.", "We do not take cash."]
+        },
+        {
+          "heading": "Warranty",
+          "fact": "We give {v} years of warranty on the {n}.",
+          "values": ["10", "5", "3", "4", "6", "20", "7", "8", "12", "9", "1", "2"],
+          "ask": "How many years of warranty are there on the {n}?",
+          "other_words": "If the {n} turns out badly, for how long can I go back to them?",
+          "goes_on": "And the warranty?",
+          "beside": ["It covers material and work.", "Scratches from use are not part of it."]
+        },
+        {
+          "heading": "Validity",
+          "fact": "This quote for the {n} stands until {v}.",
+          "values": [
+            "30 April",
+            "10 May",
+            "20 May",
+            "31 May",
+            "5 June",
+            "15 June",
+            "25 June",
+            "10 July",
+            "20 July",
+            "15 August",
+            "30 September",
+            "5 October"
+          ],
+          "ask": "Until when is the quote for the {n} valid?",
+          "other_words": "What is the last day to say yes to the {n}?",
+          "goes_on": "And how long does the offer stand?",
+          "beside": [
+            "After that the price of the material may change.",
+            "An email is enough to accept it."
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "minutes",
+      "title": "Minutes {n}",
+      "names": [
+        "allotment society",
+        "rowing club",
+        "choir",
+        "parents' council",
+        "village library",
+        "cycling group",
+        "theatre group",
+        "neighbourhood watch",
+        "repair café",
+        "film club",
+        "food bank",
+        "chess club"
+      ],
+      "nobody": ["hunting club", "brass band"],
+      "compare": {
+        "section": 0,
+        "ask": "Who has more money in the account, the {a} or the {b}?"
+      },
+      "sections": [
+        {
+          "heading": "Money",
+          "fact": "The {n} has {v} euros in its account.",
+          "values": [
+            "3120",
+            "18450",
+            "2275",
+            "960",
+            "5340",
+            "1415",
+            "7890",
+            "640",
+            "2980",
+            "1730",
+            "12600",
+            "385"
+          ],
+          "ask": "How much money does the {n} have in its account?",
+          "other_words": "Is the {n} rich or broke at the moment?",
+          "goes_on": "And the money?",
+          "beside": [
+            "The books were looked through and found in order.",
+            "Two members have yet to pay their fee."
+          ]
+        },
+        {
+          "heading": "Tasks",
+          "fact": "For the {n}, {v} asks for prices of a new hall.",
+          "values": [
+            "Ines",
+            "Tobias",
+            "Farida",
+            "Jonas",
+            "Mei",
+            "Carla",
+            "Anton",
+            "Priya",
+            "Lukas",
+            "Sofie",
+            "Omar",
+            "Greta"
+          ],
+          "ask": "Who asks for hall prices for the {n}?",
+          "other_words": "Whose job is it to find out what a bigger room would cost the {n}?",
+          "goes_on": "And who asks about the hall?",
+          "beside": [
+            "The list of keys is updated by the secretary.",
+            "Whoever can't do a task says so in time."
+          ]
+        },
+        {
+          "heading": "Next meeting",
+          "fact": "The {n} meets again on {v}.",
+          "values": [
+            "7 May at 19:30",
+            "12 May at 18:00",
+            "19 May at 20:15",
+            "26 May at 19:00",
+            "3 June at 17:45",
+            "10 June at 18:30",
+            "16 June at 20:00",
+            "24 June at 19:15",
+            "2 July at 18:15",
+            "9 July at 20:30",
+            "15 September at 19:45",
+            "22 September at 17:30"
+          ],
+          "ask": "When does the {n} meet again?",
+          "other_words": "When do I have to show up for the {n} once more?",
+          "goes_on": "And when is the next one?",
+          "beside": [
+            "Wishes for the agenda go to the chair a week before.",
+            "There will be tea and cake."
+          ]
+        },
+        {
+          "heading": "Decision",
+          "fact": "The {n} decided to buy {v}.",
+          "values": [
+            "a water pump",
+            "two oars",
+            "a piano stool",
+            "a sandpit cover",
+            "a reading lamp",
+            "a tool stand",
+            "a fog machine",
+            "ten torches",
+            "a soldering station",
+            "a new screen",
+            "a cold store",
+            "six clocks"
+          ],
+          "ask": "What did the {n} decide to buy?",
+          "other_words": "What is the {n} spending its savings on?",
+          "goes_on": "And what was decided?",
+          "beside": [
+            "Nobody voted against it, two abstained.",
+            "The invoice goes to the treasurer."
+          ]
+        },
+        {
+          "heading": "New members",
+          "fact": "Since the last meeting {v} people have joined the {n}.",
+          "values": ["3", "11", "5", "8", "2", "14", "6", "9", "4", "17", "12", "1"],
+          "ask": "How many people have joined the {n}?",
+          "other_words": "How many fresh faces are there in the {n}?",
+          "goes_on": "And new members?",
+          "beside": [
+            "They were welcomed with applause.",
+            "Each of them gets a mentor for the first weeks."
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "manual",
+      "title": "Manual {n}",
+      "names": [
+        "Brewmaster K3",
+        "Aerovac 500",
+        "Thermo Duo",
+        "Polar Chest 90",
+        "Silent Press 2",
+        "Hydro Jet 7",
+        "Lumo Desk",
+        "Crisp Oven XL",
+        "Pure Air 12",
+        "Spin Dry 8",
+        "Grind Fix",
+        "Steam Wave"
+      ],
+      "nobody": ["Toast King 4", "Mow Star 30"],
+      "compare": {
+        "section": 3,
+        "ask": "Which uses more power, the {a} or the {b}?"
+      },
+      "sections": [
+        {
+          "heading": "After a fault",
+          "fact": "To restart the {n} after a fault, hold the button {v}.",
+          "values": [
+            "Start for 5 seconds",
+            "Power for 8 seconds",
+            "Menu for 3 seconds",
+            "Reset for 10 seconds",
+            "Stop for 4 seconds",
+            "Pump for 6 seconds",
+            "Light for 7 seconds",
+            "Timer for 9 seconds",
+            "Fan for 12 seconds",
+            "Drum for 15 seconds",
+            "Pulse for 2 seconds",
+            "Steam for 11 seconds"
+          ],
+          "ask": "How do I restart the {n} after a fault?",
+          "other_words": "The {n} is stuck and does nothing any more, what gets it going?",
+          "goes_on": "And after a fault?",
+          "beside": [
+            "Pull out the plug first and wait a minute.",
+            "If that does not help, call our service."
+          ]
+        },
+        {
+          "heading": "Display",
+          "fact": "When the {n} shows {v}, it needs cleaning inside.",
+          "values": ["E07", "F12", "C3", "H20", "P5", "E31", "L9", "F88", "A4", "d11", "U6", "S17"],
+          "ask": "Which message does the {n} show when it needs cleaning?",
+          "other_words": "The {n} is blinking something at me, which one means it is dirty?",
+          "goes_on": "And which message means cleaning?",
+          "beside": [
+            "Other messages go away after a few seconds.",
+            "The brightness can be changed in the menu."
+          ]
+        },
+        {
+          "heading": "Care",
+          "fact": "The {n} should be serviced every {v} months.",
+          "values": ["6", "12", "9", "24", "18", "3", "36", "8", "4", "15", "10", "5"],
+          "ask": "How often should the {n} be serviced?",
+          "other_words": "At what distance should an expert have a look at the {n}?",
+          "goes_on": "And how often does it need service?",
+          "beside": [
+            "Use a soft cloth and no scouring powder.",
+            "Spare parts are kept in stock for ten years."
+          ]
+        },
+        {
+          "heading": "Technical details",
+          "fact": "The {n} uses {v} watts.",
+          "values": [
+            "1450",
+            "890",
+            "2100",
+            "140",
+            "320",
+            "1750",
+            "18",
+            "3400",
+            "55",
+            "2250",
+            "180",
+            "1600"
+          ],
+          "ask": "How many watts does the {n} use?",
+          "other_words": "How greedy is the {n} when it comes to electricity?",
+          "goes_on": "And how many watts?",
+          "beside": [
+            "It is made for sockets with an earth wire.",
+            "The cable is a metre and a half long."
+          ]
+        },
+        {
+          "heading": "Warranty",
+          "fact": "The maker gives {v} months of warranty on the {n}.",
+          "values": ["24", "30", "26", "60", "28", "25", "48", "40", "27", "42", "18", "32"],
+          "ask": "How many months of warranty does the {n} have?",
+          "other_words": "Until when do they replace my {n} for free if it dies?",
+          "goes_on": "And the warranty?",
+          "beside": ["Keep the receipt with this booklet.", "Opening the case ends it."]
+        }
+      ]
+    },
+    {
+      "kind": "trip",
+      "title": "Trip to {n}",
+      "names": [
+        "Lisbon",
+        "Ghent",
+        "Bergen",
+        "Trieste",
+        "Kraków",
+        "Porto",
+        "Salzburg",
+        "Galway",
+        "Tallinn",
+        "Bologna",
+        "Utrecht",
+        "Split"
+      ],
+      "nobody": ["Reykjavik", "Valletta"],
+      "compare": {
+        "section": 2,
+        "ask": "For which trip should I bring more money, {a} or {b}?"
+      },
+      "sections": [
+        {
+          "heading": "Getting there",
+          "fact": "For {n} we meet at the station at {v}.",
+          "values": [
+            "6:40",
+            "7:15",
+            "5:55",
+            "8:20",
+            "9:05",
+            "6:10",
+            "7:50",
+            "4:45",
+            "10:30",
+            "8:45",
+            "9:40",
+            "5:20"
+          ],
+          "ask": "At what time do we meet at the station for {n}?",
+          "other_words": "When does my alarm have to get me to the train for {n}?",
+          "goes_on": "And when do we meet?",
+          "beside": [
+            "Whoever is late takes the next one and pays for it.",
+            "Seats are booked in the second carriage."
+          ]
+        },
+        {
+          "heading": "Where we sleep",
+          "fact": "In {n} we stay at the {v}.",
+          "values": [
+            "Blue Anchor",
+            "Old Brewery",
+            "Fisherman's House",
+            "Villa Aurora",
+            "Golden Stork",
+            "Casa do Rio",
+            "Linden Inn",
+            "Green Door",
+            "Merchant's Yard",
+            "Torre Rossa",
+            "Canal Lodge",
+            "Stone Terrace"
+          ],
+          "ask": "Where do we stay in {n}?",
+          "other_words": "Under which roof do we spend the nights in {n}?",
+          "goes_on": "And where do we sleep?",
+          "beside": ["Breakfast is from half past seven.", "Every room has its own bathroom."]
+        },
+        {
+          "heading": "Budget",
+          "fact": "For {n} everybody brings {v} euros for the kitty.",
+          "values": [
+            "180",
+            "95",
+            "240",
+            "130",
+            "110",
+            "165",
+            "150",
+            "210",
+            "125",
+            "140",
+            "85",
+            "175"
+          ],
+          "ask": "How much does everybody put in the kitty for {n}?",
+          "other_words": "How much cash do I need in my bag for {n}?",
+          "goes_on": "And the budget?",
+          "beside": [
+            "Meals in the evening are paid from it.",
+            "What is left over is shared out on the last day."
+          ]
+        },
+        {
+          "heading": "Second day",
+          "fact": "On the second day in {n} we go to the {v}.",
+          "values": [
+            "tile museum",
+            "puppet theatre",
+            "fish market",
+            "coffee roastery",
+            "salt mine",
+            "bookshop with the red stairs",
+            "fortress",
+            "cliff path",
+            "seaplane hangar",
+            "towers",
+            "clock museum",
+            "bell tower"
+          ],
+          "ask": "Where do we go on the second day in {n}?",
+          "other_words": "What is planned for the day after we arrive in {n}?",
+          "goes_on": "And on the second day?",
+          "beside": ["Good shoes are a help.", "Whoever would rather rest stays in town."]
+        },
+        {
+          "heading": "In an emergency",
+          "fact": "In {n}, in an emergency, call {v}.",
+          "values": [
+            "Hanna, 0155 01",
+            "Pavel, 0155 02",
+            "Rita, 0155 03",
+            "Samir, 0155 04",
+            "Elena, 0155 05",
+            "Joost, 0155 06",
+            "Noor, 0155 07",
+            "Felix, 0155 08",
+            "Aiko, 0155 09",
+            "Marta, 0155 10",
+            "Deniz, 0155 11",
+            "Ruth, 0155 12"
+          ],
+          "ask": "Whom do we call in an emergency in {n}?",
+          "other_words": "Who do I ring if I lose the group in {n}?",
+          "goes_on": "And in an emergency?",
+          "beside": ["The number works day and night.", "Carry a copy of your papers with you."]
+        }
+      ]
+    }
+  ]
+}

@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::assistant::bundle::{self, Part, Room};
+use crate::assistant::bundle::{Part, Room};
 use crate::assistant::changes::{self, Draft, From, Now, Origin, Proposed};
 use crate::assistant::daily::{self, At, Choices, Stored};
 use crate::assistant::gather::{self, Ask, Gathering, Mode};
@@ -103,6 +103,7 @@ pub struct Estimate {
 pub struct PlanState {
     pub hour: u32,
     pub limit_usd: Option<f64>,
+    pub mail: bool,
     pub spent_usd: f64,
     /// Requests of this month no price is known for.
     pub unpriced: u32,
@@ -396,7 +397,7 @@ impl Prepared {
     }
 
     fn day(&self, room: Room) -> Part {
-        bundle::what_changed(&self.gathering.opening, &self.gathering.sections, room)
+        self.gathering.whole(room)
     }
 
     /// The last request, with the lines to pick from where there are some and room for them.
@@ -724,6 +725,7 @@ fn state_of(app: &AppHandle) -> Result<PlanState> {
     Ok(PlanState {
         hour: choices.hour,
         limit_usd: choices.limit_usd,
+        mail: choices.mail,
         spent_usd: spent.usd,
         unpriced: spent.unpriced,
         estimate,
@@ -745,20 +747,28 @@ pub async fn assistant_plan(window: tauri::Window) -> Result<PlanState> {
     answer(window.app_handle().clone()).await
 }
 
-/// Set the hour a day begins at and the monthly limit in dollars (`None` for none).
+/// Set the hour a day begins at, the monthly limit in dollars (`None` for none), and whether mail is in it.
 #[tauri::command]
 pub async fn set_assistant_plan(
     window: tauri::Window,
     hour: u32,
     limit_usd: Option<f64>,
+    mail: bool,
 ) -> Result<PlanState> {
     require_main_window(&window)?;
     let app = window.app_handle().clone();
     {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        daily::set_choices(&conn, Choices { hour, limit_usd })?;
+        let choices = Choices {
+            hour,
+            limit_usd,
+            mail,
+        };
+        daily::set_choices(&conn, choices)?;
     }
+    // The mail stands under today's briefing in every window.
+    let _ = app.emit(BRIEFING_UPDATED_EVENT, ());
     answer(app).await
 }
 

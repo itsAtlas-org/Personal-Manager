@@ -26,6 +26,7 @@ import { DailyPlan } from "./DailyPlan";
 const before: DayPlanState = {
   hour: 5,
   limit_usd: null,
+  mail: true,
   spent_usd: 0,
   unpriced: 0,
   estimate: { model: "vendor/model", local: false, usd: 0.034, requests: 12 },
@@ -100,12 +101,13 @@ describe("DailyPlan", () => {
   });
 
   it("writes the hour and the limit, and no amount it can't read", async () => {
-    ipc.setAssistantPlan.mockImplementation((hour: number, limit_usd: number | null) =>
-      Promise.resolve({ ...before, hour, limit_usd }),
+    ipc.setAssistantPlan.mockImplementation(
+      (hour: number, limit_usd: number | null, mail: boolean) =>
+        Promise.resolve({ ...before, hour, limit_usd, mail }),
     );
     render(<DailyPlan />);
     fireEvent.change(await screen.findByRole("combobox"), { target: { value: "7" } });
-    expect(ipc.setAssistantPlan).toHaveBeenLastCalledWith(7, null);
+    expect(ipc.setAssistantPlan).toHaveBeenLastCalledWith(7, null, true);
     await waitFor(() => expect(screen.getByRole<HTMLSelectElement>("combobox").value).toBe("7"));
     const limit = screen.getByRole("textbox");
     fireEvent.change(limit, { target: { value: "lots" } });
@@ -114,7 +116,12 @@ describe("DailyPlan", () => {
     expect(ipc.setAssistantPlan).toHaveBeenCalledTimes(1);
     fireEvent.change(limit, { target: { value: "2" } });
     fireEvent.blur(limit);
-    await waitFor(() => expect(ipc.setAssistantPlan).toHaveBeenLastCalledWith(7, 2));
+    await waitFor(() => expect(ipc.setAssistantPlan).toHaveBeenLastCalledWith(7, 2, true));
+    fireEvent.click(screen.getByRole("switch", { name: "Show mail with it" }));
+    await waitFor(() => expect(ipc.setAssistantPlan).toHaveBeenLastCalledWith(7, 2, false));
+    await waitFor(() =>
+      expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false"),
+    );
   });
 
   it("compares two models only in developer mode, and shows one that failed beside the other", async () => {

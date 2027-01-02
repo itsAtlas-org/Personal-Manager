@@ -28,6 +28,7 @@ import {
   type Area,
   type Bounds,
   type MapStatus,
+  type OwnPlace,
   type Place,
   type SharedLayer,
 } from "./lib/pm";
@@ -127,6 +128,12 @@ export const spot = (over: Partial<Spot> = {}): Spot => ({
   group: "home",
   ...over,
 });
+
+/** The person's own places: a home that PM knows to the spot, and a town. */
+export const OWN: OwnPlace[] = [
+  { id: "h", name: "Gull Steps", kind: "home", at: [-30, 35], exact: "spot" },
+  { id: "o", name: "Aunt Rowan's", kind: "other", at: [10, 50], exact: "town" },
+];
 
 /** What Travel left: two flights between invented places, and three spots in one of them. */
 export const travels = (over: Partial<SharedLayer> = {}): SharedLayer => ({
