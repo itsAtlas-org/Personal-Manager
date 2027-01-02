@@ -97,7 +97,7 @@ things are in a folder on your computer, and the code is open.
 | **Keys and sign-ins** | In your system's keychain. A key you type for a mod is the one exception: it is in the encrypted database |
 | **Your documents** | Markdown files you can open with any program. PM encrypts them too if you turn on **Encrypt your files too** or share the vault with a passphrase; otherwise your system's disk encryption protects them, so turn that on |
 | **Backups** | One file locked with your passphrase, to Proton Drive, Google Drive, a folder or a USB drive. Nobody can open it without the passphrase, us included |
-| **App lock** | Off until you turn it on. PM then asks for Windows Hello, Touch ID or your system's own check, and locks itself after a while and when your computer sleeps or locks. It guards the window; it is no second password on the data |
+| **App lock** | Off until you turn it on. PM then asks for Windows Hello, Touch ID or your system's own check, and locks itself after a while and when your computer sleeps or locks. It asks again before an export, a backup you start, or a new connected app or phone. It guards the window; it is no second password on the data |
 | **Leaving PM** | Export everything as plain Markdown at any time |
 
 **What leaves your computer.** By itself, PM looks for updates and fetches the signed list of mods

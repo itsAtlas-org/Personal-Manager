@@ -28,6 +28,7 @@ use crate::blocking::spawn_blocking_result;
 use crate::calendar::Attendee;
 use crate::contacts_sync::label_undo;
 use crate::error::{Error, Result};
+use crate::identity::{self, What};
 use crate::people::dupes::DupesReport;
 use crate::people::export::{ExportDone, ExportScope, TableRow};
 use crate::people::import::{ImportOptions, ImportPreview, ImportResult};
@@ -887,6 +888,7 @@ pub async fn export_people(
 ) -> Result<Option<ExportDone>> {
     use tauri_plugin_dialog::DialogExt;
     require_people_main_window(&window)?;
+    identity::confirm(&app, What::Export).await?;
     let exported = {
         let conn = state.conn()?;
         people::export::build(&conn, &scope, timeline)?

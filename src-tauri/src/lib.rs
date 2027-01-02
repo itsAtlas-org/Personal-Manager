@@ -140,6 +140,7 @@ mod mail;
 // listing the calendar mirror is written from.
 mod calendar_icloud;
 mod ics;
+mod identity;
 mod index_only;
 mod ingest;
 // The walk down a person's list as pure policy (when another row may be tried, I-41), and the
@@ -812,6 +813,8 @@ pub struct AppState {
     pub app_unlocked: AtomicBool,
     /// When that ends again while PM runs.
     pub autolock: autolock::AutoLock,
+    /// When the person last showed that it's them (`identity::confirm`).
+    pub identity: identity::Identity,
     /// This process's random id, written into the vault lockfile so a shared vault's
     /// other instance can tell our heartbeat from its own (see `lock_session`).
     pub instance_id: String,
@@ -1261,6 +1264,7 @@ impl AppState {
             sidecar,
             app_unlocked: AtomicBool::new(false),
             autolock: autolock::AutoLock::default(),
+            identity: identity::Identity::default(),
             instance_id: vault::lock::new_instance_id(),
             lock_session: Mutex::new(lock_session::LockSession::default()),
             reading_again: Default::default(),

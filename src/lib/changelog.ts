@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.483.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "With the app lock on, PM asks again that it's you before an export, a backup, or a new connected app.",
+    ],
+  },
+  {
     version: "3.482.0-alpha",
     date: "2027-01-01",
     highlights: [
