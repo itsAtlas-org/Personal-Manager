@@ -909,7 +909,7 @@ const PARTS = {
     check("on the person's page", /WhatsApp[\s\S]*Signal[\s\S]*Telegram/.test(shown), shown);
     picture("chats");
     // None of the apps is on this phone.
-    const row = (app) => +found.match(new RegExp(`"app":"${app}","row":(\\d+)`))?.[1];
+    const row = (app) => +found.match(new RegExp(`"app":"${app}"[^}]*"row":(\\d+)`))?.[1];
     const none = await phone("chat", { row: row("Signal") });
     check("no app for it is said so", /no app that opens/.test(none), none);
     const other = await phone("chat", { row: row("WhatsApp") - 1 });
