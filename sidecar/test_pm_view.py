@@ -22,7 +22,6 @@ import unittest
 import zipfile
 from unittest import mock
 
-import pm_ocr
 import pm_sidecar as S
 import pm_view as V
 
@@ -366,6 +365,8 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(S.do_scanned_pages({"path": path}), {"scanned": []})
 
     def test_a_scanned_page_is_read_from_its_picture_row_by_row(self):
+        import pm_ocr
+
         seen = []
 
         def line(left, top, right, text, score):
