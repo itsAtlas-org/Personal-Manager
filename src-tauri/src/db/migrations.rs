@@ -3297,6 +3297,7 @@ const MIGRATIONS: &[&str] = &[
     CREATE TABLE mood_words (
         step        INTEGER PRIMARY KEY,        -- 1 the lowest to 5 the best
         name        TEXT NOT NULL
+    );
     "#,
     // v122: the person's own places (`your_places.rs`, #1707, I-60): home, work and what else they gave a name.
     // Truth, and nowhere else. One new table, no backfill.
