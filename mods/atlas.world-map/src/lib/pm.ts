@@ -28,6 +28,7 @@ import {
   type MapTile,
   type OwnPlace,
   type Place,
+  type PlaceOffered,
   type PlaceKey,
   type PlacesPage,
   type SharedLayer,
@@ -128,7 +129,7 @@ export async function setStored(key: string, value: unknown): Promise<void> {
 // --- the map --------------------------------------------------------------------------------------
 
 export { TOWN_ZOOM, readShowPlace };
-export type { MapStatus, OwnPlace, Place, PlaceKey, SharedLayer };
+export type { MapStatus, OwnPlace, Place, PlaceKey, PlaceOffered, SharedLayer };
 export type Bounds = MapBounds;
 export type Area = MapArea;
 export type TileId = TileAddress;
@@ -223,6 +224,13 @@ export async function mapLayers(): Promise<SharedLayer[]> {
 export async function ownPlaces(): Promise<OwnPlace[]> {
   const reply = await ask((host) => host.call("places.read"));
   return read("places.read", readOwnPlaces, reply);
+}
+
+/** Show these to the person in PM's own window, to tick the ones PM should know as theirs. What they tick arrives
+ *  only as the list they keep, and only if the page may read that. */
+export async function offerPlaces(places: readonly PlaceOffered[]): Promise<void> {
+  const reply = await ask((host) => host.call("places.offer", { places }));
+  if (!isRecord(reply) || reply.opened !== true) throw new PmAnswerError("places.offer");
 }
 
 /** Tell PM that this page shows neither anybody, nor where the person was, nor their places any more, so that it may

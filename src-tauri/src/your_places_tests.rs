@@ -224,6 +224,72 @@ fn there_is_an_end_to_the_list() {
     assert!(more.unwrap_err().to_string().contains("500"));
 }
 
+/// A mod's place is known where one is already, a few doors on too, and a town where any place in it is. Another spot
+/// in a town the person gave a name isn't.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_on_the_list_already_is_known_again() {
+    let (_store, conn) = store();
+    let (_dir, map) = lists(&[TOWNS]).await;
+    let home = at(53.8123, -1.5678, Exact::Spot);
+    add(&conn, "Home", Kind::Home, home, BY_HAND).unwrap();
+    map.with_lists(|lists| {
+        let have: Vec<_> = (all(&conn).unwrap().into_iter())
+            .map(|place| {
+                let town = town_of(lists, place.at);
+                (place, town)
+            })
+            .collect();
+        let mut is_known = |lat: f64, lon: f64, exact: Exact| {
+            let offered = at(lat, lon, exact);
+            let town = town_of(lists, offered);
+            known(&have, offered, town.as_ref()).map(|place| place.name.clone())
+        };
+        let home = Some("Home".to_owned());
+        assert_eq!(is_known(53.8123, -1.5678, Exact::Spot), home);
+        assert_eq!(is_known(53.8135, -1.5668, Exact::Spot), home);
+        assert_eq!(is_known(53.8223, -1.5678, Exact::Spot), None);
+        assert_eq!(is_known(LEEDS.0, LEEDS.1, Exact::Town), home);
+        // Across the line where the day changes, two places side by side are still beside each other.
+        assert_eq!(is_known(-40.5, -120.5, Exact::Town), None);
+    });
+    let (_store, conn) = store();
+    add(
+        &conn,
+        "Atoll",
+        Kind::Other,
+        at(-16.8, 179.9999, Exact::Spot),
+        BY_HAND,
+    )
+    .unwrap();
+    let have: Vec<_> = all(&conn).unwrap().into_iter().map(|p| (p, None)).collect();
+    assert!(known(&have, at(-16.8, -179.9999, Exact::Spot), None).is_some());
+}
+
+/// All that were ticked are kept, as from the mod, or none of them is.
+#[test]
+fn a_mods_places_are_kept_together_and_say_where_they_came_from() {
+    let (_dir, conn) = store();
+    let here = at(53.8, -1.55, Exact::Spot);
+    let ticked = [
+        ("Home".to_owned(), Kind::Home, here),
+        (
+            "The office".to_owned(),
+            Kind::Work,
+            at(53.9, -1.5, Exact::Spot),
+        ),
+    ];
+    add_offered(&conn, "atlas.travel", &ticked).unwrap();
+    let places = all(&conn).unwrap();
+    assert!((places.iter()).all(|place| place.source == "atlas.travel" && place.confirmed));
+    assert_eq!(names(&conn), ["Home", "The office"]);
+    let bad = [
+        ("Allotment".to_owned(), Kind::Other, here),
+        ("  ".to_owned(), Kind::Other, here),
+    ];
+    assert!(add_offered(&conn, "atlas.travel", &bad).is_err());
+    assert_eq!(names(&conn), ["Home", "The office"]);
+}
+
 /// The list is read and written here, asked for by Teach's commands and by the one call of a map, and named by no
 /// module that reaches a model, the network or a log. By the text of every source file.
 #[test]
@@ -294,6 +360,8 @@ fn nothing_else_in_pm_reads_the_places() {
         for (before, _) in text
             .match_indices("struct Whereabouts")
             .chain(text.match_indices("struct OwnPlace"))
+            .chain(text.match_indices("struct Offer"))
+            .chain(text.match_indices("struct Ticked"))
             .chain(text.match_indices("enum LookedUp"))
         {
             let above = &text[text[..before].rfind("}\n").unwrap_or(0)..before];
@@ -323,4 +391,29 @@ fn an_error_says_nothing_of_the_place() {
             assert!(!words.contains(leak), "{words}");
         }
     }
+}
+
+/// Every command is the main window's and the list's owner's. Only the first answers an account that joined the vault,
+/// and says no more than that the list isn't theirs.
+#[test]
+fn every_command_is_the_main_windows_and_the_owners() {
+    let source = include_str!("commands/your_places.rs");
+    let commands: Vec<_> = (source.split("#[tauri::command]").skip(1))
+        .map(|chunk| chunk.split("\n}\n").next().unwrap())
+        .collect();
+    assert_eq!(commands.len(), 7);
+    let (asks, others) = commands.split_first().unwrap();
+    assert!(asks.contains("fn get_own_places"));
+    assert!(asks.contains("require_main_window(&window)?;"));
+    assert!(asks.contains("owns_vault(&app).then(|| views(&app))"));
+    for command in others {
+        assert!(
+            command.contains("{\n    require_own_list(&window, &app)?;")
+                || command.contains("{\n    on_list(window, app, "),
+            "{command}"
+        );
+    }
+    let helper = source.split("async fn on_list(").nth(1).unwrap();
+    let helper = helper.split_once("{\n").unwrap().1.trim_start();
+    assert!(helper.starts_with("require_own_list(&window, &app)?;"));
 }

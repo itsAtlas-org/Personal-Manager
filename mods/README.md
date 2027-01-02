@@ -107,6 +107,7 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `map.share` | PM's own mods only. Leave places and flights for PM's own map to draw. |
 | `map.layers` | PM's own mods only. Read the places and flights the person's other mods left for the map. |
 | `places.read` | PM's own mods only. Read the person's own places: their names and where they are. |
+| `places.offer` | PM's own mods only. Offer places for that list in a window PM shows the person, who ticks the ones PM keeps. |
 | `bookings.pick` | PM's own mods only. Ask the person to pick flights, trains and stays from their calendars in a list PM shows them, and get only the ones they tick. |
 | `documents.pick` | PM's own mods only. Ask the person to pick documents in a list PM shows them, get only the titles of the ones they tick, and have PM open those. |
 | `documents.words` | PM's own mods only. Ask the person to pick one document in a list PM shows them, and read that one. |
@@ -118,14 +119,14 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `trips.read` | PM's own mods only. Read the days and towns of the trips the person's other mods left. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `places.read`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save`, `health.read`, `trips.share`, `trips.read` and `voice.words` are for a mod Atlas made and signed: PM
+`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `places.read`, `places.offer`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save`, `health.read`, `trips.share`, `trips.read` and `voice.words` are for a mod Atlas made and signed: PM
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
-computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles`, `map.layers` and `places.read`
+computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles`, `map.layers`, `places.read` and `places.offer`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
 `calendar.overlay`, `focus.panel`, `assistant.things`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
 A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions, and
 one that asks for `health.read` may ask for `trips.read` too.
-A mod that asks for `places.read` may ask for `storage`, `ui.tab`, `map.tiles`, `map.layers` and `people.places`
+A mod that asks for `places.read` may ask for `storage`, `ui.tab`, `map.tiles`, `map.layers`, `people.places` and `places.offer`
 beside it, with the same two contributions: the person's own home is an address like any other.
 A mod that asks for `people.pick` may ask for `storage`, `ui.tab`, `calendar.read`, `ai` and `documents.words` beside it, and have
 `focus.panel` and `assistant.things` as well as those two. What such a mod lists for the assistant may reach a model in
@@ -219,7 +220,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.25.
+This PM serves mod API 1.26.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -281,6 +282,8 @@ This PM serves mod API 1.25.
   none.
 - **1.25** added the person's own places, for PM's own map (`places.read`, `places.done` and `places.changed`,
   [below](#the-persons-own-places)).
+- **1.26** added the places a mod offers for that list (`places.offer`,
+  [below](#offering-places-for-that-list)).
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -514,6 +517,7 @@ lasting on them yet:
 | `places.read` | `places.read` | The person's own places: home, work and what else they gave a name. |
 | `places.done` | `places.read` | Say that your page shows neither those nor anything else private any more, so that PM may stream streets to it again. |
 | `places.changed` (event) | `places.read` | The list changed; ask `places.read` again. |
+| `places.offer` | `places.offer` | Open PM's own window with places that may be the person's, for them to tick the ones PM keeps. |
 | `focus.panel.set` | `storage` | Put lines on your panel on Focus ([above](#putting-lines-on-focus)). |
 | `assistant.things.set` | `storage` | Tell PM's assistant what you hold, and get what the person said yes to ([above](#letting-the-assistant-change-your-things)). |
 | `assistant.asked` (event) | none | The person said yes to a change of one of your things; list them again. |
@@ -865,14 +869,27 @@ For PM's own mods. The shapes, the limits and readers that check every answer ar
 ### The person's own places
 
 For PM's own mods. `src/kit/mapData.ts` has the names, the shapes and a strict reader. World Map is the one that uses it.
-The person keeps the list in PM, in the Teach tab. A mod can't add to it or change it.
+The person keeps the list in PM, in the Teach tab. A mod can't change it, and adds to it only by
+[offering](#offering-places-for-that-list).
 
-- `places.read()` answers `{ places }`: `{ id, name, kind, at: [lon, lat], exact }` for each place the person said yes
+- `places.read()` answers `{ places }` (none for somebody who joined a shared vault, whose list isn't theirs): `{ id, name, kind, at: [lon, lat], exact }` for each place the person said yes
   to. `kind` is `"home"`, `"work"` or `"other"`. `exact` says how far to trust the position: `"spot"`, `"postcode"` or
   `"town"`. Draw the last two as about there.
 - **It holds streets back exactly as `people.places` does**, with the same one mark: say `places.done()`,
   `people.done()` or `map.layersDone()`, whichever you may, only when none of the three is on the map.
 - Keep nothing of it. Ask again on `places.changed`, which says only that something changed.
+
+### Offering places for that list
+
+For PM's own mods that read files with somebody's places in them: Travel and World Map.
+
+- `places.offer({ places })` opens PM's own window with them and answers `{ opened: true }`. Each is
+  `{ name, kind, at: [lon, lat], exact, nights?, days? }`, with `kind` and `exact` as above, a name of one line with at
+  most 80 characters, and how many nights and days the person was there if you know. From 1 to 500 in one call. One
+  that is wrong refuses them all.
+- **Nothing is kept until the person ticks it.** They can rename each, say what it is, and choose between the exact
+  spot and the town. You aren't told what they ticked, or what PM knew already: PM leaves those out of the list by itself.
+- While another of PM's windows is open it is refused as too fast.
 
 ### Who knows whom
 

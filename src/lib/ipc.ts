@@ -109,6 +109,9 @@ import type {
   FoundPlace,
   OwnPlace,
   OwnPlaceKind,
+  OfferedAt,
+  OfferedViews,
+  TickedPlace,
   VoiceOnline,
   VoiceTrying,
   VoiceWanted,
@@ -4115,8 +4118,9 @@ export const downloadPlaceLists = () => invoke<MapDataInfo>("download_place_list
 /** Whether some photos know where they were taken, and PM lacks the list that would name the town. */
 export const photosWantTowns = () => invoke<boolean>("photos_want_towns");
 
-/** The person's own places, as Teach shows them. None of these calls answers with a position. */
-export const getOwnPlaces = () => invoke<OwnPlace[]>("get_own_places");
+/** The person's own places, as Teach shows them, or null in a vault that somebody else shares: then the list is
+ *  theirs. None of these calls answers with a position. */
+export const getOwnPlaces = () => invoke<OwnPlace[] | null>("get_own_places");
 
 /** What PM makes of an address, a postcode, a town or a position. Keeps nothing and asks no website. */
 export const findOwnPlace = (text: string, spot: boolean) =>
@@ -4136,6 +4140,17 @@ export const joinOwnPlaces = (keep: number, gone: number) =>
   invoke<OwnPlace[]>("join_own_places", { keep, gone });
 
 export const deleteOwnPlace = (id: number) => invoke<OwnPlace[]>("delete_own_place", { id });
+
+/** What PM knows of the places a mod offers: the town each is in, and which of them the person has already. Keeps
+ *  nothing. */
+export const lookAtOfferedPlaces = (places: readonly OfferedAt[]) =>
+  invoke<OfferedViews>("look_at_offered_places", {
+    places: places.map(({ at, exact }) => ({ at, exact })),
+  });
+
+/** Keep the ones the person ticked, as from the mod whose frame `session` is. False when that is gone. */
+export const keepOfferedPlaces = (session: string, places: readonly TickedPlace[]) =>
+  invoke<boolean>("keep_offered_places", { session, places });
 
 /** Stop them, the one that comes and those that wait. The ones that are here stay. */
 export const stopPlaceLists = () => invoke<MapDataInfo>("stop_place_lists");

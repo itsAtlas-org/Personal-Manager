@@ -119,6 +119,7 @@ export const PERMISSIONS = [
   "trips.share",
   "trips.read",
   "places.read",
+  "places.offer",
 ];
 /** The permissions only a first-party manifest may declare. */
 export const FIRST_PARTY_PERMISSIONS = [
@@ -139,11 +140,19 @@ export const FIRST_PARTY_PERMISSIONS = [
   "trips.share",
   "trips.read",
   "places.read",
+  "places.offer",
 ];
 /** Where the people in the address book live, and all a manifest that asks for it may ask for beside
  *  it: a list of what may, so a permission added later is shut out until it is added here too. */
 export const PEOPLE_PLACES = "people.places";
-export const BESIDE_PEOPLE_PLACES = ["storage", "ui.tab", "map.tiles", "map.layers", "places.read"];
+export const BESIDE_PEOPLE_PLACES = [
+  "storage",
+  "ui.tab",
+  "map.tiles",
+  "map.layers",
+  "places.read",
+  "places.offer",
+];
 /** Who knows whom there, and its own list, by the same rule. */
 export const PEOPLE_RELATIONS = "people.relations";
 export const BESIDE_PEOPLE_RELATIONS = ["storage", "ui.tab"];
@@ -155,7 +164,14 @@ export const PEOPLE_PICK = "people.pick";
 export const BESIDE_PEOPLE_PICK = ["storage", "ui.tab", "calendar.read", "ai", "documents.words"];
 /** Where the person's own places are, and its own list, by the same rule. */
 export const PLACES_READ = "places.read";
-export const BESIDE_PLACES_READ = ["storage", "ui.tab", "map.tiles", "map.layers", "people.places"];
+export const BESIDE_PLACES_READ = [
+  "storage",
+  "ui.tab",
+  "map.tiles",
+  "map.layers",
+  "people.places",
+  "places.offer",
+];
 /** The contributions a manifest that asks for one of them may have, by the same rule. */
 export const CONTRIBUTIONS_BESIDE_PEOPLE = ["nav.tab", "help"];
 export const CONTRIBUTIONS_BESIDE_PEOPLE_PICK = [

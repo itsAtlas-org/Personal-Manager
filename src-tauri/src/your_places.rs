@@ -56,7 +56,7 @@ impl Kind {
 }
 
 /// How exactly PM knows where a place is, the finest first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Exact {
     Spot,
@@ -139,9 +139,14 @@ pub fn look_up(lists: &mut Lists, text: &str, wanted: &Wanted, spot: bool) -> Lo
             None => None,
         }
     };
-    let Some(found) = found.map(Whereabouts::from) else {
-        return LookedUp::Unknown;
-    };
+    match found {
+        Some(found) => no_closer(lists, found.into(), spot),
+        None => LookedUp::Unknown,
+    }
+}
+
+/// `found` with `spot` as exactly as it says, and otherwise the town it is in and no more.
+pub fn no_closer(lists: &mut Lists, found: Whereabouts, spot: bool) -> LookedUp {
     if spot || found.exact == Exact::Town {
         return LookedUp::Here(found);
     }
@@ -160,6 +165,35 @@ pub fn town_of(lists: &mut Lists, at: Whereabouts) -> Option<String> {
         TownsAt::Near(words) => Some(words),
         TownsAt::Unknown | TownsAt::Nowhere => None,
     }
+}
+
+/// Two that are no farther from each other are one place: a building, seen from its two doors.
+const SAME_METRES: f64 = 200.0;
+/// How long a degree from south to north is.
+const DEGREE_METRES: f64 = 111_320.0;
+
+/// Which of `places` somewhere a mod offers is already: the one that is there, or for a town any place in it, so that
+/// nobody is offered the town they have their home in.
+/// Each of them comes with the town it is in, as [`town_of`] says it, and so does `offered`.
+pub fn known<'a>(
+    places: &'a [(OwnPlace, Option<String>)],
+    offered: Whereabouts,
+    town: Option<&String>,
+) -> Option<&'a OwnPlace> {
+    let metres = |at: Whereabouts| {
+        let east = (at.lon - offered.lon + 540.0).rem_euclid(360.0) - 180.0;
+        let east = east * offered.lat.to_radians().cos();
+        (at.lat - offered.lat).hypot(east) * DEGREE_METRES
+    };
+    let there = places
+        .iter()
+        .find(|(place, _)| metres(place.at) <= SAME_METRES);
+    let town = town.filter(|_| offered.exact == Exact::Town);
+    let (place, _) = there.or_else(|| {
+        let town = town?;
+        places.iter().find(|(_, of)| of.as_ref() == Some(town))
+    })?;
+    Some(place)
 }
 
 /// A position as maps on a phone or a computer copy one: "55.9533, -3.1883", "55.9533° N, 3.1883° W" or
@@ -199,6 +233,11 @@ fn degrees(text: &str, plus: char, minus: char, most: f64) -> Option<f64> {
         _ => value,
     };
     (value.abs() <= most).then_some(value)
+}
+
+/// Whether that is a position at all.
+pub fn on_earth(lat: f64, lon: f64) -> bool {
+    (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)
 }
 
 fn read(row: &rusqlite::Row) -> rusqlite::Result<OwnPlace> {
@@ -286,6 +325,19 @@ pub fn add(
         params![name, kind.key(), at.lat, at.lon, at.exact.key(), source],
     )?;
     Ok(conn.last_insert_rowid())
+}
+
+/// Add the ones of a mod's that the person ticked, each as they named it: all of them, or none.
+pub fn add_offered(
+    conn: &Connection,
+    source: &str,
+    ticked: &[(String, Kind, Whereabouts)],
+) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for (name, kind, at) in ticked {
+        add(&tx, name, *kind, *at, source)?;
+    }
+    Ok(tx.commit()?)
 }
 
 /// Give one another name or kind, and with `at` another position, which is the person's word from then on.

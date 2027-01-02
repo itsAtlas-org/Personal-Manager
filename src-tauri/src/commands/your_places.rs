@@ -5,11 +5,15 @@
 //! what an address says of where it is comes from the lists on this computer.
 //!
 //! The page is never told a position: it gets the name, the town and how exactly PM knows it. Every command is the
-//! main window's.
+//! main window's, and in a vault somebody shares it is for the one who set that up alone.
+//!
+//! The last two are for what a mod offers (`places.offer`): PM's window has those positions from the mod, and keeps
+//! the ones the person ticks.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+use super::vaults::owns_vault;
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::map_data::Map;
@@ -54,6 +58,19 @@ fn require_main_window(window: &tauri::Window) -> Result<()> {
     ))
 }
 
+/// The list is the one of whoever set the vault up. An account that joined a shared vault isn't shown it, nor can it
+/// add to it.
+fn require_own_list(window: &tauri::Window, app: &AppHandle) -> Result<()> {
+    require_main_window(window)?;
+    if owns_vault(app) {
+        return Ok(());
+    }
+    Err(Error::Other(
+        "In a shared vault, PM keeps the places of whoever set it up, and only they can see them."
+            .into(),
+    ))
+}
+
 /// Every place as it stands. The list first and the towns after it, so that the two locks are never held
 /// together.
 fn views(app: &AppHandle) -> Result<Vec<OwnPlaceView>> {
@@ -90,7 +107,11 @@ fn look_up(app: &AppHandle, text: &str, spot: bool) -> Result<(LookedUp, Option<
 
 /// The position to keep, or why there is none, as the page says it beside the box already.
 fn to_keep(app: &AppHandle, text: &str, spot: bool) -> Result<Whereabouts> {
-    match look_up(app, text, spot)?.0 {
+    kept(look_up(app, text, spot)?.0)
+}
+
+fn kept(found: LookedUp) -> Result<Whereabouts> {
+    match found {
         LookedUp::Here(at) => Ok(at),
         LookedUp::Needs(_) => Err(Error::Other(
             "PM needs the lists of postcodes and towns to find that.".into(),
@@ -111,7 +132,7 @@ async fn on_list(
     app: AppHandle,
     work: impl FnOnce(&AppHandle) -> Result<()> + Send + 'static,
 ) -> Result<Vec<OwnPlaceView>> {
-    require_main_window(&window)?;
+    require_own_list(&window, &app)?;
     spawn_blocking_result("your places", move || {
         work(&app)?;
         events::app_places_changed(&app);
@@ -120,10 +141,17 @@ async fn on_list(
     .await
 }
 
+/// The list, or nothing at all for an account that joined somebody's shared vault.
 #[tauri::command]
-pub async fn get_own_places(window: tauri::Window, app: AppHandle) -> Result<Vec<OwnPlaceView>> {
+pub async fn get_own_places(
+    window: tauri::Window,
+    app: AppHandle,
+) -> Result<Option<Vec<OwnPlaceView>>> {
     require_main_window(&window)?;
-    spawn_blocking_result("your places", move || views(&app)).await
+    spawn_blocking_result("your places", move || {
+        owns_vault(&app).then(|| views(&app)).transpose()
+    })
+    .await
 }
 
 /// What PM makes of `text`, with nothing kept.
@@ -134,7 +162,7 @@ pub async fn find_own_place(
     text: String,
     spot: bool,
 ) -> Result<FoundPlace> {
-    require_main_window(&window)?;
+    require_own_list(&window, &app)?;
     spawn_blocking_result("your places", move || {
         let (found, town) = look_up(&app, &text, spot)?;
         Ok(match found {
@@ -202,6 +230,118 @@ pub async fn delete_own_place(
 ) -> Result<Vec<OwnPlaceView>> {
     on_list(window, app, move |app| {
         your_places::delete(&*app.state::<AppState>().conn()?, id)
+    })
+    .await
+}
+
+/// Where a place is that a mod offers: longitude, then latitude.
+#[derive(Deserialize)]
+pub struct OfferedAt {
+    at: (f64, f64),
+    exact: Exact,
+}
+
+impl OfferedAt {
+    fn whereabouts(&self) -> Result<Whereabouts> {
+        let (lon, lat) = self.at;
+        if !your_places::on_earth(lat, lon) {
+            return Err(Error::Other("That is no place on Earth.".into()));
+        }
+        Ok(Whereabouts {
+            lat,
+            lon,
+            exact: self.exact,
+        })
+    }
+}
+
+/// What PM knows of one of them.
+#[derive(Serialize)]
+pub struct OfferedView {
+    /// The town it is in, in words.
+    town: Option<String>,
+    /// What the person called the place they have there already.
+    known: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct OfferedViews {
+    /// The list of the world's towns is here. Without it PM can't say a town, or keep no more than that.
+    towns: bool,
+    /// One for each, in their order.
+    places: Vec<OfferedView>,
+}
+
+/// One the person ticked, with what they made of it.
+#[derive(Deserialize)]
+pub struct TickedPlace {
+    name: String,
+    kind: Kind,
+    place: OfferedAt,
+    spot: bool,
+}
+
+/// What PM can say of the places a mod offers, with nothing kept.
+#[tauri::command]
+pub async fn look_at_offered_places(
+    window: tauri::Window,
+    app: AppHandle,
+    places: Vec<OfferedAt>,
+) -> Result<OfferedViews> {
+    require_own_list(&window, &app)?;
+    spawn_blocking_result("your places", move || {
+        let have = your_places::all(&*app.state::<AppState>().conn()?)?;
+        app.state::<Map>().with_lists(|lists| {
+            let have: Vec<_> = (have.into_iter())
+                .map(|place| {
+                    let town = your_places::town_of(lists, place.at);
+                    (place, town)
+                })
+                .collect();
+            let mut views = Vec::with_capacity(places.len());
+            for offered in &places {
+                let at = offered.whereabouts()?;
+                let town = your_places::town_of(lists, at);
+                let known = your_places::known(&have, at, town.as_ref());
+                views.push(OfferedView {
+                    known: known.map(|place| place.name.clone()),
+                    town,
+                });
+            }
+            Ok(OfferedViews {
+                towns: lists.has_towns(),
+                places: views,
+            })
+        })
+    })
+    .await
+}
+
+/// Keep the ones the person ticked, as from the mod whose page `session` is. `false` when that isn't open any more.
+#[tauri::command]
+pub async fn keep_offered_places(
+    window: tauri::Window,
+    app: AppHandle,
+    session: String,
+    places: Vec<TickedPlace>,
+) -> Result<bool> {
+    require_own_list(&window, &app)?;
+    spawn_blocking_result("your places", move || {
+        let Some(from) = crate::mods::api::who_offers(&app, &session) else {
+            return Ok(false);
+        };
+        let ticked = app.state::<Map>().with_lists(|lists| {
+            (places.into_iter())
+                .map(|ticked| {
+                    let at = ticked.place.whereabouts()?;
+                    let at = kept(your_places::no_closer(lists, at, ticked.spot))?;
+                    Ok((ticked.name, ticked.kind, at))
+                })
+                .collect::<Result<Vec<_>>>()
+        })?;
+        your_places::add_offered(&*app.state::<AppState>().conn()?, from.as_str(), &ticked)?;
+        events::app_places_changed(&app);
+        Ok(true)
     })
     .await
 }

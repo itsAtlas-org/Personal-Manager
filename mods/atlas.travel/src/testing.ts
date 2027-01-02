@@ -96,7 +96,7 @@ export async function memoryPm(
       result = { count: (args as { trips: unknown[] }).trips.length };
     } else if (method === "ui.pickBookings" && !(method in table)) {
       result = { opened: true };
-    } else if (method === "ui.pickDocuments" && !(method in table)) {
+    } else if ((method === "ui.pickDocuments" || method === "places.offer") && !(method in table)) {
       result = { opened: true };
     } else if (method === "ui.openPickedDocument" && !(method in table)) {
       result = null;

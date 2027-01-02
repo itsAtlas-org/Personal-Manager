@@ -272,6 +272,11 @@ If you share a vault with another account on the same PC, **changing its passphr
 without an explicit confirmation**. A re-key carries the recorded owner forward, and a takeover is a separate,
 confirmed act that PM records in the vault's tamper-evident metadata.
 
+**Your own places** (home, work and others you named in the Teach tab) are in the encrypted store and in your backups. PM asks nobody
+online where one is, no AI gets any, and of the mods only PM's own World Map, if you allow it. In a shared vault PM shows them to
+the vault's owner alone, but whoever can open a shared vault holds the key to its store, and the places are in that store like
+the rest: don't add your home in a vault you share with somebody who shouldn't know it (INVARIANTS.md I-60).
+
 ### Connected files
 
 **Copies of cloud files** that PM keeps (Settings → Connectors: the files you open, everything, or nothing) lie

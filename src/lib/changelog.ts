@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.517.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel and the World Map can suggest places for your list. You tick the ones PM should know.",
+    ],
+  },
+  {
     version: "3.516.0-alpha",
     date: "2027-01-01",
     highlights: [

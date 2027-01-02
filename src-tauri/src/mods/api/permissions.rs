@@ -11,7 +11,7 @@
 //! `calendar.sync` with it, first party's alone, as are 1.9's `voice.words`, 1.12's `map.share`
 //! and `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`, 1.15's `pictures.save`,
 //! 1.17's `files.save`, 1.18's `health.read`, 1.20's `people.pick` and `documents.words`, 1.22's `trips.share` and
-//! `trips.read`, and 1.25's `places.read`.
+//! `trips.read`, 1.25's `places.read` and 1.26's `places.offer`.
 
 use crate::mods::ids::{self, ModId, Tier};
 use crate::mods::{keys, store};
@@ -287,6 +287,7 @@ pub const POLICIES: &[Policy] = &[
     row("trips.share", Local, Install, Never, Never),
     row("trips.read", Read, Install, Never, Never),
     row("places.read", Read, Install, Never, Never),
+    row("places.offer", Local, Install, Never, Never),
 ];
 
 pub fn policy(id: &str) -> Option<&'static Policy> {
@@ -468,6 +469,7 @@ mod tests {
         assert_eq!(cell("trips.share"), (Local, Install, Never, Never));
         assert_eq!(cell("trips.read"), (Read, Install, Never, Never));
         assert_eq!(cell("places.read"), (Read, Install, Never, Never));
+        assert_eq!(cell("places.offer"), (Local, Install, Never, Never));
         assert_eq!(policy("nope"), None);
         // Every unsigned cell asks, but for what is only the mod's own and what is first party's alone.
         for p in POLICIES {

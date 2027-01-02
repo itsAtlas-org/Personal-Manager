@@ -8,7 +8,8 @@
 // `ui.openMapData` is asked to open on is checked and not used. `people.*` and `ui.openPerson` came with
 // 1.3 and answer MOD-1001 before it. `map.showPlace` came with 1.4, and an older PM simply never sends it.
 // `map.layer.set`, `map.layers` and `map.layersDone` came with 1.12: what one mod of Atlas's, Travel, leaves for
-// the map of another. `places.read` and `places.done` came with 1.25: the person's own places.
+// the map of another. `places.read` and `places.done` came with 1.25: the person's own places,
+// and `places.offer` with 1.26, for a mod that knows some of them from a file.
 // An area or a country only fills in PM's window: downloading is the
 // person's own press there. A mod is built and tested on `fakeMapData.ts`, which stands in for all of it,
 // and `tests/map-data-fixtures.json` holds the examples that the readers here and PM's Rust side
@@ -34,6 +35,8 @@ export const PLACES_PERMISSION = "people.places";
 export const SHARE_PERMISSION = "map.share";
 export const LAYERS_PERMISSION = "map.layers";
 export const OWN_PLACES_PERMISSION = "places.read";
+/** Travel and World Map have it, to offer places for the person's own list. */
+export const OFFER_PERMISSION = "places.offer";
 
 /** Every call and event, by name. */
 export const MAP_CALL = {
@@ -58,6 +61,9 @@ export const MAP_CALL = {
   ownPlaces: "places.read",
   /** `people.done` under this permission, with the one mark they all share. */
   ownPlacesDone: "places.done",
+  /** Open PM's own window with places that may be the person's ([`PlacesOffered`]). Nothing is kept until they tick it
+   *  there, and the page is told only that it opened. */
+  offerPlaces: "places.offer",
 } as const;
 /** `map.changed`: read `map.status` again. The person changed a setting or an area changed, or this page
  *  asked for people, or said it shows none any more, and how close PM streams changed with that
@@ -266,6 +272,25 @@ export interface OwnPlace {
   at: LayerPosition;
   exact: OwnPlaceExact;
 }
+
+/** One that may be the person's own, from a file they gave a mod. */
+export interface PlaceOffered {
+  /** One line to call it by until they give it another. */
+  name: string;
+  kind: OwnPlaceKind;
+  at: LayerPosition;
+  exact: OwnPlaceExact;
+  /** How many nights and days they were there, where the mod knows. */
+  nights?: number;
+  days?: number;
+}
+
+export interface PlacesOffered {
+  places: readonly PlaceOffered[];
+}
+
+/** The most places in one offer, the longest name in characters, and the most nights or days. */
+export const OFFER_LIMITS = { places: 500, nameChars: 80, times: 50_000 } as const;
 
 /** An event as this contract needs it. `map.changed`, `people.changed` and `places.changed` carry `{}`: "ask again".
  *  `map.showPlace` carries a [`PlaceKey`]. */
@@ -541,4 +566,36 @@ export function readShowPlace(payload: unknown): PlaceKey | null {
   const { person, kind, id } = payload;
   if (!isId(person) || !isId(id) || (kind !== "address" && kind !== "now")) return null;
   return { person, kind, id };
+}
+
+/** What `places.offer` takes, or null for anything else: PM's own page reads it with this too. */
+export function readOffered(value: unknown): PlaceOffered[] | null {
+  if (!isRecord(value) || !Array.isArray(value.places)) return null;
+  const { places: most, nameChars, times } = OFFER_LIMITS;
+  if (value.places.length === 0 || value.places.length > most) return null;
+  const isTimes = (v: unknown): v is number | undefined => v === undefined || isCount(v, times + 1);
+  const places: PlaceOffered[] = [];
+  for (const raw of value.places as unknown[]) {
+    if (!isRecord(raw)) return null;
+    const { name, kind, at, exact, nights, days } = raw;
+    if (
+      !isId(name) ||
+      [...name].length > nameChars ||
+      !isOneOf(kind, OWN_PLACE_KINDS) ||
+      !isOneOf(exact, OWN_PLACE_EXACT) ||
+      !Array.isArray(at) ||
+      at.length !== 2 ||
+      !isLonLat(at[0], at[1]) ||
+      !isTimes(nights) ||
+      !isTimes(days)
+    ) {
+      return null;
+    }
+    places.push({
+      ...{ name, kind, at: [at[0] as number, at[1] as number], exact },
+      ...(nights === undefined ? {} : { nights }),
+      ...(days === undefined ? {} : { days }),
+    });
+  }
+  return places;
 }

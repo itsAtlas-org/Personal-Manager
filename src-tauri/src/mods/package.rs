@@ -67,7 +67,7 @@ pub const LICENCE: &str = "AGPL-3.0-or-later";
 /// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, 1.12's `map.share` and
 /// `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
 /// 1.15's `pictures.save`, 1.17's `files.save`, 1.18's `health.read`, 1.20's `people.pick` and `documents.words`,
-/// 1.22's `trips.share` and `trips.read`, and 1.25's `places.read` (first party's too).
+/// 1.22's `trips.share` and `trips.read`, 1.25's `places.read` and 1.26's `places.offer` (first party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
@@ -104,6 +104,7 @@ pub const PERMISSIONS: &[&str] = &[
     "trips.share",
     "trips.read",
     "places.read",
+    "places.offer",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -140,6 +141,7 @@ pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
     "trips.share",
     "trips.read",
     "places.read",
+    "places.offer",
 ];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
@@ -160,6 +162,10 @@ pub const PEOPLE_PICK: &str = "people.pick";
 /// holds: no way to pass it on.
 pub const PLACES_READ: &str = "places.read";
 
+/// To say which places of the person's may be worth keeping in PM's own list. They tick them in PM's window, and the
+/// mod isn't told which, so it may stand beside what says where people live: it takes nothing out of PM.
+pub const PLACES_OFFER: &str = "places.offer";
+
 /// To leave places of the person's for the map of another mod of Atlas's, and to read what was left.
 pub const MAP_SHARE: &str = "map.share";
 pub const MAP_LAYERS: &str = "map.layers";
@@ -178,6 +184,7 @@ pub const BESIDE_PEOPLE_PLACES: &[&str] = &[
     "map.tiles",
     "map.layers",
     "places.read",
+    "places.offer",
 ];
 
 /// The same for [`PEOPLE_RELATIONS`]: what a mod needs to be a tab, and nothing else. Neither list names the
@@ -207,6 +214,7 @@ pub const BESIDE_PLACES_READ: &[&str] = &[
     "map.tiles",
     "map.layers",
     "people.places",
+    "places.offer",
 ];
 
 /// The permissions that say something about people, those in the address book or the person's own body, each with
@@ -3627,10 +3635,10 @@ pub(crate) mod tests {
         let later = table["aLaterPermission"].as_str().unwrap();
         assert!(!PERMISSIONS.contains(&later), "PM has it now: name another");
         for (about, few) in [
-            (PEOPLE_PLACES, 5),
+            (PEOPLE_PLACES, 6),
             (PEOPLE_RELATIONS, 2),
             (HEALTH_READ, 3),
-            (PLACES_READ, 5),
+            (PLACES_READ, 6),
             (PEOPLE_PICK, 5),
         ] {
             let mut stay = Vec::new();

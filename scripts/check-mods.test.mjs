@@ -619,7 +619,7 @@ describe("rustConstants", () => {
     expect(c.besidePlacesRead).toEqual(BESIDE_PLACES_READ);
     expect(c.contributionsBesidePeople).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE);
     expect(c.contributionsBesidePeoplePick).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE_PICK);
-    expect(c.api).toEqual([1, 25]);
+    expect(c.api).toEqual([1, 26]);
   });
 
   it("throws, loudly, when a constant is renamed", () => {

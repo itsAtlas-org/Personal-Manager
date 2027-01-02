@@ -125,6 +125,11 @@ beforeAll(async () => {
   await doing(() =>
     fireEvent.change(screen.getByLabelText("File to bring in"), { target: { files: [file] } }),
   );
+  run.answer("places.offer", { opened: true });
+  await doing(() => fireEvent.click(screen.getByRole("button", { name: "Find one" })));
+  await doing(() =>
+    fireEvent.click(screen.getByRole("button", { name: "Tell PM which are yours" })),
+  );
   act(() => void window.dispatchEvent(new Event("pagehide")));
   connectPm(null);
 });
@@ -136,10 +141,10 @@ const keysOf = (method: string): string[] =>
 // ---- the tests ------------------------------------------------------------------------------------
 
 describe("what the page does is covered by what the manifest asks for", () => {
-  it("the calls the source names are the calls a run makes, and these thirteen", () => {
+  it("the calls the source names are the calls a run makes, and these fourteen", () => {
     const calls = [
       ...["map.layers", "map.layersDone", "map.status", "map.tile", "people.done", "people.places"],
-      ...["places.done", "places.read"],
+      ...["places.done", "places.offer", "places.read"],
       ...["storage.get", "storage.set", "theme.get"],
       ...["ui.openMapData", "ui.openPerson"],
     ];
@@ -153,12 +158,13 @@ describe("what the page does is covered by what the manifest asks for", () => {
     expect(written).toHaveLength(CODE.split(/\bhost\.call\(/).length - 1);
   });
 
-  it("asks for storage, a tab, map data, people's places, the person's travels and their own places, and nothing else", () => {
+  it("asks for storage, a tab, map data, people's places, the person's travels, their own places and the offer of some, and nothing else", () => {
     const declared = manifest.permissions.map((p) => p.id).sort();
     expect(declared).toEqual([
       "map.layers",
       "map.tiles",
       "people.places",
+      "places.offer",
       "places.read",
       "storage",
       "ui.tab",

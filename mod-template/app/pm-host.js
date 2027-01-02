@@ -83,6 +83,7 @@ var PmHost = (function(exports) {
 		"ui.saveFile",
 		"ui.pickDocumentText",
 		"ui.pickPeople",
+		"places.offer",
 		"ui.where"
 	];
 	/** The events PM tells a frame (`api::events::EVENTS`; a test in events.rs pins this list to the
@@ -371,7 +372,10 @@ var PmHost = (function(exports) {
 		*  map to town level only, as after `people.places`. */
 		ownPlaces: "places.read",
 		/** `people.done` under this permission, with the one mark they all share. */
-		ownPlacesDone: "places.done"
+		ownPlacesDone: "places.done",
+		/** Open PM's own window with places that may be the person's ([`PlacesOffered`]). Nothing is kept until they tick it
+		*  there, and the page is told only that it opened. */
+		offerPlaces: "places.offer"
 	};
 	/** What a bad answer says. Our words only: nothing PM answered is repeated, since an answer about
 	*  people would carry a name or an address into a log. */

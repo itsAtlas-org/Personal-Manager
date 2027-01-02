@@ -187,6 +187,7 @@ pub use document_calls::{hand_document_text, hand_documents};
 pub use error::{Code, ModError};
 pub use file_calls::{data, file_name as data_name};
 pub use limits::Calls;
+pub use own_place_calls::who_offers;
 pub use people_pick_calls::{hand_people, ToldFact, ToldPerson};
 pub use pick_calls::hand_events;
 pub use picture_calls::{file_name as picture_name, picture};
@@ -245,6 +246,8 @@ pub trait Host: Clone + Send + Sync + 'static {
     fn engine_sealed(&self) -> bool;
     /// Whether PM is locked now. An error means the store is closed, which refuses the same way.
     fn app_locked(&self) -> crate::error::Result<bool>;
+    /// Whether this account is the vault's owner, and not one that joined a vault somebody shares.
+    fn owns_vault(&self) -> bool;
 
     /// The network edge `net.fetch` goes through: the real one resolves, screens and pins; a test
     /// scripts it (`netfetch::fake`), so the fetch's rules run with no network.
@@ -365,6 +368,10 @@ impl Host for AppHandle {
         crate::settings::app_locked_for_mods(self.store())
     }
 
+    fn owns_vault(&self) -> bool {
+        crate::commands::owns_vault(self)
+    }
+
     fn settle(&self, aftermath: Aftermath) {
         aftermath.finish(self.store(), self);
     }
@@ -469,6 +476,10 @@ pub enum PageAction {
     /// (`ui.pickPeople`); it comes as `people.picked`.
     #[serde(rename = "ui.pickPeople")]
     UiPickPeople,
+    /// PM's own list of the places a mod offers (`places.offer`), where the person ticks the ones PM keeps. The page
+    /// answers at once, and the mod is told nothing more.
+    #[serde(rename = "places.offer")]
+    PlacesOffer,
     /// The system's own window for saving a picture the mod drew (`ui.savePicture`). The page answers once the person
     /// has said where it goes, or closed the window.
     #[serde(rename = "ui.savePicture")]
@@ -494,7 +505,7 @@ pub enum PageAction {
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 18] = [
+    pub const ALL: [PageAction; 19] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
@@ -507,6 +518,7 @@ impl PageAction {
         Self::UiPickDocuments,
         Self::UiPickDocumentText,
         Self::UiPickPeople,
+        Self::PlacesOffer,
         Self::UiSavePicture,
         Self::UiSaveFile,
         Self::UiOpenCalendarSync,
@@ -530,6 +542,7 @@ impl PageAction {
             Self::UiPickDocuments => "ui.pickDocuments",
             Self::UiPickDocumentText => "ui.pickDocumentText",
             Self::UiPickPeople => "ui.pickPeople",
+            Self::PlacesOffer => "places.offer",
             Self::UiSavePicture => "ui.savePicture",
             Self::UiSaveFile => "ui.saveFile",
             Self::UiOpenCalendarSync => "ui.openCalendarSync",

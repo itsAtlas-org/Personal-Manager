@@ -2,8 +2,8 @@
   "id": "atlas.world-map",
   "name": "World Map",
   "description": "A street map of the world, or a plainer one in PM's own colours, with the people you know and the places you've been or saved on it if you like. Stream it as you look, or keep the areas you choose on your computer. It fetches nothing until you pick one.",
-  "version": "1.10.0",
-  "apiVersion": { "min": "1.25", "target": "1.25" },
+  "version": "1.11.0",
+  "apiVersion": { "min": "1.26", "target": "1.26" },
   "publisher": {
     "tier": "first",
     "author": "Atlas",
@@ -33,6 +33,10 @@
     {
       "id": "places.read",
       "why": "Shows the places you told PM about, such as your home, once you turn that on."
+    },
+    {
+      "id": "places.offer",
+      "why": "Opens PM's list of the places you saved in Google Maps when you press the button for it. PM keeps the ones you tick."
     }
   ],
   "contributions": {
@@ -76,7 +80,7 @@
       {
         "id": "world-map-saved",
         "title": "Your saved places from Google Maps",
-        "body": "Shows the places you saved in Google Maps: the starred ones, and those in your lists. Google lets no app read them, but it gives them to you as a file. Press Saved places on the map: the window says how to get the file from takeout.google.com, step by step. Choose the .zip there, or a single list out of it.\nAfter that, Saved places turns them on and off, and with more than one list you can choose which to see. Press a dot to see what it is. Find one opens the window again: type a part of a name or of a list, and pick a place to go there.\nA full dot is exactly there. A ring is about there: Google's lists have no position in them, only a sign for the neighbourhood, so the place is a few hundred metres away as a rule, and up to a few kilometres. A place whose file says nothing of where it is can't be shown, and the window says how many those are.\nIt is a copy from the day you made the export. A new export takes the place of the lists that are in it, and the others stay. Remove all, in the same window, takes them off the map; in Google Maps nothing changes.\nThe places stay in PM on your computer, and in PM's backups. If you let PM's assistant read this mod's data, it can read them too. While you stream the map, the map service sees which part of it you look at, as always, but not that you saved a place there."
+        "body": "Shows the places you saved in Google Maps: the starred ones, and those in your lists. Google lets no app read them, but it gives them to you as a file. Press Saved places on the map: the window says how to get the file from takeout.google.com, step by step. Choose the .zip there, or a single list out of it.\nAfter that, Saved places turns them on and off, and with more than one list you can choose which to see. Press a dot to see what it is. Find one opens the window again: type a part of a name or of a list, and pick a place to go there.\nTell PM which are yours, in the same window, opens a list in PM with the places you see there. Tick the ones PM should know by name, such as your home: it keeps them on your own list in the Teach tab. Tell PM it's yours, on one place, does it for that one.\nA full dot is exactly there. A ring is about there: Google's lists have no position in them, only a sign for the neighbourhood, so the place is a few hundred metres away as a rule, and up to a few kilometres. A place whose file says nothing of where it is can't be shown, and the window says how many those are.\nIt is a copy from the day you made the export. A new export takes the place of the lists that are in it, and the others stay. Remove all, in the same window, takes them off the map; in Google Maps nothing changes.\nThe places stay in PM on your computer, and in PM's backups. If you let PM's assistant read this mod's data, it can read them too. While you stream the map, the map service sees which part of it you look at, as always, but not that you saved a place there."
       },
       {
         "id": "world-map-credit",

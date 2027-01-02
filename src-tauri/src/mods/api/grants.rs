@@ -789,6 +789,7 @@ mod tests {
             "trips.share",
             "trips.read",
             "places.read",
+            "places.offer",
         ];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
         insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
@@ -814,6 +815,7 @@ mod tests {
             "people.places",
             "map.layers",
             "places.read",
+            "places.offer",
         ];
         let list_asks = [
             "storage",

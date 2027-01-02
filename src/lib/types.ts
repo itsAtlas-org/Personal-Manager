@@ -8112,3 +8112,25 @@ export type FoundPlace =
   | { what: "unknown" }
   /** A position with no town near it, and the exact spot isn't to be kept. */
   | { what: "no_town" };
+
+/** Where a place is that a mod offers: longitude, then latitude. */
+export interface OfferedAt {
+  at: readonly [number, number];
+  exact: OwnPlaceExact;
+}
+
+/** PM's word on a mod's places: one for each, in their order. */
+export interface OfferedViews {
+  /** The list of the world's towns is here. */
+  towns: boolean;
+  /** The town it is in, and what the person calls the one they have there already. */
+  places: { town: string | null; known: string | null }[];
+}
+
+/** One the person ticked, with what they made of it. */
+export interface TickedPlace {
+  name: string;
+  kind: OwnPlaceKind;
+  place: OfferedAt;
+  spot: boolean;
+}
