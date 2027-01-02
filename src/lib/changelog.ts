@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.500.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Developers can measure how well PM's search finds things."],
+  },
+  {
     version: "3.499.0-alpha",
     date: "2027-01-01",
     highlights: [

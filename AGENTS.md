@@ -149,7 +149,8 @@ release remain the open post-v1 work.
     person's, gated by `just document-write-fence`. An edit of a Drive document is kept here first, and
     joined with what was changed there: I-55), `splitter.rs` (structure-aware
     token-sized chunker), `retrieval.rs` (hybrid sqlite-vec KNN + FTS5 fused with Reciprocal
-    Rank Fusion → grounding prompt + citations), `connector_text.rs` (for an answer, the matching
+    Rank Fusion → grounding prompt + citations), `file_search.rs` (one look through the files for an answer,
+    from its words to its passages; Chat, the Focus box and the test bench ask through it), `connector_text.rs` (for an answer, the matching
     passages of the best few connected files, from the text PM keeps or read at their source),
     `kept_text.rs` (what PM keeps of a connected file: nothing, its words, its text; the person chooses,
     INVARIANTS.md I-10), `file_reading.rs` (how a file becomes text: scans, photos, rows of sheets; reading again), `readers.rs` (who made
@@ -820,6 +821,11 @@ folder on purpose. Release builds ignore both and are unaffected.
 
 The DB layer has a self-contained test (`src-tauri/src/db/mod.rs`) that proves
 encryption + vectors + keyword search without a keychain or GUI — keep it green.
+
+A change to what the search finds (a model, a limit, how many passages) is measured first:
+`just search-bench` runs PM's own search with its real models over made-up files in four languages and
+prints how often the right passage is found, beside an earlier run with `--against`. By hand, never in CI.
+How to use it and read it: [tests/search-bench/README.md](tests/search-bench/README.md).
 
 ## Working in a cloud session
 
