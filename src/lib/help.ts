@@ -1737,7 +1737,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-localai-models": {
     title: say("All models"),
     body: say(
-      "Every model PM knows, checked against your computer: whether it fits, its context, memory needed and estimated speed. Speeds are estimates until you use Measure speed, under Your machine. PM can download into Ollama on its usual port; for other servers each model says how. Local models cost nothing per use, so they aren't in Usage & cost.",
+      "Every model PM knows, checked against your computer: whether it fits, its context, memory needed and estimated speed. Speeds are estimates until you use Measure speed, under Your machine. PM can have Ollama, LM Studio (0.4 or newer) or a llama-server started without a model download them; for other servers each model says how. Local models cost nothing per use, so they aren't in Usage & cost.",
     ),
   },
   "settings-localai-downloaded": {

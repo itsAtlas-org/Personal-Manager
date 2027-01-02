@@ -26,6 +26,7 @@ import type {
 } from "../../lib/types";
 import {
   assignPlan,
+  asTag,
   COPY_COLLISIONS,
   isLoopback,
   onDiskHow,
@@ -252,6 +253,8 @@ const recs = (over: Partial<LocalRecommendations> = {}): LocalRecommendations =>
 
 const input = (over: Partial<ReadinessInput> = {}): ReadinessInput => ({
   config: cfg(),
+  // What the tab makes of an Ollama's port without asking it.
+  pullInto: runnerOf((over.config ?? cfg()).base_url) === "Ollama" ? "ollama" : null,
   status: status(),
   served: [],
   servedLoaded: true,
@@ -758,7 +761,7 @@ describe("steps — four, in order, with at most one next", () => {
     expect(server.secondary).toEqual([
       { kind: "connect", url: LMS.url, label: "Connect to LM Studio instead" },
     ]);
-    expect(server.notes).toEqual(["Ollama is the only one PM can download models into for you."]);
+    expect(server.notes).toEqual([]);
     expect(server.setup).toBeNull();
   });
 
@@ -826,13 +829,13 @@ describe("steps — four, in order, with at most one next", () => {
     ).not.toContain("own terms");
   });
 
-  it("step 2 gives every other server the command PM sized, since it can't download into them", () => {
+  it("step 2 gives a server that can't download the command PM sized", () => {
     const on = (base_url: string) => steps(input({ served: [], config: cfg({ base_url }) }))[1];
     const lms = on("http://127.0.0.1:1234");
     expect(lms.action).toBeNull();
     expect(lms.command).toBe(QWEN);
     expect(lms.line).toBe(
-      "PM can't download into LM Studio. In LM Studio's Discover tab, search for the name below, download its Q5_K_M file, then load it.",
+      "PM can have LM Studio download it from its version 0.4 on. With an older one, search for the name below in LM Studio's Discover tab, download its Q5_K_M file, then load it.",
     );
     const llama = on("http://127.0.0.1:8080");
     expect(llama.command).toBe(
@@ -840,10 +843,30 @@ describe("steps — four, in order, with at most one next", () => {
     );
     const other = on("http://127.0.0.1:9000");
     expect(other.line).toBe(
-      `PM can only download into an Ollama on its usual port (11434). Get ${QWEN} at Q5_K_M into your server — with llama-server, that's:`,
+      `PM can't download into your server. Get ${QWEN} at Q5_K_M into it — with llama-server, that's:`,
     );
     expect(other.command).toBe(llama.command);
     expect(other.action).toBeNull();
+  });
+
+  it.each([
+    ["lm_studio", "http://127.0.0.1:1234", "LM Studio"],
+    ["llama_server", "http://127.0.0.1:8080", "llama-server"],
+    // An Ollama on another port says so itself.
+    ["ollama", "http://127.0.0.1:9000", "Ollama"],
+  ] as const)("step 2 downloads with a server that says it can: %s", (pullInto, base_url, name) => {
+    const model = steps(input({ served: [], config: cfg({ base_url }), pullInto }))[1];
+    expect(model.action).toMatchObject({ kind: "download", tag: QWEN_TAG });
+    expect(model.command).toBeNull();
+    expect(model.line).toContain(`Your ${name} fetches it from Hugging Face`);
+  });
+
+  it("knows a file by the name llama-server gives it", () => {
+    const bare = QWEN_TAG.replace("hf.co/", "");
+    expect(asTag(bare)).toBe(QWEN_TAG.toLowerCase());
+    expect(asTag(QWEN_TAG)).toBe(QWEN_TAG.toLowerCase());
+    for (const other of ["gemma3:4b", "qwen/qwen3-8b", "library/a:b/c"])
+      expect(asTag(other)).toBe(other);
   });
 
   it("step 2 says how fast PM expects the pick to reply, and how long an answer takes", () => {

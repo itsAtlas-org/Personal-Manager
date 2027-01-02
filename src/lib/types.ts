@@ -6682,7 +6682,10 @@ export interface LocalTestSnapshot {
   result: LocalTestResult | null;
 }
 
-/** One progress tick from an Ollama model pull (openai_compat.rs PullProgress). */
+/** A server that can be asked to download a model (server_downloads.rs DownloadsInto). */
+export type PullInto = "ollama" | "lm_studio" | "llama_server";
+
+/** One progress tick of a model download (openai_compat.rs PullProgress). */
 export interface PullProgress {
   status: string;
   completed_bytes: number | null;

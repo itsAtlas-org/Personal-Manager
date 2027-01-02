@@ -304,6 +304,7 @@ import type {
   PowerSave,
   PowerSaving,
   PowerScope,
+  PullInto,
   PullProgress,
   PullSnapshot,
   LanguageOptions,
@@ -4871,9 +4872,13 @@ export const cancelLocalMeasure = () => invoke<boolean>("cancel_local_measure");
 export const onLocalLlmStatus = (handler: () => void): Promise<UnlistenFn> =>
   listen("local-llm://status", () => handler());
 
-/** Ask the configured (Ollama) endpoint to download `model` into itself, streaming progress. Only
- *  Ollama has a native pull API — the tab shows a copy-paste command for other runners. PM downloads
- *  nothing itself; this triggers the user's own server to fetch the weights. */
+/** What PM can have the connected server download with, asked of the server itself; null when it can't or
+ *  doesn't answer. */
+export const localServerDownloads = () => invoke<PullInto | null>("local_server_downloads");
+
+/** Ask the connected server to download `model` into itself, streaming progress, if it can
+ *  ({@link localServerDownloads}). PM downloads nothing itself; this triggers the user's own server to fetch
+ *  the weights. */
 export function pullLocalModel(
   model: string,
   onProgress: (event: PullProgress) => void,

@@ -28,6 +28,7 @@ use crate::local_slot::{
     classify_ip, posture_for, EndpointClass, LocalRuntime, PostureVerdict, StopReason,
 };
 use crate::power::{self, PowerReading, PowerSettings, PowerSnapshot};
+use crate::server_downloads::{self, DownloadsInto};
 use crate::{
     better_fit, db, fit, hardware, local_bench, local_catalog, local_disk, local_measure,
     openai_compat, paths, power_source, residency, secrets, AppState,
@@ -865,11 +866,23 @@ pub async fn list_local_llm_models(app: AppHandle) -> Result<Vec<ServedModel>> {
         .collect())
 }
 
-/// Ask the user's own (loopback) Ollama to download `model` into itself, streaming progress on
-/// `on_event`. Ollama is the only local runner PM knows with a native pull API — for LM Studio /
-/// llama-server the tab shows a copy-paste command instead. PM downloads nothing itself and proxies
-/// nothing: this triggers the user's server to fetch the weights. Errors with a friendly message when
-/// no endpoint is configured or the pull fails (e.g. the endpoint isn't Ollama, so `/api/pull` 404s).
+/// What PM can have the connected server download with (`server_downloads.rs`), asked of the server itself.
+/// `None` when it can't, or doesn't answer: then the tab shows the steps instead of a button.
+#[tauri::command]
+pub async fn local_server_downloads(app: AppHandle) -> Result<Option<DownloadsInto>> {
+    crate::local_ai_switch::require_on(&app)?;
+    Ok(match configured_endpoint(&app).await? {
+        Endpoint::Ready(base_url, token) => {
+            server_downloads::downloads_into(&base_url, token.as_ref().map(|s| s.expose())).await
+        }
+        Endpoint::Unconfigured | Endpoint::Refused => None,
+    })
+}
+
+/// Ask the user's own server to download `model` into itself, streaming progress on `on_event`: an Ollama,
+/// an LM Studio or a llama-server that can (`server_downloads.rs`). For any other the tab shows a copy-paste
+/// command instead. PM downloads nothing itself and proxies nothing: this triggers the user's server to fetch
+/// the weights. Errors with a friendly message when no endpoint is configured or the pull fails.
 #[tauri::command]
 pub async fn pull_local_model(
     app: AppHandle,
@@ -884,6 +897,12 @@ pub async fn pull_local_model(
         }
         Endpoint::Refused => return Err(Error::Other(CALL_TIME_REFUSAL.into())),
     };
+    let token = token.as_ref().map(|s| s.expose());
+    // Asked again, because the button may be older than the server. One that doesn't say is asked as an
+    // Ollama, whose own answer then says what is wrong.
+    let into = server_downloads::downloads_into(&base_url, token)
+        .await
+        .unwrap_or(DownloadsInto::Ollama);
     // The job is BACKEND-owned from here: the settings view unmounts on every tab switch, and a
     // pull that lived in component state came back as a re-armed Download button over a server
     // still saturating the connection — one click away from a second concurrent `/api/pull` of the
@@ -901,16 +920,12 @@ pub async fn pull_local_model(
         )));
     };
     let progress_app = app.clone();
-    let pull = openai_compat::pull_ollama_model(
-        &base_url,
-        &model,
-        token.as_ref().map(|s| s.expose()),
-        |p| {
-            progress_app.state::<AppState>().local_ai.update_pull(&p);
-            let _ = on_event.send(p);
-        },
-    );
-    // Cancellation drops the pull future, which aborts the HTTP request — Ollama ties the download
+    let pull = server_downloads::download(into, &base_url, &model, token, |p| {
+        progress_app.state::<AppState>().local_ai.update_pull(&p);
+        let _ = on_event.send(p);
+    });
+    // Cancellation drops the pull future, which aborts the HTTP request. A llama-server is told below, and
+    // an LM Studio goes on with it, which the page says. Ollama ties the download
     // to the request context, so the server-side pull stops too (partial blobs are kept for a
     // resume). A cancel is deliberate, so it lands as Ok with a "cancelled" snapshot, not an error.
     // Switching Local AI off is a cancel too (D7: "stop ai"); raced here as well as sent as one, so
@@ -923,6 +938,9 @@ pub async fn pull_local_model(
             _ = state.local_ai.wait_local_ai_off() => None,
         }
     };
+    if outcome.is_none() {
+        server_downloads::stop(into, &base_url, &model, token).await;
+    }
     // The pull just changed what is on disk, so the cached crawl (#449) is now a lie — and it is
     // cached for the whole process, so without this PM answers its own download with its own
     // pre-download picture until the app restarts. Cleared unconditionally: a pull that dies (or is
@@ -3766,7 +3784,11 @@ fn served_option(
         .then(|| {
             options.iter().find(|o| {
                 o.judged.config.is_some()
-                    && o.tag.as_deref().is_some_and(|t| t.eq_ignore_ascii_case(id))
+                    && o.tag.as_deref().is_some_and(|tag| {
+                        // llama-server lists a file from Hugging Face without the `hf.co/`.
+                        let file = tag.strip_prefix("hf.co/").unwrap_or(tag);
+                        tag.eq_ignore_ascii_case(id) || file.eq_ignore_ascii_case(id)
+                    })
             })
         })
         .flatten();

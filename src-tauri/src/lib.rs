@@ -282,6 +282,7 @@ mod secret;
 #[cfg(test)]
 mod search_bench;
 mod secrets;
+mod server_downloads;
 mod settings;
 mod shared_http;
 mod sidecar;
@@ -2913,6 +2914,7 @@ pub fn run() {
             local_ai::set_local_llm_token,
             local_ai::clear_local_llm_token,
             local_ai::list_local_llm_models,
+            local_ai::local_server_downloads,
             local_ai::pull_local_model,
             local_ai::active_local_pull,
             local_ai::cancel_local_pull,

@@ -40,6 +40,7 @@ const getTrayEnabled = vi.fn();
 const setTrayEnabled = vi.fn();
 const getLocalLlmConfig = vi.fn();
 const listLocalLlmModels = vi.fn();
+const localServerDownloads = vi.fn();
 const localBetterFitNotice = vi.fn();
 const localHardwareScan = vi.fn();
 const localLlmStatus = vi.fn();
@@ -82,6 +83,7 @@ vi.mock("../../lib/ipc", () => ({
   setTrayEnabled: (...a: unknown[]) => setTrayEnabled(...a),
   getLocalLlmConfig: () => getLocalLlmConfig(),
   listLocalLlmModels: () => listLocalLlmModels(),
+  localServerDownloads: () => localServerDownloads(),
   localBetterFitNotice: () => localBetterFitNotice(),
   localHardwareScan: (...a: unknown[]) => localHardwareScan(...a),
   localLlmStatus: () => localLlmStatus(),
@@ -299,6 +301,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   theme.depth = "standard";
   getLocalLlmConfig.mockResolvedValue(cfg({ base_url: null }));
+  localServerDownloads.mockResolvedValue(null);
   listLocalLlmModels.mockResolvedValue([]);
   localModelRecommendations.mockResolvedValue(recs());
   localBetterFitNotice.mockResolvedValue(null);
