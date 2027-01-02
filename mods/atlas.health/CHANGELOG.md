@@ -2,6 +2,11 @@
 
 Health's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.6.0
+
+- What goes with better days, for a year: the activities from Daylio, and longer nights, whose days had a higher mood
+  than others. It names something only with enough days and when it is more than chance, and never says why.
+
 ## 1.5.1
 
 - Its help says where the assistant is allowed to answer about your moods: in Settings, under Assistant.

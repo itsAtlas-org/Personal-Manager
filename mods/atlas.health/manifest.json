@@ -2,7 +2,7 @@
   "id": "atlas.health",
   "name": "Health",
   "description": "Your night and day beside what is usual for you, your steps, sleep, workouts and body figures by week, month and year, and your moods from Daylio, from the services and files you linked in Settings, and beside your trips if you want. It shows what they say and changes nothing.",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "apiVersion": {
     "min": "1.24",
     "target": "1.24"
@@ -92,6 +92,11 @@
         "id": "health-mood",
         "title": "Mood",
         "body": "The moods you logged in Daylio, in your own words for them. Bring them in under Settings, Connectors, Health files. PM logs none itself.\nEvery mood is one of the five steps you gave it, 5 being the best. A day with several entries counts once, as their average. Looking at a year, each dot is a month's average day.\nLooking at one day, its entries are there with their activities and notes. Looking at a month or a year, you see how often you logged each mood, and how the weekdays differ once 14 days have one. The lower the step, the fainter its colour.\nPM says nothing about why a day was how it was, and no AI model reads your moods unless you allow the assistant that in Settings. It never gets your notes."
+      },
+      {
+        "id": "health-goes-with",
+        "title": "What goes with better days",
+        "body": "Looking at a year: the activities you logged whose days had a higher mood than other days, and whether a longer night came before better days. It reads that year and the one before.\nPM names something only from 14 days with it and 14 without, when the two differ by more than chance and by at least 0.2 steps. The more things it looks at, the surer it has to be. Days are compared within their own month, so a good summer isn't put down to what you did that summer. A day without any activity isn't counted.\nIt says what goes together, not why, and doesn't list what goes with lower days."
       },
       {
         "id": "health-workouts",

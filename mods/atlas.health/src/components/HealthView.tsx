@@ -25,6 +25,7 @@ import { colourVars } from "../health/palette";
 import type { HealthStore } from "../health/store";
 import { figureName, figureText, placed, sourceName, timeText } from "../health/words";
 import { AwayAndHome, Trips } from "./Away";
+import { BetterDays } from "./BetterDays";
 import { BodyCard, type Measured } from "./Body";
 import { DayView } from "./DayView";
 import { Figures, type Looked } from "./Figures";
@@ -272,6 +273,9 @@ export function HealthView({ store }: { store: HealthStore }) {
               <Moods look={look} lines={3} />
             </div>
             {answer.span !== "week" && <MoodSpread look={look} />}
+            {answer.span === "year" && (
+              <BetterDays answer={said} from={before.from} to={of.to} as={as} />
+            )}
             {as === "table" ? (
               <Figures
                 title={say("Body")}

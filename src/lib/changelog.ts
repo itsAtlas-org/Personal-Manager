@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.513.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health shows what goes with your better days: activities from Daylio, and longer nights. It names something only when it is more than chance.",
+    ],
+  },
+  {
     version: "3.512.0-alpha",
     date: "2027-01-01",
     highlights: [
