@@ -29,6 +29,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 import zipfile
@@ -983,17 +984,140 @@ class FastembedCacheCaseTest(unittest.TestCase):
         fake.TextEmbedding = TextEmbedding
         seen = {}
 
-        def loader(model, custom):
+        def loader(*_which):
             seen["adopted"] = os.path.isdir(os.path.join(cache, self.NEW))
 
         with (
             mock.patch.dict(sys.modules, {"fastembed": fake}),
             mock.patch.object(S, "_MODELS_DIR", self.root),
             mock.patch.object(S, "get_embedder", loader),
-            mock.patch.object(S, "get_tokenizer", lambda model, custom: None),
+            mock.patch.object(S, "get_tokenizer", lambda *_which: None),
         ):
             S._ensure_model("embed", {})
         self.assertTrue(seen["adopted"])
+
+
+class CheckedModelTest(unittest.TestCase):
+    """PM loads a search model only from files it has compared with their checksums (#1736)."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = folder.name
+        for patch in (
+            mock.patch.object(S, "_MODELS_DIR", self.root),
+            mock.patch.object(S, "_OFFLINE", False),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.texts = {"onnx/model.onnx": b"the weights", "tokenizer.json": b"{}"}
+        self.hub = {
+            "repo": "Someone/a-model",
+            "revision": "a" * 40,
+            "files": [
+                {"name": name, "bytes": len(text), "sha256": hashlib.sha256(text).hexdigest()}
+                for name, text in self.texts.items()
+            ],
+        }
+        self.repo = os.path.join(self.root, "fastembed", "models--Someone--a-model")
+        self.asked = []
+        self.served = dict(self.texts)
+
+    def put(self, revision, texts, repo=None):
+        for name, text in texts.items():
+            path = os.path.join(repo or self.repo, "snapshots", revision, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(text)
+
+    def download(self, repo, name, revision, cache_dir):
+        """Hugging Face's own function keeps what is there already."""
+        path = os.path.join(self.repo, "snapshots", revision, name)
+        self.assertEqual(
+            (repo, cache_dir), ("Someone/a-model", os.path.join(self.root, "fastembed"))
+        )
+        if not os.path.exists(path):
+            self.asked.append(name)
+            self.put(revision, {name: self.served[name]})
+        return path
+
+    def fetch(self):
+        hub = types.SimpleNamespace(hf_hub_download=self.download)
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
+            return S._fetch_checked(self.hub)
+
+    def test_a_download_is_compared_and_then_loaded_from(self):
+        self.assertIsNone(S._checked_folder(self.hub))
+        folder = self.fetch()
+        self.assertEqual(sorted(self.asked), sorted(self.texts))
+        self.assertEqual(S._checked_folder(self.hub), folder)
+        self.assertEqual(S._model_path_kwargs(None, self.hub), {"specific_model_path": folder})
+
+    def test_a_file_that_differs_is_deleted_and_never_loaded(self):
+        # The same length, so only the checksum can tell.
+        self.served["onnx/model.onnx"] = b"THE WEIGHTS"
+        with self.assertRaisesRegex(ValueError, "not the file PM knows"):
+            self.fetch()
+        self.assertIsNone(S._checked_folder(self.hub))
+        path = os.path.join(self.repo, "snapshots", self.hub["revision"], "onnx/model.onnx")
+        self.assertFalse(os.path.exists(path))
+
+        # Not downloaded again for every search, and again an hour later.
+        self.asked.clear()
+        with self.assertRaisesRegex(ValueError, "not the file PM knows"):
+            self.fetch()
+        self.assertEqual(self.asked, [])
+        self.served = dict(self.texts)
+        then = time.time() - S._REFUSED_FOR - 1
+        os.utime(os.path.join(self.repo, S._REFUSED_NOTE), (then, then))
+        self.fetch()
+        self.assertIn("onnx/model.onnx", self.asked)
+
+    def test_a_model_that_is_here_already_is_checked_and_not_downloaded_again(self):
+        # Fetched by an older PM: whatever commit was the newest then, and another spelling.
+        old = self.repo.replace("Someone", "someone")
+        self.put("b" * 40, self.texts, old)
+        self.assertEqual(self.fetch(), os.path.join(self.repo, "snapshots", "b" * 40))
+        self.assertEqual(self.asked, [])
+
+    def test_of_a_broken_model_only_the_broken_file_is_downloaded(self):
+        self.put("a" * 40, {**self.texts, "onnx/model.onnx": b"THE WEIGHTS"})
+        self.fetch()
+        self.assertEqual(self.asked, ["onnx/model.onnx"])
+
+    @unittest.skipIf(os.name == "nt", "links need a right there")
+    def test_what_a_wrong_file_links_to_goes_too(self):
+        # Or Hugging Face's cache would link to the same bytes again.
+        self.put("a" * 40, self.texts)
+        path = os.path.join(self.repo, "snapshots", "a" * 40, "onnx/model.onnx")
+        blob = os.path.join(self.repo, "blobs", "c0ffee")
+        os.makedirs(os.path.dirname(blob))
+        with open(blob, "wb") as f:
+            f.write(b"THE WEIGHTS")
+        os.remove(path)
+        os.symlink(blob, path)
+        self.fetch()
+        self.assertFalse(os.path.exists(blob))
+
+    def test_offline_an_unchecked_model_is_a_miss(self):
+        self.put("a" * 40, self.texts)
+        with mock.patch.object(S, "_OFFLINE", True), self.assertRaises(S.ModelNotCached):
+            S._model_path_kwargs(None, self.hub)
+
+    def test_a_note_for_other_checksums_or_another_size_counts_for_nothing(self):
+        folder = self.fetch()
+        other = json.loads(json.dumps(self.hub))
+        other["files"][0]["sha256"] = "0" * 64
+        self.assertIsNone(S._checked_folder(other))
+        with open(os.path.join(folder, "tokenizer.json"), "ab") as f:
+            f.write(b" ")
+        self.assertIsNone(S._checked_folder(self.hub))
+
+    def test_a_note_cannot_lead_out_of_the_models_folder(self):
+        self.fetch()
+        with open(os.path.join(self.repo, S._CHECKED_NOTE), "w", encoding="utf-8") as f:
+            json.dump({"folder": "../../elsewhere", "files": S._sums(self.hub)}, f)
+        self.assertIsNone(S._checked_folder(self.hub))
 
 
 class SpreadsheetTest(unittest.TestCase):
