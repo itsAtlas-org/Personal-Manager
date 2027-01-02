@@ -45,6 +45,12 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 1
 
+# PM's own crate in more, smaller pieces than the 16 Cargo makes of it. With its tests it is one crate, and
+# compiling that took more than the 15 GB of memory a computer like CI's has (2 January 2027). Releases are
+# built by the profile below and don't change.
+[profile.dev.package.pm]
+codegen-units = 256
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
