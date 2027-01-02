@@ -45,6 +45,7 @@ vi.mock("../lib/ipc", () => {
     undoReview,
     entriesWaiting,
     listDocuments,
+    listDocumentDrafts: async () => ({ store: "here", drafts: [] }),
     listProjects,
     proposeMetadata,
     sidecarStatus: vi.fn(async () => ({ state: "ready" })),

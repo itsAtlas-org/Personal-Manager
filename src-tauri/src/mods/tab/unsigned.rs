@@ -202,6 +202,7 @@ pub fn screen(
         nav_tab: m.contributions.nav_tab.clone(),
         calendar_overlay: m.contributions.calendar_overlay.clone(),
         focus_panel: m.contributions.focus_panel.clone(),
+        assistant_things: m.contributions.assistant_things.clone(),
         voice_input: m.contributions.voice_input,
         voice_meetings: m.contributions.voice_meetings,
         widening: Vec::new(),

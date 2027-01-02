@@ -234,7 +234,7 @@ const LICENCE: ReadonlySet<string> = new Set(["summary"]);
 
 /** What a mod's maker writes in its manifest, by the names PM's page gets it under. */
 const OF_MOD = new Set(
-  "name description why title body navTab calendarOverlay focusPanel".split(" "),
+  "name description why title body navTab calendarOverlay focusPanel assistantThings".split(" "),
 );
 
 /** Only these are translated here: PM can't speak for a mod somebody else made, and a name of theirs that

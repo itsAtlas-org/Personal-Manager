@@ -6,7 +6,7 @@
 // longer reloads over the warnings and parked mods the switch reports (the switch's warnings used to
 // be dropped altogether).
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RestoredMod, RestoreSummary, SwitchOutcome } from "../../lib/types";
@@ -173,11 +173,14 @@ describe("RestoredVaultCard", () => {
     shown.session.setPlain("Not saved");
 
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    // Writing the text down is tried first, and here it can't be.
+    await act(async () => {});
     expect(reload).not.toHaveBeenCalled();
     // Keep editing: the question goes and nothing reloads.
     answerUnsavedAsk(false);
     expect(reload).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await act(async () => {});
     answerUnsavedAsk(true);
     expect(reload).toHaveBeenCalledTimes(1);
   });

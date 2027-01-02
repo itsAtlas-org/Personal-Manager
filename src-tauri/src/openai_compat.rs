@@ -115,7 +115,7 @@ fn on_this_computer() -> reqwest::redirect::Policy {
 /// (This comment previously asserted a pre-call check that six of the seven paths through this
 /// module did not in fact perform. Keep it true: a false invariant comment is how that gap stayed
 /// invisible.)
-fn client_for(base_url: &str) -> &'static reqwest::Client {
+pub(crate) fn client_for(base_url: &str) -> &'static reqwest::Client {
     if host_is_loopback_literal(base_url) {
         &LOCAL_HTTP_LOOPBACK
     } else {
@@ -151,7 +151,7 @@ pub(crate) fn host_is_loopback_literal(base_url: &str) -> bool {
 // line so a malicious/runaway local endpoint can't grow memory without limit. Same caps as the
 // cloud arm; both sit far above any real reply.
 const MAX_REPLY_BYTES: usize = 8 * 1024 * 1024;
-const MAX_SSE_LINE_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_SSE_LINE_BYTES: usize = 2 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------------------------
 // Typed failures — classified structurally AT THIS LAYER so no caller ever string-matches later.
@@ -217,7 +217,7 @@ pub struct LocalFailure {
 }
 
 impl LocalFailure {
-    fn new(kind: LocalFailKind, detail: impl Into<String>) -> Self {
+    pub(crate) fn new(kind: LocalFailKind, detail: impl Into<String>) -> Self {
         Self {
             kind,
             detail: detail.into(),
@@ -257,7 +257,7 @@ fn body_looks_like_loading(body: &str) -> bool {
 /// Display appends the whole URL. Routed through the central `From<reqwest::Error>` so this
 /// bypass can never drift from it, then Displaying the inner error alone to keep the historical
 /// detail wording (no `network error:` prefix in a local-failure detail).
-fn redacted_transport_detail(e: reqwest::Error) -> String {
+pub(crate) fn redacted_transport_detail(e: reqwest::Error) -> String {
     match crate::error::Error::from(e) {
         crate::error::Error::Http(redacted) => redacted.to_string(),
         // Unreachable — the conversion always yields `Http`. Defensive, not a fallback.
@@ -273,7 +273,7 @@ fn redacted_transport_detail(e: reqwest::Error) -> String {
 /// packets). It is asked about first: only a reply that was too slow may count against background
 /// work alone (`LocalRuntime::record_background_failure`), a host nobody can reach is down for chat
 /// as well.
-fn classify_send_error(e: &reqwest::Error) -> LocalFailKind {
+pub(crate) fn classify_send_error(e: &reqwest::Error) -> LocalFailKind {
     if e.is_timeout() && !e.is_connect() {
         LocalFailKind::Timeout
     } else {
@@ -663,6 +663,16 @@ pub fn is_models_list(value: &serde_json::Value) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether the server has all of a listed model. llama-server also lists one that it is still downloading, and
+/// one whose download was stopped half way (b13665), and can't answer with either.
+fn is_all_there(model: &serde_json::Value) -> bool {
+    let status = model.get("status").and_then(|s| s.get("value"));
+    !matches!(
+        status.and_then(serde_json::Value::as_str),
+        Some("downloading" | "incomplete")
+    )
+}
+
 /// The model ids from a `/v1/models` body, in order (empty if the shape is unexpected).
 pub fn models_from_list(value: &serde_json::Value) -> Vec<String> {
     value
@@ -670,6 +680,7 @@ pub fn models_from_list(value: &serde_json::Value) -> Vec<String> {
         .and_then(|d| d.as_array())
         .map(|arr| {
             arr.iter()
+                .filter(|m| is_all_there(m))
                 .filter_map(|m| m.get("id").and_then(|i| i.as_str()).map(str::to_string))
                 .collect()
         })
@@ -999,6 +1010,30 @@ async fn post_chat(
 }
 
 // --- releasing the GPU (#786 item 8) ------------------------------------------------------------
+
+/// Hand a request of the person's phone to this server as it is (`linked/lend.rs`, which says what it may
+/// be), and the answer back before its body was read.
+pub(crate) async fn forward(
+    base_url: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<String>,
+) -> reqwest::Result<reqwest::Response> {
+    let url = format!("{base_url}{path}");
+    let mut req = match body {
+        Some(body) => client_for(base_url)
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body),
+        None => client_for(base_url)
+            .get(url)
+            .timeout(tunables::PROBE_TIMEOUT),
+    };
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    req.send().await
+}
 
 /// Build the body that asks Ollama to drop a model from memory, and nothing else.
 ///
@@ -1400,7 +1435,7 @@ async fn probe_with(
     Ok(models_from_list(&value))
 }
 
-/// One progress tick from an Ollama `/api/pull` stream.
+/// One progress tick of a download: from an Ollama `/api/pull` stream, or `server_downloads.rs` for the others.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct PullProgress {
     /// Ollama's status line for this tick ("pulling manifest", "downloading", "verifying sha256",
@@ -1413,9 +1448,8 @@ pub struct PullProgress {
     pub done: bool,
 }
 
-/// Ask an Ollama server to download `model` into itself, streaming progress. Ollama is the only local
-/// runner PM knows with a native pull API (LM Studio / llama-server have none — the tab shows a
-/// copy-paste command for those). PM downloads NOTHING itself and proxies nothing: this asks the
+/// Ask an Ollama server to download `model` into itself, streaming progress. The other servers are asked in
+/// `server_downloads.rs`. PM downloads NOTHING itself and proxies nothing: this asks the
 /// user's own server to fetch the weights from wherever it is configured to. `base_url` is the
 /// normalised endpoint (no `/v1`); Ollama's native route is `{base_url}/api/pull`.
 pub async fn pull_ollama_model<F>(
@@ -2861,6 +2895,21 @@ mod tests {
         .unwrap();
         let tags = tags_from_json(&body).expect("a tags listing");
         assert!(tags.iter().all(|t| t.parameter_size_b.is_none()));
+    }
+
+    #[test]
+    fn what_llama_server_has_only_half_of_is_not_a_model_to_use() {
+        let list = serde_json::json!({ "object": "list", "data": [
+            { "id": "a/Whole-GGUF:Q8_0", "status": { "value": "unloaded" } },
+            { "id": "a/Stopped-GGUF:Q8_0", "status": { "value": "incomplete" } },
+            { "id": "a/Coming-GGUF:Q8_0", "status": { "value": "downloading" } },
+            { "id": "a/Running-GGUF:Q8_0", "status": { "value": "loaded" } },
+            { "id": "another-server" },
+        ] });
+        assert_eq!(
+            models_from_list(&list),
+            ["a/Whole-GGUF:Q8_0", "a/Running-GGUF:Q8_0", "another-server"]
+        );
     }
 
     #[test]

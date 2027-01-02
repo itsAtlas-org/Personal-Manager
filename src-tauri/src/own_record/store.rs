@@ -22,7 +22,7 @@ const EVENTS_MOST: i64 = 50_000;
 
 /// Write a run and what happened in it. `cut` is the run before, when it stopped without closing: it may never
 /// have reached the store itself.
-pub(super) fn write(
+pub(crate) fn write(
     conn: &Connection,
     install: &str,
     run: &last_run::Run,
@@ -211,7 +211,7 @@ pub(crate) fn sums(conn: &Connection, install: &str) -> Result<Sums> {
     })
 }
 
-pub(super) struct RunRow {
+pub(crate) struct RunRow {
     pub id: i64,
     pub began: i64,
     pub version: String,
@@ -222,7 +222,7 @@ pub(super) struct RunRow {
 }
 
 /// The runs that began or had something happen since `from`, the newest first.
-pub(super) fn runs(conn: &Connection, install: &str, from: i64) -> Result<Vec<RunRow>> {
+pub(crate) fn runs(conn: &Connection, install: &str, from: i64) -> Result<Vec<RunRow>> {
     let mut stmt = conn.prepare(
         "SELECT id, began, version, system, ready_ms, ended, ending FROM record_runs r \
           WHERE install = ?1 AND (began >= ?2 OR ended >= ?2 OR ending = 'open' \
@@ -244,7 +244,7 @@ pub(super) fn runs(conn: &Connection, install: &str, from: i64) -> Result<Vec<Ru
 }
 
 /// One thing that happened, all its times together.
-pub(super) struct Group {
+pub(crate) struct Group {
     pub what: String,
     pub place: String,
     pub screen: String,
@@ -258,7 +258,7 @@ pub(super) struct Group {
 }
 
 /// What happened of one kind since `from`, the most often first.
-pub(super) fn groups(
+pub(crate) fn groups(
     conn: &Connection,
     install: &str,
     kind: Kind,

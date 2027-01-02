@@ -12,7 +12,7 @@ import { useModRows } from "../lib/modRows";
 import type { ModView } from "../lib/nav";
 import { openTarget } from "../lib/targets";
 import type { AssistantProposed, FocusStripLine } from "../lib/types";
-import { AssistantAsk } from "./assistant/AssistantAsk";
+import { ChangePrompt } from "./assistant/ChangePrompt";
 import { ModName } from "./mods/ModName";
 import { UndoStrip, useUndoNotices } from "./people/UndoStrip";
 import { Button, Callout } from "./ui";
@@ -181,7 +181,9 @@ function Strip({
         </div>
       )}
       {asked && (
-        <AssistantAsk key={asked.entries[0].id} proposed={asked} onDone={() => setAsked(null)} />
+        <div className="mt-2">
+          <ChangePrompt key={asked.entries[0].id} proposed={asked} onDone={() => setAsked(null)} />
+        </div>
       )}
       {(error ?? opener.error) && (
         <Callout as="p" className="mt-2">

@@ -3,11 +3,10 @@
 
 // The one document being edited (#1135): its text, what was last saved, and every write.
 //
-// It lives outside React on purpose. What someone has typed is only here until they save (there are no
-// drafts on disk), so nothing that takes the page down may take it too: the vault being handed to another
-// account unmounts everything in App, and the editor finds the same session, undo and all, when it comes
-// back. A reload or a quit does lose it, which is why both ask first (shown.ts). A page that has frozen
-// can't be asked: PM reloads it and what wasn't saved is gone (`mods::watchdog`).
+// It lives outside React on purpose: another tab, or the vault being handed to another account, unmounts
+// what is on screen, and the editor finds the same session, undo and all, when it comes back. What was typed
+// and not saved is on disk a moment later too (drafts.ts), so a reload, a quit or a page that froze loses at
+// most the last second. What opens it again is `resume`.
 
 import type { EditorState, Transaction } from "prosemirror-state";
 import type { Node as PMNode } from "prosemirror-model";
@@ -19,12 +18,14 @@ import {
   documentEditText,
   ensureSidecar,
   getDocument,
+  joinDocumentText,
   saveDocumentText,
   setDocumentMetadata,
   sidecarStatus,
 } from "../ipc";
 import type {
   Document,
+  DocumentDraft,
   DocumentEdit,
   DocumentEditPolicy,
   DocumentElsewhere,
@@ -35,6 +36,7 @@ import type {
 import { type Written, writeChecked } from "./check";
 import { withoutFile } from "./connectedPage";
 import { editorState, type PageKind } from "./editing";
+import { bringTo } from "./bring";
 import { keptWords } from "./keptEdit";
 import { byteLength, hasHeavyBlock, MAX_TEXT_BYTES, openRich, tooLongFor } from "./open";
 import type { Source } from "./parse";
@@ -93,6 +95,12 @@ export interface ElsewhereFile {
   save: (page: PMNode, anyway: boolean, typedAt: number) => Promise<ElsewhereSaved>;
   /** The file as it is now, for "Reload". */
   read: () => Promise<PMNode>;
+  /** Names the version the next save is made on. */
+  readonly mark: string;
+  /** The page as a draft has it, which only the same version can take back, or null for one the file can't
+   *  hold; and back again. */
+  toDraft: (page: PMNode) => string | null;
+  fromDraft: (written: string) => PMNode;
 }
 
 export type ElsewhereSaved =
@@ -191,11 +199,25 @@ function cannotSay(block: PMNode): string {
   );
 }
 
+/** A page of a file that lives elsewhere, as Markdown: its words, and the formatting that can say. */
+export const pageAsText = (page: PMNode): string =>
+  serializeMarkdown(S.nodes.doc.create(null, withoutFile(page.content)), null);
+
+const CHANGED_SINCE = say(
+  "This document was changed after you typed this. Save as keeps yours as a document of its own. Reload shows the document as it is now.",
+);
+
 let sessions = 0;
 
 export class DocumentSession {
   /** Tells one session from another on screen: a new document has no id. */
   readonly key = ++sessions;
+  /** What its draft is called on disk. */
+  draftId: string = crypto.randomUUID();
+  /** It was opened with what somebody typed before and didn't save. */
+  resumed = false;
+  /** Why what was typed isn't in the document it was typed in. */
+  why: string | null = null;
   /** The document in PM, or null for a new one that hasn't been saved. */
   id: number | null = null;
   title = "";
@@ -249,6 +271,8 @@ export class DocumentSession {
   /** What was saved on this computer and isn't where the file lives yet. */
   private kept: { page: PMNode | string; text: string; typedAt: number } | null = null;
   private sendsAgain: ReturnType<typeof setTimeout> | undefined;
+  /** What came from the original while nothing could be taken over. */
+  private behind = false;
   /** It is on its way again. A save waits for it. */
   private sending: Promise<void> | null = null;
   private listeners = new Set<() => void>();
@@ -287,6 +311,62 @@ export class DocumentSession {
     return s;
   }
 
+  // --- what is kept of it before it is saved (drafts.ts) ---
+
+  /** Names the version of the document this is typed on. */
+  get mark(): string | null {
+    return this.file?.mark ?? this.base;
+  }
+
+  /** What was typed, whole. Whether Markdown can say what the page shows is a save's question: here the
+   *  words count. */
+  draft(): DocumentDraft {
+    const { rich, file } = this;
+    const page = rich && file ? file.toDraft(rich.state.doc) : null;
+    const text = () => {
+      if (!rich) return this.plain;
+      if (file) return pageAsText(rich.state.doc);
+      return serializeMarkdown(rich.state.doc, rich.source);
+    };
+    return {
+      id: this.draftId,
+      document_id: this.id,
+      title: this.shownTitle,
+      renamed: this.id == null ? this.typedTitle.trim() !== "" : this.renamed,
+      project: this.id == null || this.refiled ? this.project : null,
+      form: page == null ? "text" : "page",
+      mark: this.mark,
+      body: page ?? text(),
+    };
+  }
+
+  /** Put back what was typed and not saved. False, with nothing changed, when it is a page of a version
+   *  the file doesn't have any more. */
+  resume(draft: DocumentDraft): boolean {
+    const old = this.id != null && draft.mark !== this.mark;
+    if (this.file && (old || draft.form !== "page")) return false;
+    this.draftId = draft.id;
+    if (draft.renamed && !this.namedElsewhere) this.typedTitle = draft.title;
+    if (draft.project != null) this.project = draft.project;
+    if (this.file) {
+      const page = this.file.fromDraft(draft.body);
+      this.rich = { state: editorState(page, this.file.kind ?? { markdown: false }), source: null };
+    } else {
+      this.plain = draft.body;
+      this.rich = this.aside = null;
+      this.showRich();
+      this.measure();
+      if (old && this.textDirty()) {
+        // The next save is refused, as it is when the document changes while it is open.
+        this.base = draft.mark;
+        this.notice = { kind: "refused", because: "stale", text: CHANGED_SINCE };
+      }
+    }
+    this.resumed = this.dirty();
+    this.changed();
+    return true;
+  }
+
   /** The file lives elsewhere, and there is no Markdown of it. */
   get elsewhere(): boolean {
     return this.file != null;
@@ -300,6 +380,11 @@ export class DocumentSession {
   /** Plain text, which has no formatting to show. */
   get onlyText(): boolean {
     return !!this.store?.onlyText;
+  }
+
+  /** One of PM's own documents, which has its pictures in the vault beside it. */
+  get holdsPictures(): boolean {
+    return !this.namedElsewhere;
   }
 
   /** Something to know about the file while it is open. */
@@ -386,10 +471,7 @@ export class DocumentSession {
     if (!page) return { text: this.plain, misread: null };
     const { doc, source } = page;
     // Only to copy it: a save hands over the page itself.
-    if (!source) {
-      const words = S.nodes.doc.create(null, withoutFile(doc.content));
-      return { text: serializeMarkdown(words, null), misread: null };
-    }
+    if (!source) return { text: pageAsText(doc), misread: null };
     if (this.wrote?.doc !== doc || this.wrote.source !== source) {
       let written: Written;
       try {
@@ -582,8 +664,8 @@ export class DocumentSession {
 
   /** Save the document, with the title and the project in the boxes: over itself, or as the new document
    *  it is. What is typed while it is on its way stays unsaved. `anyway` is the answer to a `misread`
-   *  notice. */
-  async save(anyway = false): Promise<void> {
+   *  notice, and `again` that it was made on what came from the original already. */
+  async save(anyway = false, again = false): Promise<void> {
     if (!this.canSave || this.saving || this.reloading) return;
     if (this.tooLong || this.nameTooLong) return;
     if (this.sending) {
@@ -625,6 +707,11 @@ export class DocumentSession {
           : renamed
             ? saveDocumentText(id, this.base ?? "", text, title.trim())
             : saveDocumentText(id, this.base ?? "", text));
+        if (done.status === "refused" && done.because === "stale" && !this.store && !again) {
+          // Its original was changed meanwhile, and PM's text with it.
+          this.saving = null;
+          if (await this.catchUp()) return this.save(anyway, true);
+        }
         if (done.status === "refused") {
           this.notice = this.refusal(done);
           this.saving = null;
@@ -645,6 +732,55 @@ export class DocumentSession {
       this.notice = { kind: "failed", text: errorWords(e) };
     }
     this.saving = null;
+    this.changed();
+    if (this.behind) void this.catchUp();
+  }
+
+  /** PM's text was changed by what came from the document's original. Whether that is in what is shown now,
+   *  beside what was typed since. */
+  async catchUp(): Promise<boolean> {
+    this.behind = false;
+    if (this.id == null || this.namedElsewhere) return false;
+    try {
+      // Somebody types while it is asked.
+      for (let n = 0; n < 5; n++) {
+        if (this.saving || this.reloading) {
+          this.behind = true;
+          return false;
+        }
+        const [was, mine, base] = [this.savedText, this.text(), this.base];
+        const got = await joinDocumentText(this.id, was, mine);
+        if (!got || got.base_hash === base) return false;
+        if (this.saving || this.base !== base || this.text() !== mine) continue;
+        this.bring(got.text, got.saved, got.base_hash);
+        return true;
+      }
+    } catch {
+      // The next save says what is wrong.
+    }
+    return false;
+  }
+
+  /** Show `text`, of which `saved` is saved, with the cursor and Undo where they were. */
+  private bring(text: string, saved: string, base: string): void {
+    const rich = this.rich;
+    this.base = base;
+    this.savedText = saved;
+    this.aside = null;
+    const before = this.text();
+    if (text === before) {
+      if (rich) this.compareWith(rich.state.doc);
+    } else {
+      this.plain = text;
+      const parsed = rich && openRich(text);
+      const state = parsed && bringTo(rich.state, parsed);
+      if (state) {
+        this.plainOnly = null;
+        this.rich = { state, source: parsed.source };
+        this.compareWith(state.doc);
+      } else if (rich) this.showRich();
+    }
+    this.measure();
     this.changed();
   }
 

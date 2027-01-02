@@ -9,6 +9,7 @@ import { Button, Callout, ConfirmDialog, Dialog, Input } from "../../../../src/k
 import { formatNumber } from "../../../../src/kit/lib/format";
 import { sayCount, say } from "../../../../src/kit/lib/words";
 import { PLACES_MOST, SavedError, listName, readSaved, type SavedPlace } from "../lib/saved";
+import { OFFERED_MOST, offerSaved } from "../lib/offer";
 import type { MapStore } from "../lib/store";
 import { ROWS_AT_ONCE, onArrows } from "./PlaceList";
 import { savedName } from "./SavedCard";
@@ -80,9 +81,11 @@ function HowTo() {
 function Finder({
   places,
   onPick,
+  onOffer,
 }: {
   places: readonly SavedPlace[];
   onPick: (n: number) => void;
+  onOffer: (places: readonly SavedPlace[]) => void;
 }) {
   const [wanted, setWanted] = useState("");
   const [most, setMost] = useState(ROWS_AT_ONCE);
@@ -119,6 +122,21 @@ function Finder({
           ? say("None of your saved places has that in its name.")
           : sayCount(found.length, "{n} place", "{n} places", { n: formatNumber(found.length) })}
       </p>
+      {found.length > 0 && (
+        <div className="space-y-1">
+          <Button size="sm" onClick={() => onOffer(found.map(({ one }) => one))}>
+            {say("Tell PM which are yours")}
+          </Button>
+          <p className="text-xs">
+            {found.length > OFFERED_MOST
+              ? say(
+                  "PM shows the first {most} of them, and you tick the ones it should know by name. Search for fewer to see the others.",
+                  { most: formatNumber(OFFERED_MOST) },
+                )
+              : say("PM shows these, and you tick the ones it should know by name.")}
+          </p>
+        </div>
+      )}
       <ul className="flex flex-col" onKeyDown={onArrows} onFocus={onFocus}>
         {rows.map(({ one, n }, at) => (
           <li key={n}>
@@ -185,6 +203,11 @@ export function SavedDialog({
       setStage({ is: "problem", text: error instanceof SavedError ? error.message : text });
     }
   };
+  /** PM's window opens over this one. */
+  const offer = async (some: readonly SavedPlace[]) => {
+    const text = await offerSaved(some);
+    if (isOpen.current) setStage(text === null ? { is: "idle" } : { is: "problem", text });
+  };
   const remove = async () => {
     setStage({ is: "busy" });
     try {
@@ -240,7 +263,11 @@ export function SavedDialog({
           {stage.is === "problem" && <Callout tone="danger">{stage.text}</Callout>}
           {stage.is === "done" && <Done {...stage} />}
         </div>
-        {places.length > 0 ? <Finder places={places} onPick={onPick} /> : <HowTo />}
+        {places.length > 0 ? (
+          <Finder places={places} onPick={onPick} onOffer={(some) => void offer(some)} />
+        ) : (
+          <HowTo />
+        )}
       </div>
       <ConfirmDialog
         open={isRemoving}

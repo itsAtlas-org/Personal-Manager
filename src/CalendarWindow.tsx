@@ -10,7 +10,8 @@
 // window showing one tab. `main.tsx` branches on `?window=calendar` and mounts this instead.
 //
 // What it keeps from App, because the Calendar relies on it:
-//   - Its own gate. It shows nothing while PM is locked, the vault is waiting for its passphrase or
+//   - Its own gate for what is so when it opens; PM locking itself later covers it as the main window
+//     (AppLockCover in main.tsx). It shows nothing while PM is locked, the vault is waiting for its passphrase or
 //     another profile holds a shared vault (the curtain), and it follows the curtain while open. The
 //     backend also refuses to open it while locked (`popout::open`).
 //   - The stored preferences (`storedPrefs`): hidden calendars and Runway windows live in the
@@ -33,6 +34,7 @@ import {
   vaultLockStatus,
   vaultStatus,
 } from "./lib/ipc";
+import { whenAppOpens } from "./lib/appLock";
 import { forgetAllDrafts } from "./lib/meetingDrafts";
 import { followStoredPrefs, hydrateStoredPrefs } from "./lib/storedPrefs";
 import { subscribeUntilCleanup } from "./lib/subscribe";
@@ -75,6 +77,7 @@ export default function CalendarWindow() {
       // Another profile took the shared vault: the store closed under this window too.
       subscribeUntilCleanup(() => onVaultCurtain(() => setGate("curtain"))),
       subscribeUntilCleanup(() => onVaultAcquired(() => void check())),
+      whenAppOpens(() => void check()),
     ];
     return () => offs.forEach((off) => off());
   }, [check]);

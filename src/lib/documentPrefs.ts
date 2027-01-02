@@ -87,3 +87,23 @@ export function writeShowArchived(on: boolean): void {
     /* best-effort — a private-mode / quota failure just means it won't persist */
   }
 }
+
+// Whether the person has answered PM's one offer of the list of towns for their photos. Theirs at this
+// machine, like the list itself.
+export const PHOTO_TOWNS_KEY = "pm.documents.photoTownsAnswered";
+
+export function readPhotoTownsAnswered(): boolean {
+  try {
+    return localStorage.getItem(PHOTO_TOWNS_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function writePhotoTownsAnswered(): void {
+  try {
+    localStorage.setItem(PHOTO_TOWNS_KEY, "true");
+  } catch {
+    /* best-effort: it is offered again then */
+  }
+}

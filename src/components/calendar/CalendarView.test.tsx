@@ -51,6 +51,8 @@ const ipc = vi.hoisted(() => ({
   moveMilestone: vi.fn(),
   calendarOverlays: vi.fn(),
   calendarBirthdays: vi.fn(),
+  moodDays: vi.fn(),
+  onHealthChanged: vi.fn(),
   onCalendarOverlaysChanged: vi.fn(),
   getPref: vi.fn(),
   setPref: vi.fn(),
@@ -103,6 +105,8 @@ const ipc = vi.hoisted(() => ({
   reorderTasks: vi.fn(),
   changeTaskStatus: vi.fn(),
   addTask: vi.fn(),
+  changePeopleOnTask: vi.fn(),
+  peopleOnTasks: vi.fn(async () => ({})),
   updateTask: vi.fn(),
   deleteTask: vi.fn(),
   addTaskStack: vi.fn(),
@@ -363,6 +367,8 @@ beforeEach(() => {
   ipc.getPref.mockResolvedValue(null);
   ipc.calendarOverlays.mockResolvedValue([]);
   ipc.calendarBirthdays.mockResolvedValue({ people: [], asks: [] });
+  ipc.moodDays.mockResolvedValue([]);
+  ipc.onHealthChanged.mockResolvedValue(() => {});
   ipc.onCalendarOverlaysChanged.mockImplementation((cb: () => void) => {
     overlaysChanged = cb;
     return Promise.resolve(() => {});
@@ -3373,8 +3379,11 @@ describe("CalendarView: the filters", () => {
       expect(within(todayCol).queryByText("Done before")).toBeNull();
     });
     it("drops the strips' events that have ended, keeps the one running now, and counts them", async () => {
+      // Noon, so that the event of the day's first minute is over whenever this runs.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(`${today}T12:00:00`));
+      onTestFinished(() => void vi.useRealTimers());
       rows = [
-        // Midnight to 00:01 today: over, unless this runs in the day's first minute.
         timedRow("old", "Standup earlier", 0, "00:00:00", "00:01:00"),
         runningNow("Standup running"),
       ];
@@ -4037,6 +4046,8 @@ describe("CalendarView: Event | Task in quick create", () => {
 // The right-click menu of an event, through the real view: one handler on the Calendar's root, the
 // items the details popover offers, and the keyboard's way to it. A menu item that deletes asks first.
 describe("CalendarView: the event's right-click menu", () => {
+  // `today` is from when the file was loaded, and the view asks the clock: a run over midnight saw two days.
+  clockMidTodayHereAndInLondon();
   // The store is a module, and each test loads the view afresh (resetModules), so the menu's store
   // is read from the same registry the view was.
   let store: typeof import("../../kit/lib/contextMenu");

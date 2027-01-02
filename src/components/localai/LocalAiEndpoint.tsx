@@ -450,6 +450,7 @@ export function LocalAiEndpoint({
               <ul className="mt-1.5 list-disc space-y-1 pl-4">
                 <li>{withCode(tuning.context)}</li>
                 <li>{withCode(tuning.cache)}</li>
+                {tuning.thinking && <li>{withCode(tuning.thinking)}</li>}
               </ul>
             </div>
           </Collapsible>

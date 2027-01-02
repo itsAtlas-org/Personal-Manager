@@ -280,6 +280,13 @@ export function settingsLine(
       ? say("{sized} — the command in step 2 includes both settings.", { sized })
       : say("{sized} — the command in step 2 includes that setting.", { sized });
   }
+  if (runner === "llama-server" && server.configured) {
+    const cacheFlags = cache ? " -fa on -ctk q8_0 -ctv q8_0" : "";
+    return say("{sized}. Start llama-server with {flags} too, or the model may not fit.", {
+      sized,
+      flags: `--ctx-size ${fit.context ?? ""}${cacheFlags}`,
+    });
+  }
   return say("{sized}; your server needs {x} too, or the model may not fit.", {
     sized,
     x: both ? say("both settings") : say("that setting"),

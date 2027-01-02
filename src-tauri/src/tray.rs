@@ -306,21 +306,39 @@ fn menu(app: &AppHandle) -> Result<Menu<tauri::Wry>> {
     let show = item("briefing", say("Today's briefing"))?;
     let open = item("open", say("Open PM"))?;
     let quit = item("quit", say("Quit PM"))?;
+    if LOCK_OFFERED.load(Ordering::SeqCst) {
+        let lock = item("lock", say("Lock PM"))?;
+        return Menu::with_items(app, &[&show, &open, &lock, &quit]).map_err(tauri_err);
+    }
     Menu::with_items(app, &[&show, &open, &quit]).map_err(tauri_err)
+}
+
+/// The menu has "Lock PM" while there is something to lock.
+static LOCK_OFFERED: AtomicBool = AtomicBool::new(false);
+
+/// Called by `autolock` whenever that may have changed.
+pub fn offer_lock(app: &AppHandle, on: bool) {
+    if LOCK_OFFERED.swap(on, Ordering::SeqCst) != on {
+        new_menu(app);
+    }
 }
 
 /// PM's language changed: what Rust itself has on screen is said again in it. The pages load again by
 /// themselves (`app_language::CHANGED`).
 pub fn say_again(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(crate::popout::CALENDAR_LABEL) {
-        let _ = window.set_title(&say("Calendar — PM (Alpha)"));
+        let _ = window.set_title(&crate::popout::calendar_title());
     }
+    new_menu(app);
+}
+
+fn new_menu(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
     let told = menu(app).and_then(|menu| tray.set_menu(Some(menu)).map_err(tauri_err));
     if let Err(e) = told {
-        eprintln!("tray: the menu stays in the language it had ({e})");
+        eprintln!("tray: the menu stays as it was ({e})");
     }
 }
 
@@ -339,6 +357,10 @@ fn wire_tray(app: &AppHandle) -> Result<()> {
             let _ = toggle_briefing_window(app);
         }
         "open" => show_main_window(app),
+        "lock" => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { crate::autolock::lock(&app).await });
+        }
         // Through the mods' suspend handshake: a running frame saves first, within PM's deadline.
         "quit" => crate::mods::suspend::quit(app),
         _ => {}
@@ -415,6 +437,10 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
 
 /// PM records a meeting (#1271).
 static RECORDING: AtomicBool = AtomicBool::new(false);
+
+pub fn recording() -> bool {
+    RECORDING.load(Ordering::SeqCst)
+}
 
 /// Say in the main window's name whether PM records, so that it can be seen from another program.
 pub fn say_recording(app: &AppHandle, on: bool) {

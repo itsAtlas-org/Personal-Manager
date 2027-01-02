@@ -386,3 +386,8 @@ img.pm-doc-kept {
 .pm-doc-page :is(.pm-doc-kept, .pm-doc-kept-block).ProseMirror-selectednode {
   outline: 2px solid var(--accent-text);
 }
+
+/* Daybook's page has a rounded corner, and the document editor as a page lies over it. */
+:root[data-system="daybook"] [data-editor-page] {
+  border-top-left-radius: var(--radius-page);
+}

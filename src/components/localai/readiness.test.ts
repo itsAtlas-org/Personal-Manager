@@ -26,6 +26,7 @@ import type {
 } from "../../lib/types";
 import {
   assignPlan,
+  asTag,
   COPY_COLLISIONS,
   isLoopback,
   onDiskHow,
@@ -38,6 +39,7 @@ import {
   steps,
   whereOf,
   type ReadinessInput,
+  thinkingOffNote,
 } from "./readiness";
 import { sectionLabel } from "./sections";
 
@@ -191,6 +193,9 @@ const qwenRec = (over: Partial<LocalRecommendation> = {}): LocalRecommendation =
   reasoning: null,
   ollama_pull: `hf.co/${QWEN}:Q8_0`,
   sharded_quant: false,
+  released: "2024-09",
+  replaced_by: null,
+  older: false,
   gpu_pull: { tag: QWEN_TAG, sharded: false, same_file: false },
   licence: {
     id: "apache-2.0",
@@ -249,6 +254,8 @@ const recs = (over: Partial<LocalRecommendations> = {}): LocalRecommendations =>
 
 const input = (over: Partial<ReadinessInput> = {}): ReadinessInput => ({
   config: cfg(),
+  // What the tab makes of an Ollama's port without asking it.
+  pullInto: runnerOf((over.config ?? cfg()).base_url) === "Ollama" ? "ollama" : null,
   status: status(),
   served: [],
   servedLoaded: true,
@@ -755,7 +762,7 @@ describe("steps — four, in order, with at most one next", () => {
     expect(server.secondary).toEqual([
       { kind: "connect", url: LMS.url, label: "Connect to LM Studio instead" },
     ]);
-    expect(server.notes).toEqual(["Ollama is the only one PM can download models into for you."]);
+    expect(server.notes).toEqual([]);
     expect(server.setup).toBeNull();
   });
 
@@ -823,24 +830,44 @@ describe("steps — four, in order, with at most one next", () => {
     ).not.toContain("own terms");
   });
 
-  it("step 2 gives every other server the command PM sized, since it can't download into them", () => {
+  it("step 2 gives a server that can't download the command PM sized", () => {
     const on = (base_url: string) => steps(input({ served: [], config: cfg({ base_url }) }))[1];
     const lms = on("http://127.0.0.1:1234");
     expect(lms.action).toBeNull();
     expect(lms.command).toBe(QWEN);
     expect(lms.line).toBe(
-      "PM can't download into LM Studio. In LM Studio's Discover tab, search for the name below, download its Q5_K_M file, then load it.",
+      "PM can have LM Studio download it from its version 0.4 on. With an older one, search for the name below in LM Studio's Discover tab, download its Q5_K_M file, then load it.",
     );
     const llama = on("http://127.0.0.1:8080");
     expect(llama.command).toBe(
-      `llama-server -hf ${QWEN}:Q5_K_M --ctx-size 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0`,
+      `llama-server -hf ${QWEN}:Q5_K_M --ctx-size 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0 --reasoning-budget 0`,
     );
     const other = on("http://127.0.0.1:9000");
     expect(other.line).toBe(
-      `PM can only download into an Ollama on its usual port (11434). Get ${QWEN} at Q5_K_M into your server — with llama-server, that's:`,
+      `PM can't download into your server. Get ${QWEN} at Q5_K_M into it — with llama-server, that's:`,
     );
     expect(other.command).toBe(llama.command);
     expect(other.action).toBeNull();
+  });
+
+  it.each([
+    ["lm_studio", "http://127.0.0.1:1234", "LM Studio"],
+    ["llama_server", "http://127.0.0.1:8080", "llama-server"],
+    // An Ollama on another port says so itself.
+    ["ollama", "http://127.0.0.1:9000", "Ollama"],
+  ] as const)("step 2 downloads with a server that says it can: %s", (pullInto, base_url, name) => {
+    const model = steps(input({ served: [], config: cfg({ base_url }), pullInto }))[1];
+    expect(model.action).toMatchObject({ kind: "download", tag: QWEN_TAG });
+    expect(model.command).toBeNull();
+    expect(model.line).toContain(`Your ${name} fetches it from Hugging Face`);
+  });
+
+  it("knows a file by the name llama-server gives it", () => {
+    const bare = QWEN_TAG.replace("hf.co/", "");
+    expect(asTag(bare)).toBe(QWEN_TAG.toLowerCase());
+    expect(asTag(QWEN_TAG)).toBe(QWEN_TAG.toLowerCase());
+    for (const other of ["gemma3:4b", "qwen/qwen3-8b", "library/a:b/c"])
+      expect(asTag(other)).toBe(other);
   });
 
   it("step 2 says how fast PM expects the pick to reply, and how long an answer takes", () => {
@@ -884,18 +911,22 @@ describe("steps — four, in order, with at most one next", () => {
     // The button stays the size alone.
     expect(withFit({}).action).toMatchObject({ label: "Download (5.1 GB)" });
 
-    // The servers PM can't download into: the speed comes first among the notes, and the line and
-    // command are the ones about getting the file.
+    // The servers PM can't download into: the speed comes first among the notes, after what a
+    // llama-server command needs said beside it, and the line and command are the ones about getting
+    // the file.
     const speed =
       "PM expects it to reply at about 71 tok/s on your graphics card, so an answer of a few paragraphs takes about 4 seconds.";
     for (const url of ["http://127.0.0.1:1234", "http://127.0.0.1:8080", "http://127.0.0.1:9000"]) {
       const step = steps(input({ served: served("gemma3:4b"), config: cfg({ base_url: url }) }))[1];
+      const beside = url.endsWith(":1234") ? [] : [thinkingOffNote()];
+      expect(step.command?.includes("--reasoning-budget 0"), url).toBe(beside.length > 0);
       expect(step.notes, url).toEqual([
+        ...beside,
         speed,
         `Your server already has 1 other model — you can give one a job under ${sectionLabel("sec-localai-roles")} instead.`,
       ]);
       expect(step.line, url).not.toContain("tok/s");
-      expect(withFit({ speed_basis: "shared" }, url).notes, url).toEqual([]);
+      expect(withFit({ speed_basis: "shared" }, url).notes, url).toEqual(beside);
     }
 
     // A pick that is a file on this computer, not yet served: the speed is its one note.
@@ -1065,7 +1096,8 @@ describe("steps — four, in order, with at most one next", () => {
       )[1];
     expect(disk("hugging_face", "/m/q.gguf")).toMatchObject({
       line: "It's a file on this computer. llama-server can serve it as it is:",
-      command: 'llama-server -m "/m/q.gguf" --ctx-size 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0',
+      command:
+        'llama-server -m "/m/q.gguf" --ctx-size 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0 --reasoning-budget 0',
     });
     // A path PM can't quote gets no command rather than one that breaks.
     expect(disk("folder", '/m/"odd".gguf').command).toBeNull();

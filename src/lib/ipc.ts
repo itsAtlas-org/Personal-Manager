@@ -3,6 +3,7 @@
 
 import { invoke as tauriInvoke, Channel as TauriChannel } from "@tauri-apps/api/core";
 import { emit, listen as tauriListen, type Event, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Update } from "@tauri-apps/plugin-updater";
 import { said, saidIn } from "./said";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import {
@@ -17,6 +18,7 @@ import type { DocumentView, PageDrawn, VersionView } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AnswerPiece,
   CopySettings,
   BackupCopies,
   DocumentCopyHere,
@@ -51,6 +53,7 @@ import type {
   RepairOutcome,
   TimeZoneMode,
   TimeZoneSetting,
+  Tone,
   VaultFault,
   ComparedPlan,
   DictationBegun,
@@ -59,6 +62,12 @@ import type {
   HealthAccount,
   HealthFile,
   HealthHeld,
+  MoodChange,
+  MoodDay,
+  MoodDiary,
+  MoodDraft,
+  MoodEntry,
+  MoodQuestion,
   HealthSource,
   KeptHealthFile,
   MailAccount,
@@ -87,6 +96,8 @@ import type {
   MailRuleWhen,
   MailRuleWords,
   MailTag,
+  MailToday,
+  MailWithPerson,
   MailWritten,
   MailSendOutcome,
   MailToFile,
@@ -94,8 +105,20 @@ import type {
   Meeting,
   MeetingPill,
   RecordedMeeting,
+  NotionStatus,
   OpenedMail,
   OwnRecord,
+  WrittenTo,
+  WrittenToPick,
+  FoundPlace,
+  OwnPlace,
+  OwnPlaceKind,
+  OfferedAt,
+  OfferedViews,
+  TickedPlace,
+  VoiceOnline,
+  VoiceTrying,
+  VoiceWanted,
 } from "./types";
 import type {
   Catalogue,
@@ -131,6 +154,9 @@ import type {
   DocumentsWanted,
   ModBooking,
   ModDocument,
+  ModEvent,
+  ModPeopleAt,
+  ModPerson,
   RepeatingEvent,
   TestModStatus,
   UninstallPreview,
@@ -144,6 +170,7 @@ import type {
   AiProviderStatus,
   AccessAsk,
   AppLockMethods,
+  AppLockRules,
   AppLockStatus,
   BackupEntry,
   BackupEvent,
@@ -194,10 +221,16 @@ import type {
   RouteEdited,
   RouteStatusResult,
   Document,
+  DocumentDraft,
+  DocumentDrafts,
   DocumentEdit,
   ConnectedChange,
   ConnectedOpen,
   ConnectedWrite,
+  BeforeTurning,
+  JoinedText,
+  PartedDocument,
+  Turned,
   DocumentEditPolicy,
   DocumentLocation,
   DocumentWrite,
@@ -266,9 +299,12 @@ import type {
   MapDataInfo,
   LocalTestResult,
   LocalTestSnapshot,
+  LinkDifference,
+  LinkedDevices,
   PowerSave,
   PowerSaving,
   PowerScope,
+  PullInto,
   PullProgress,
   PullSnapshot,
   LanguageOptions,
@@ -280,6 +316,7 @@ import type {
   DeletePreview,
   FileDisposition,
   MergePreview,
+  MemoryKind,
   Message,
   NameDisposition,
   ChatIdentityReport,
@@ -292,6 +329,7 @@ import type {
   OneDriveScope,
   OneDriveStatus,
   OneDriveSyncState,
+  PictureAdded,
   Preference,
   AnswerFeedback,
   AnswerRating,
@@ -303,6 +341,7 @@ import type {
   DupesReport,
   EventGuests,
   CreatedEvent,
+  AddsUp,
   DueEventReminder,
   EventKept,
   EventProject,
@@ -319,6 +358,8 @@ import type {
   PersonRef,
   TimelineCursor,
   TimelinePage,
+  TouchEvery,
+  ReachOut,
   MergeChoices,
   MergeDone,
   PeopleExportDone,
@@ -328,9 +369,18 @@ import type {
   PeopleImportOptions,
   PeopleImportPreview,
   PeopleImportResult,
-  SnapchatChatDone,
-  SnapchatPick,
+  SafetyCheckResult,
+  SafetyLine,
+  PeopleNetwork,
+  NetworkPreview,
+  ExportPick,
   SnapchatPreview,
+  ImportedChat,
+  WhatsappOrder,
+  LinkToSave,
+  ReadLink,
+  SavedLink,
+  WhatsappPreview,
   PeopleMergePreview,
   PeopleSort,
   Person,
@@ -342,6 +392,7 @@ import type {
   PersonSaved,
   Task,
   TaskInput,
+  TaskPerson,
   TaskLane,
   TaskStack,
   TaskStackKind,
@@ -384,9 +435,11 @@ import type {
   SuggestedLocation,
   VaultLockStatus,
   VaultOpOutcome,
+  CleanedUp,
   VaultStatus,
   SmartAppControlState,
   TagSummary,
+  AccountMention,
   MilestoneMention,
   WebChoice,
   VoiceAloudChange,
@@ -394,6 +447,7 @@ import type {
   VoiceCloudModel,
   VoiceKeyState,
   VoiceOnlineModel,
+  SentenceRead,
   VoiceStatus,
   VoiceTidiedBy,
   FileChoices,
@@ -402,6 +456,10 @@ import type {
   WebSearchState,
   WatchSorting,
   WatchedEntry,
+  TrackedList,
+  TrackedMapping,
+  TrackedPart,
+  TrackedTaken,
   Watching,
   EntriesInProject,
   EntriesWaiting,
@@ -718,6 +776,12 @@ export const packageManagedLinux = () => invoke<boolean>("package_managed_linux"
  *  macOS than this Mac has (see `macosUpdateBlock`). Null off macOS, or when it can't be read. */
 export const macosVersion = () => invoke<string | null>("macos_version");
 
+/** The newest release above this version, alphas included, as the updater plugin's `Update` takes it.
+ *  Null when this is the newest. Only for somebody who wants to be told of alphas
+ *  (`lib/alphaReleases.ts`); the plugin's own `check()` never sees one. */
+export const checkAlphaReleases = () =>
+  invoke<ConstructorParameters<typeof Update>[0] | null>("check_alpha_releases");
+
 /** Turn query-time reranking on/off (a cross-encoder re-scores search hits). Stateless — never
  *  triggers a Rebuild; the effect lands on the next query. */
 export const setReranking = (enabled: boolean) => invoke<void>("set_reranking", { enabled });
@@ -856,13 +920,36 @@ export const setUpAppLock = () => invoke<boolean>("set_up_app_lock");
 
 /** Turn the app-lock on/off. Enabling is rejected by the backend when unavailable, and while
  *  `prove_first` holds. */
-export const setAppLock = async (enabled: boolean) => {
-  // Turning the lock on stops every mod call in flight, so the frames are asked to save first.
-  if (enabled) await suspendModFrames("locked");
-  return invoke<void>("set_app_lock", { enabled });
-};
+export const setAppLock = (enabled: boolean) => invoke<void>("set_app_lock", { enabled });
 
-/** Run the OS verification (Windows Hello, or the desktop's password window on Linux) to lift the launch lock.
+/** What stands open on this computer and in PM's own settings (`guard::checkup`). Takes a moment. */
+export const safetyCheck = () => invoke<SafetyCheckResult>("safety_check");
+
+/** "That's fine for me" to a line of it, or taking that back. */
+export const safetyAnswer = (mark: SafetyLine["mark"], fine: boolean) =>
+  invoke<void>("safety_answer", { mark, fine });
+
+/** When PM locks itself: after so many minutes without input (0 is never), and with the computer. */
+export const setAppLockRules = (rules: AppLockRules) =>
+  invoke<void>("set_app_lock_rules", {
+    afterMinutes: rules.after_minutes,
+    withComputer: rules.with_computer,
+  });
+
+/** Lock PM now. False when the lock is off, or can't work here. */
+export const lockApp = () => invoke<boolean>("lock_app");
+
+/** PM locked itself (true) or was unlocked. */
+export const onAppLockChanged = (handler: (locked: boolean) => void): Promise<UnlistenFn> =>
+  listen<boolean>("applock://changed", (e) => handler(e.payload));
+
+/** Somebody is at this window (lib/appLock). */
+export const appLockInput = () => invoke<void>("app_lock_input");
+
+/** Open PM after `unlockApp` was rejected, which means that the system couldn't ask. Refused otherwise. */
+export const openWithoutVerifying = () => invoke<void>("open_without_verifying");
+
+/** Run the OS verification (Windows Hello, Touch ID, or the desktop's password window on Linux) to lift the lock.
  *  Resolves true on success, false when the user cancels/fails; rejects when the
  *  verifier can't run at all. */
 export const unlockApp = () => invoke<boolean>("unlock_app");
@@ -930,6 +1017,13 @@ export const makeVaultPrivate = async () => {
 export const setFilesEncrypted = async (on: boolean) => {
   await suspendModFrames("vault");
   return invoke<VaultOpOutcome>("set_files_encrypted", { on });
+};
+
+/** "Clean up now": PM's database written anew with only what there still is, all of it under a new key. A
+ *  shared vault's key comes from its passphrase, so that one needs it typed: a new one or the same. */
+export const cleanUpVault = async (passphrase: string | null) => {
+  await suspendModFrames("vault");
+  return invoke<CleanedUp>("clean_up_vault", { passphrase });
 };
 
 /** Move the vault to another folder (e.g. a shared location), keeping key + policy.
@@ -1090,17 +1184,25 @@ export const onQuitHeld = (handler: () => void): Promise<UnlistenFn> =>
 /** Every structured preference record (the Teach tab's list). */
 export const listPreferences = () => invoke<Preference[]>("list_preferences");
 
-/** Add a preference the user has explicitly stated (structured form or confirmed parse). Stored as
- *  user-stated + confirmed. `entityId` is required for a project-scoped preference. */
+/** What the form says of a memory beside its words, where it applies and until when. */
+export interface MemoryDetails {
+  kind: MemoryKind;
+  person_id: number | null;
+  starts_on: string | null;
+}
+
+/** Add something PM is to remember, as the user stated it (structured form or confirmed parse). Stored as
+ *  user-stated + confirmed. `entityId` is required for one of a project. */
 export const addPreference = (
   scope: string,
   entityId: number | null,
   condition: string | null,
   value: string,
   endsOn: string | null,
-) => invoke<number>("add_preference", { scope, entityId, condition, value, endsOn });
+  more: MemoryDetails,
+) => invoke<number>("add_preference", { scope, entityId, condition, value, endsOn, more });
 
-/** Edit a preference's scope/target/condition/value/end day (also marks it confirmed). */
+/** Edit what PM remembers (also marks it confirmed). */
 export const updatePreference = (
   id: number,
   scope: string,
@@ -1108,12 +1210,10 @@ export const updatePreference = (
   condition: string | null,
   value: string,
   endsOn: string | null,
-) => invoke<void>("update_preference", { id, scope, entityId, condition, value, endsOn });
+  more: MemoryDetails,
+) => invoke<void>("update_preference", { id, scope, entityId, condition, value, endsOn, more });
 
-/** Mark an inferred preference as user-confirmed (the Teach-tab "✓ Confirm"). */
-export const confirmPreference = (id: number) => invoke<void>("confirm_preference", { id });
-
-/** Delete a preference. */
+/** Delete something PM remembers, for good. */
 export const deletePreference = (id: number) => invoke<void>("delete_preference", { id });
 
 /** Parse a free-text sentence into a draft preference (the "in your own words" path); the form
@@ -1146,10 +1246,14 @@ export const setConversationProject = (conversationId: number, project: string |
   invoke<void>("set_conversation_project", { conversationId, project });
 
 /** Delete a conversation and everything it produced (board card 7G): its messages, its session, and —
- *  if the chat was indexed — its document, chunks/vectors/FTS rows and vault file. Preferences it
- *  produced are kept. Irreversible. */
-export const deleteConversation = (conversationId: number) =>
-  invoke<void>("delete_conversation", { conversationId });
+ *  if the chat was indexed — its document, chunks/vectors/FTS rows and vault file. What PM remembers from
+ *  it is kept, without the link to it, or goes as well with `memoriesToo`. Irreversible. */
+export const deleteConversation = (conversationId: number, memoriesToo: boolean) =>
+  invoke<void>("delete_conversation", { conversationId, memoriesToo });
+
+/** How many things PM remembers, or asks about, from what was said in that chat. */
+export const memoriesFromChat = (conversationId: number) =>
+  invoke<number>("memories_from_chat", { conversationId });
 
 /**
  * Send a message and stream the assistant's reply. `onEvent` fires for every
@@ -1277,6 +1381,37 @@ export const deleteDocumentVersion = (docId: number, id: string | null) =>
 export const sendDocumentEdit = (docId: number, chosen: EditAnswer | null) =>
   invoke<DocumentVersions>("send_document_edit", { docId, chosen });
 
+// A Google Doc or a Word file in the cloud as a document of PM's own that stays in step with it.
+
+/** What the file has that a document of PM's can't hold. */
+export const lookBeforeTurning = (docId: number) =>
+  invoke<BeforeTurning>("look_before_turning", { docId });
+
+export const turnIntoDocument = (docId: number) => invoke<Turned>("turn_into_document", { docId });
+
+/** Don't turn this one when it is edited, although its account's files are. */
+export const leaveAsFile = (docId: number) => invoke<void>("leave_as_file", { docId });
+
+/** Somebody has the document in front of them: see whether its original was changed. What comes of it is a
+ *  `document-edit`. */
+export const followOriginal = (docId: number) => invoke<void>("follow_original", { docId });
+
+/** The document stays in PM and the original where it is, and neither follows the other any more. */
+export const endDocumentLink = (docId: number) => invoke<void>("end_document_link", { docId });
+
+/** The documents that stay in step with files only this account reaches. `account` is its id, or a provider's
+ *  beginning of one ("gdrive:") for all its accounts. */
+export const documentsPartedBy = (account: string) =>
+  invoke<PartedDocument[]>("documents_parted_by", { account });
+
+/** Delete those of them that have no way to their originals now. Call it once the account is out. */
+export const deletePartedDocuments = (documentIds: number[]) =>
+  invoke<number>("delete_parted_documents", { documentIds });
+
+/** `mine`, which was typed on `was`, with what came from the original since. Null: it has no original. */
+export const joinDocumentText = (docId: number, was: string, mine: string) =>
+  invoke<JoinedText | null>("join_document_text", { docId, was, mine });
+
 /** An edit was sent, or a version came or went: the document's number. */
 export const onDocumentEdit = (handler: (docId: number) => void): Promise<UnlistenFn> =>
   listen<number>("document-edit", (e) => handler(e.payload));
@@ -1293,6 +1428,19 @@ export const saveDocumentText = (
   text: string,
   title: string | null = null,
 ) => invoke<DocumentWrite>("save_document_text", { docId, baseHash, text, title });
+
+/** What was typed in the editor and not saved. */
+export const listDocumentDrafts = () => invoke<DocumentDrafts>("list_document_drafts");
+
+export const readDocumentDraft = (id: string) =>
+  invoke<DocumentDraft | null>("read_document_draft", { id });
+
+/** `store` is the one `listDocumentDrafts` named: nothing goes into another vault. */
+export const keepDocumentDraft = (store: string, draft: DocumentDraft) =>
+  invoke<void>("keep_document_draft", { store, draft });
+
+/** Saved, or thrown away by the person. */
+export const forgetDocumentDraft = (id: string) => invoke<void>("forget_document_draft", { id });
 
 /** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
  *  tags and importance). An empty `project` leaves it Unsorted, where PM proposes a filing. An empty
@@ -1414,12 +1562,6 @@ export const setRetrievalK = (k: number) => invoke<void>("set_retrieval_k", { k 
 export const setRetrievalConfidenceThreshold = (threshold: number | null) =>
   invoke<void>("set_retrieval_confidence_threshold", { threshold });
 
-/** Ask the background model to diagnose a retrieval symptom from the user's own explain state
- *  (card 7H). RECOMMEND-only: it returns plain-text advice and never changes any setting — the
- *  user makes any change themselves via the depth slider. */
-export const retrievalDiagnose = (symptom: string, query: string, explain: DevRetrievalExplain) =>
-  invoke<string>("retrieval_diagnose", { symptom, query, explain });
-
 // --- Archivist: sorting review & organisation (Step 4) ---
 
 /** Every tag in the registry — projects and free-form labels — with its kind and use count (#276).
@@ -1427,6 +1569,7 @@ export const retrievalDiagnose = (symptom: string, query: string, explain: DevRe
 export const listTags = () => invoke<TagSummary[]>("list_tags");
 
 /** Every milestone as the `@` menu offers it: live ones soonest first, finished and archived last. */
+export const listAccountMentions = () => invoke<AccountMention[]>("list_account_mentions");
 export const listMilestoneMentions = () => invoke<MilestoneMention[]>("list_milestone_mentions");
 
 /** Distinct project labels across all documents. */
@@ -1781,8 +1924,26 @@ export const reorderMilestones = (project: string, orderedIds: number[]) =>
 export const listTasks = (project?: string | null) =>
   invoke<Task[]>("list_tasks", { project: project ?? null });
 
-/** Add a task. A milestone link fills in the project when none is given. Resolves to the new id. */
-export const addTask = (input: TaskInput) => invoke<number>("add_task", { ...input });
+/** Add a task, with the people it is for if any. A milestone link fills in the project when none is given.
+ *  Resolves to the new id. */
+export const addTask = (input: TaskInput, people: readonly number[] = []) =>
+  invoke<number>("add_task", { ...input, ...(people.length > 0 && { people }) });
+
+/** Who is on each task that has somebody, by the task's id: of one task, or of every one (#1506). Main
+ *  window or the pop-out Calendar. */
+export const peopleOnTasks = (task?: number) =>
+  invoke<Record<string, TaskPerson[]>>("people_on_tasks", { task: task ?? null });
+
+/** Put people on a task and take others off; whoever is named in neither stays. */
+export const changePeopleOnTask = (
+  task: number,
+  add: readonly number[],
+  takeOff: readonly number[],
+) => invoke<void>("change_people_on_task", { task, add, takeOff });
+
+/** The open tasks somebody is on, for their record. */
+export const openTasksOfPerson = (person: number) =>
+  invoke<Task[]>("open_tasks_of_person", { person });
 
 /** Rewrite a task's editable fields (not its status: see `changeTaskStatus`). */
 export const updateTask = (id: number, input: TaskInput) =>
@@ -1858,6 +2019,12 @@ export const listPeople = (filter: PeopleFilter, query: string | null, sort: Peo
 /** One person with everything (also one in Trash). */
 export const getPerson = (id: number) => invoke<Person>("get_person", { id });
 
+/** The small photos of these people (at most 200), each as an address for an `<img>`. Who has none is left out. */
+export const peoplePhotos = (ids: number[]) => invoke<[number, string][]>("people_photos", { ids });
+
+/** One person's photo for their page. */
+export const personPhoto = (id: number) => invoke<string | null>("person_photo", { id });
+
 /** Add a person, with the order of their record if one was set. Resolves to their id. */
 export const createPerson = (draft: PersonDraft, order?: PersonOrder) =>
   invoke<number>("create_person", { draft, order });
@@ -1885,6 +2052,17 @@ export const deletePeopleNow = (ids: number[]) => invoke<number>("delete_people_
 /** Star or unstar people. Resolves to how many changed. */
 export const starPeople = (ids: number[], starred: boolean) =>
   invoke<number>("star_people", { ids, starred });
+
+/** Who it is time to be in touch with, the longest overdue first. Worked out on each call. */
+export const peopleToReach = () => invoke<ReachOut[]>("people_to_reach");
+
+/** Say how often to be in touch with people; null takes it off. Resolves to how many changed. */
+export const keepInTouch = (ids: number[], every: TouchEvery | null) =>
+  invoke<number>("keep_in_touch", { ids, every });
+
+/** Not now: ask again about this person after `wait`. Resolves to that day, `YYYY-MM-DD`. */
+export const putOffReaching = (id: number, wait: TouchEvery) =>
+  invoke<string>("put_off_reaching", { id, wait });
 
 /** Every label, the one it is under, and how many people (outside Trash) are in it, by whole name. */
 export const listLabels = () => invoke<PersonLabel[]>("list_labels");
@@ -2051,6 +2229,11 @@ export const mergeIdenticalPairs = (pairs: [number, number][]) =>
 /** Take a merge back, if its Undo is still good. Resolves to how many people came back. */
 export const undoMergePeople = (token: string) => invoke<number>("undo_merge_people", { token });
 
+/** Take a merge apart, up to 30 days later: whoever was merged into `person` is there again as they were,
+ *  and what was changed since stays with `person`. Resolves to the other person's id. */
+export const separatePeople = (person: number, merge: number) =>
+  invoke<number>("separate_people", { person, merge });
+
 /** Say two people are not the same: the finder never offers the pair again. */
 export const markPeopleDistinct = (a: number, b: number) =>
   invoke<void>("mark_people_distinct", { a, b });
@@ -2081,22 +2264,62 @@ export const pickSnapchatExport = () => invoke<SnapchatPreview | null>("pick_sna
 /** Bring in the ticked friends, all of them or none. */
 export const addSnapchatFriends = (
   previewId: string,
-  picks: SnapchatPick[],
+  picks: ExportPick[],
   options: PeopleImportOptions,
 ) => invoke<PeopleImportResult>("add_snapchat_friends", { previewId, picks, options });
 
 /** Bring in one chat as a document, or put its new messages at the end of the one it is in. */
 export const addSnapchatChat = (previewId: string, n: number) =>
-  invoke<SnapchatChatDone>("add_snapchat_chat", { previewId, n });
+  invoke<ImportedChat>("add_snapchat_chat", { previewId, n });
 
 /** Forget the export: its window is closed. */
 export const discardSnapchatExport = (previewId: string) =>
   invoke<void>("discard_snapchat_export", { previewId });
 
-/** Write people as a vCard file, and with `timeline` their timeline as a spreadsheet beside it. The
+/** Choose the files of a LinkedIn or Instagram export and read who is in them, writing nothing. PM opens the
+ *  picker. Resolves to `null` when it was closed without a choice. */
+export const pickNetworkExport = (network: PeopleNetwork) =>
+  invoke<NetworkPreview | null>("pick_network_export", { network });
+
+/** Bring in the ticked ones, all of them or none. */
+export const addNetworkPeople = (
+  previewId: string,
+  picks: ExportPick[],
+  options: PeopleImportOptions,
+) => invoke<PeopleImportResult>("add_network_people", { previewId, picks, options });
+
+/** Forget the export: its window is closed. */
+export const discardNetworkExport = (previewId: string) =>
+  invoke<void>("discard_network_export", { previewId });
+
+/** Choose chats exported from WhatsApp and read what is in them, writing nothing. PM opens the picker.
+ *  Resolves to `null` when it was closed without a choice. */
+export const pickWhatsappChats = () => invoke<WhatsappPreview | null>("pick_whatsapp_chats");
+
+/** Bring in one chat as a document, or put its new messages at the end of the one it is in. `people` are the
+ *  places of those in it whom the person said to be the contact PM offered. */
+export const addWhatsappChat = (
+  previewId: string,
+  n: number,
+  order: WhatsappOrder,
+  people: number[],
+) => invoke<ImportedChat>("add_whatsapp_chat", { previewId, n, order, people });
+
+/** Forget the chosen chats: their window is closed. */
+export const discardWhatsappChats = (previewId: string) =>
+  invoke<void>("discard_whatsapp_chats", { previewId });
+
+/** Find the link in `text` and, if `ask`, ask its site what it is. Nothing is saved. */
+export const readLink = (text: string, ask: boolean) =>
+  invoke<ReadLink>("read_link", { text, ask });
+
+/** Save a link as a document. A link that is saved already only takes the note. */
+export const saveLink = (link: LinkToSave) => invoke<SavedLink>("save_link", { link });
+
+/** Write people as a vCard file, with their photos if `photos`, and with `timeline` their timeline as a spreadsheet beside it. The
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */
-export const exportPeople = (scope: PeopleExportScope, timeline: boolean) =>
-  invoke<PeopleExportDone | null>("export_people", { scope, timeline });
+export const exportPeople = (scope: PeopleExportScope, timeline: boolean, photos: boolean) =>
+  invoke<PeopleExportDone | null>("export_people", { scope, timeline, photos });
 
 /** These people's rows for "Copy as table", in the order asked for. */
 export const peopleTableRows = (ids: number[]) =>
@@ -2374,14 +2597,17 @@ export const googleHealthAccounts = () => invoke<HealthAccount[]>("google_health
 /** Read one account's Google Health now, or every one's. Answers when it is read. */
 export const syncGoogleHealth = (email?: string) => invoke<void>("sync_google_health", { email });
 
-/** What export files from Strava, Whoop, Google Fit or Fitbit hold, by service. Keeps nothing. */
+/** What export files from Strava, Whoop, Google Fit, Fitbit or Daylio hold, by service. Keeps nothing. */
 export const previewHealthFiles = (paths: string[]) =>
   invoke<HealthFile[]>("preview_health_files", { paths });
 
 /** Keep what those files hold. The same again changes nothing. With `keepFiles` PM keeps the files too,
- *  encrypted. */
-export const importHealthFiles = (paths: string[], keepFiles: boolean) =>
-  invoke<HealthFile[]>("import_health_files", { paths, keepFiles });
+ *  encrypted. `moods` says which step each mood is, for those the person answered. */
+export const importHealthFiles = (
+  paths: string[],
+  keepFiles: boolean,
+  moods: { name: string; step: number }[],
+) => invoke<HealthFile[]>("import_health_files", { paths, keepFiles, moods });
 
 /** The export files PM keeps, the newest first. */
 export const keptHealthFiles = () => invoke<KeptHealthFile[]>("kept_health_files");
@@ -2400,23 +2626,85 @@ export const deleteKeptHealthFile = (id: string) => invoke<void>("delete_kept_he
 /** What PM has from such files. */
 export const healthFiles = () => invoke<HealthHeld[]>("health_files");
 
+/** Each day with a mood and the average of them, for the calendar: no name, no note. */
+export const moodDays = () => invoke<MoodDay[]>("mood_days");
+
+/** What a day can be given in the Moods tab. */
+export const moodDiary = () => invoke<MoodDiary>("mood_diary");
+
+/** The entries from the day `from` up to `to`, which isn't in them. 400 days at most. */
+export const moodEntries = (from: string, to: string) =>
+  invoke<MoodEntry[]>("mood_entries", { from, to });
+
+/** Keeps an entry, a new one or a changed one, and answers with its id. */
+export const saveMood = (entry: MoodDraft) => invoke<string>("save_mood", { entry });
+
+export const deleteMood = (id: string) => invoke<void>("delete_mood", { id });
+
+export const changeMoodChoices = (change: MoodChange) =>
+  invoke<MoodDiary>("change_mood_choices", { change });
+
+/** Makes the activities and words from another app the ones to pick in PM. With `only`, without those that PM
+ *  came with. */
+export const takeOverMoods = (only: boolean) => invoke<MoodDiary>("take_over_moods", { only });
+
+/** When PM asks how the day was, "HH:MM". Null while it doesn't. */
+export const moodReminder = () => invoke<string | null>("mood_reminder");
+export const setMoodReminder = (at: string | null) => invoke<void>("set_mood_reminder", { at });
+
+/** The day without a mood that PM may ask about now. Null when there is nothing to ask. */
+export const moodQuestion = () => invoke<MoodQuestion | null>("mood_question");
+export const answerMoodQuestion = (day: string, step: number) =>
+  invoke<void>("answer_mood_question", { day, step });
+/** Takes the small window with the question away: `later` brings it back in an hour. */
+export const closeMoodQuestion = (later: boolean) => invoke<void>("close_mood_question", { later });
+
 /** Takes out what came from one service's files, and the files of it that PM keeps. */
 export const removeHealthFiles = (kind: HealthSource) =>
   invoke<void>("remove_health_files", { kind });
+
+/** What PM is doing with a Notion export, and what came of the last one. */
+export const notionStatus = () => invoke<NotionStatus>("notion_status");
+
+/** Choose an export, as zips or as a folder, and begin to read it. PM opens the picker. False: closed without a
+ *  choice. */
+export const pickNotionExport = (folder: boolean) =>
+  invoke<boolean>("pick_notion_export", { folder });
+
+/** Bring these pages of an export and everything in them. It goes on by itself. */
+export const bringFromNotion = (id: string, pages: number[]) =>
+  invoke<void>("bring_from_notion", { export: id, pages });
+
+/** End what PM is doing with the export. What came stays. */
+export const stopNotion = () => invoke<void>("stop_notion");
+
+/** The window was closed: forget the export, unless its pages are on their way. */
+export const discardNotionExport = () => invoke<void>("discard_notion_export");
+
+/** Ask where files go that aren't pictures. False: closed without a choice. */
+export const chooseNotionFolder = () => invoke<boolean>("choose_notion_folder");
+
+/** Fires while PM reads an export or brings its pages over, and when it ends. */
+export const onNotionChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("notion://changed", () => handler());
+
+/** The document behind a link of PM's (`./doc-….md`), by the name in it. Null: it isn't there. */
+export const documentByLink = (name: string) => invoke<number | null>("document_by_link", { name });
 
 /** Fires when PM has read health data, or begins or ends reading it. */
 export const onHealthChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("health-changed", () => handler());
 
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
- *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too, and
- *  `rules` to let it make rules there. Answers with the address. */
-export const linkOutlookMail = (
-  reconnect: string | null,
-  sending = false,
-  rules = false,
-  adding?: boolean,
-) => invoke<string>("link_outlook_mail", { reconnect, sending, rules, adding });
+ *  knows, so signing in as another is refused. `filing` asks Microsoft to let PM move its mail too, `sending`
+ *  to send from it, and `rules` to make rules there. Answers with the address. */
+export const linkOutlookMail = (o: {
+  reconnect?: string;
+  filing?: boolean;
+  sending?: boolean;
+  rules?: boolean;
+  adding?: boolean;
+}) => invoke<string>("link_outlook_mail", o);
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
@@ -2467,6 +2755,11 @@ export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
 /** How a mail looks, made safe, with the pictures that came in it. Null for one that is only words. */
 export const mailPage = (id: number) => invoke<MailLook | null>("mail_page", { id });
 
+/** Which of these hosts are written to be taken for another site, each with that site. Compared on this
+ *  computer, with no lookup online. */
+export const mailLookalikes = (hosts: readonly string[]) =>
+  invoke<Record<string, string>>("mail_lookalikes", { hosts });
+
 /** One of its pictures from the web, by its number. Only once the person asked to see them. Null when it
  *  can't be had. */
 export const mailWebPicture = (id: number, number: number) =>
@@ -2487,6 +2780,13 @@ export const mailLists = () => invoke<MailLists>("mail_lists");
 /** Say that nobody waits in this mail's conversation, until a newer mail comes in it, or take that back. */
 export const putMailWaiting = (id: number, waiting: boolean) =>
   invoke<void>("put_mail_waiting", { id, waiting });
+
+/** The mail under today's plan; null where it is switched off or the assistant may read no account. */
+export const mailToday = () => invoke<MailToday | null>("mail_today");
+
+/** {@link putMailWaiting} for a mail named there, which the small briefing window may say too. */
+export const settleMailToday = (id: number, waiting: boolean) =>
+  invoke<void>("settle_mail_today", { id, waiting });
 
 /** Make a tag, or find the one of that name. Tags are PM's own: no mailbox hears of them. */
 export const makeMailTag = (name: string) => invoke<MailTag>("make_mail_tag", { name });
@@ -2632,6 +2932,21 @@ export const mailForWords = (words: string) => invoke<MailForWords>("mail_for_wo
 
 /** People the person wrote to before whose name or address has these words, the most written to first. */
 export const mailPeople = (words: string) => invoke<MailParty[]>("mail_people", { words });
+
+/** A page of the mail with somebody, newest first, for their page in People. Empty while that is off. */
+export const mailWithPerson = (person: number, after: MailAfter | null) =>
+  invoke<MailWithPerson>("mail_with_person", { person, after });
+
+/** Show mail on people's pages, or not: one switch for all of them. */
+export const showMailWithPeople = (shown: boolean) =>
+  invoke<void>("show_mail_with_people", { shown });
+
+/** Whom the person writes to and doesn't have in People, looked up in the mail PM has. Nothing is kept of it. */
+export const peopleWrittenTo = () => invoke<WrittenTo>("people_written_to");
+
+/** Save these as contacts, or their address with the contact they are: all of them or none. */
+export const addPeopleWrittenTo = (picks: WrittenToPick[]) =>
+  invoke<PeopleImportResult>("add_people_written_to", { picks });
 
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");
@@ -2968,6 +3283,13 @@ export const keepForNewEvent = (made: string, people: number[], days: number | n
 
 /** The reminders due today, soonest first. */
 export const dueEventReminders = () => invoke<DueEventReminder[]>("due_event_reminders");
+
+/** What adds up today: reminders made of several facts, the most pressing first. */
+export const whatAddsUp = () => invoke<AddsUp[]>("what_adds_up");
+
+/** Put one of them away for today, or as it is (until it rests on something else), or bring it back. */
+export const putAwayWhatAddsUp = (key: string, going: "today" | "as_it_is" | "back") =>
+  invoke<void>("put_away_what_adds_up", { key, going });
 
 /** "Got it": quiet until the event's next time, if it has one. */
 export const dismissEventReminder = (eventId: string) =>
@@ -3469,6 +3791,27 @@ export const removeVoice = (model: string) => invoke<VoiceStatus>("remove_voice"
 export const installSpeakers = () => invoke<VoiceStatus>("install_speakers");
 export const removeSpeakers = () => invoke<VoiceStatus>("remove_speakers");
 
+/** Download the model that knows the user's voice from others. */
+export const installOwnVoice = () => invoke<VoiceStatus>("install_own_voice");
+/** Nobody is told apart after that. Asks first whether it's the user. */
+export const removeOwnVoice = () => invoke<VoiceStatus>("remove_own_voice");
+/** Begin with the first sentence. Asks whether it's the user. What PM has learned before stays until the last
+ *  one is read. */
+export const beginLearningVoice = () => invoke<void>("begin_learning_voice");
+/** Forget the sentences that were read. */
+export const endLearningVoice = () => invoke<void>("end_learning_voice");
+/** Opens the microphone for one sentence. `onEvent` ends with `over`, after {@link stopDictation}. */
+export const readSentence = (onEvent: (event: DictationEvent) => void) => {
+  const channel = channelTo<DictationEvent>("read_sentence", onEvent);
+  return invoke<number>("read_sentence", { onEvent: channel });
+};
+/** How that went. Null when PM has locked since: it begins with the first one again. */
+export const sentenceRead = () => invoke<SentenceRead | null>("sentence_read");
+/** Leave out what others say. Turning it off asks first whether it's the user. */
+export const setOnlyMyVoice = (on: boolean) => invoke<VoiceStatus>("set_only_my_voice", { on });
+/** Delete what PM has learned. Asks first whether it's the user. */
+export const forgetMyVoice = () => invoke<VoiceStatus>("forget_my_voice");
+
 /** Let the chosen model listen to its own recording and see whether this computer keeps up. */
 export const tryVoice = () => invoke<VoiceStatus>("try_voice");
 
@@ -3506,7 +3849,7 @@ export const clearVoiceKey = () => invoke<VoiceStatus>("clear_voice_key");
 
 /** Whether text boxes have a microphone: the Voice mod runs. */
 export const voiceInputOn = () => invoke<boolean>("voice_input_on");
-/** Whether the Focus box has a Talk button: the Voice mod runs, and the assistant is on. */
+/** Whether the Focus box has an icon for a live talk: the Voice mod runs, and the assistant is on. */
 export const talkOn = () => invoke<boolean>("talk_on");
 /** Fires in every window when {@link voiceInputOn} or {@link talkOn} may answer differently. */
 export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
@@ -3523,14 +3866,21 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
 };
 /** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
  *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more.
- *  `onLeft` hears what is still to come after {@link leaveDictation}. */
+ *  `onLeft` hears what is still to come after {@link leaveDictation}, and what sounded like somebody else when
+ *  that page doesn't show the user `others`. */
 export const startModDictation = (
   session: string,
   again: number | null,
+  others: boolean,
   onLeft: (event: DictationEvent) => void,
 ) => {
   const channel = channelTo<DictationEvent>("start_mod_dictation", onLeft);
-  return invoke<DictationBegun>("start_mod_dictation", { session, again, onLeft: channel });
+  return invoke<DictationBegun>("start_mod_dictation", {
+    session,
+    again,
+    others,
+    onLeft: channel,
+  });
 };
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
@@ -3559,8 +3909,9 @@ export const startSpeaking = (language: string, onEvent: (event: SpeakingEvent) 
   const channel = channelTo<SpeakingEvent>("start_speaking", onEvent);
   return invoke<SpeakingBegun>("start_speaking", { language, onEvent: channel });
 };
-/** One more sentence. False when that is over. */
-export const speakSentence = (id: number, text: string) => invoke<boolean>("speak", { id, text });
+/** One more sentence, in `tone` where the voice can. False when that is over. */
+export const speakSentence = (id: number, text: string, tone: Tone | null = null) =>
+  invoke<boolean>("speak", { id, text, tone });
 /** No more come. It is over once they were heard. */
 export const endSpeaking = (id: number) => invoke<void>("end_speaking", { id });
 export const hushSpeaking = (id: number) => invoke<void>("hush", { id });
@@ -3570,6 +3921,23 @@ export const setVoiceAloud = (change: VoiceAloudChange) =>
 /** The voices of a company: OpenRouter's models that keep nothing, or those of the ElevenLabs account. */
 export const voiceOnlineVoices = (by: VoiceBy) =>
   invoke<VoiceOnlineModel[]>("voice_online_voices", { by });
+/** Voices that people share at ElevenLabs, a page at a time. `more`: there is another page. */
+export const voiceLibrary = (wanted: VoiceWanted) =>
+  invoke<{ voices: VoiceOnline[]; more: boolean }>("voice_library", { wanted });
+/** Puts one of those among the voices of the user's account there. Resolves to its id in that account. */
+export const addLibraryVoice = (owner: string, voice: string, name: string) =>
+  invoke<string>("add_library_voice", { owner, voice, name });
+/** Lets the user hear a voice before it is chosen. `sentences` is what it says, each with its tone; a
+ *  recording says its own. Ends as {@link startSpeaking} does. */
+export const hearVoice = (
+  language: string,
+  trying: VoiceTrying,
+  sentences: [Tone | null, string][],
+  onEvent: (event: SpeakingEvent) => void,
+) => {
+  const channel = channelTo<SpeakingEvent>("hear_voice", onEvent);
+  return invoke<SpeakingBegun>("hear_voice", { language, trying, sentences, onEvent: channel });
+};
 
 // ---- Meetings (Rust `commands/meetings.rs`, `speech/recorder.rs`). The microphone and the sound stay in
 // Rust. Each returns how the recording goes after it. ----
@@ -3617,6 +3985,9 @@ export const destroyMeetingPill = () => invoke<void>("destroy_meeting_pill");
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */
 export const installOptionalOcr = () => invoke<void>("install_optional_ocr");
 
+/** Download the model that says what a photo shows; its progress is `onDescriberInstall`'s. */
+export const installPhotoDescriber = () => invoke<void>("install_photo_describer");
+
 /** Inventory the large on-device components (venv, OCR stack, search model). */
 export const listStorageComponents = () => invoke<StorageReport>("list_storage_components");
 
@@ -3628,7 +3999,7 @@ export const removeStorageComponent = (id: string) =>
  *  channel shape for the optional downloads (OCR, and the macOS Python fetch); the thin
  *  `on*Install` aliases below name each channel for their callers. */
 export const onInstallProgress = (
-  component: "python" | "ocr",
+  component: "python" | "ocr" | "describer",
   handler: (e: InstallProgressEvent) => void,
 ): Promise<UnlistenFn> =>
   listen<InstallProgressEvent>(`${component}://install`, (e) => handler(e.payload));
@@ -3636,6 +4007,11 @@ export const onInstallProgress = (
 /** Subscribe to the optional OCR download's progress (fires from whichever view triggered it). */
 export const onOcrInstall = (handler: (e: InstallProgressEvent) => void): Promise<UnlistenFn> =>
   onInstallProgress("ocr", handler);
+
+/** Subscribe to the download of the model that describes photos. */
+export const onDescriberInstall = (
+  handler: (e: InstallProgressEvent) => void,
+): Promise<UnlistenFn> => onInstallProgress("describer", handler);
 
 /** Subscribe to the macOS interpreter download's progress (fires during first-run setup when PM has
  *  to download Python because none was found on the machine). */
@@ -3663,6 +4039,19 @@ export const documentLocations = (docId: number) =>
  *  saved (the reader then falls back to the OCR body). */
 export const readDocumentImage = (docId: number) =>
   invoke<ImageData | null>("read_document_image", { docId });
+
+/** A picture of one of PM's own documents, by the name its text gives it (`lib/pictures.ts`); `null` when
+ *  the vault has none of that name. */
+export const readDocumentPicture = (name: string) =>
+  invoke<ImageData | null>("read_document_picture", { name });
+
+/** Keep a picture that was pasted into a document, given as its file in base64. */
+export const addDocumentPicture = (base64: string) =>
+  invoke<PictureAdded>("add_document_picture", { base64 });
+
+/** Keep a picture from a file that was chosen or dropped on a document. */
+export const addDocumentPictureFile = (path: string) =>
+  invoke<PictureAdded>("add_document_picture_file", { path });
 
 /** A document with its formatting, read from its file: on this computer, in Google Drive or in OneDrive.
  *  No view when it has no file, or one PM only takes the text of. */
@@ -3853,6 +4242,43 @@ export const setMapTownLevel = (on: boolean) => invoke<MapDataInfo>("set_map_tow
  *  person's own press. Resolves at once; `getMapData` says how far they are. */
 export const downloadPlaceLists = () => invoke<MapDataInfo>("download_place_lists");
 
+/** Whether some photos know where they were taken, and PM lacks the list that would name the town. */
+export const photosWantTowns = () => invoke<boolean>("photos_want_towns");
+
+/** The person's own places, as Teach shows them, or null in a vault that somebody else shares: then the list is
+ *  theirs. None of these calls answers with a position. */
+export const getOwnPlaces = () => invoke<OwnPlace[] | null>("get_own_places");
+
+/** What PM makes of an address, a postcode, a town or a position. Keeps nothing and asks no website. */
+export const findOwnPlace = (text: string, spot: boolean) =>
+  invoke<FoundPlace>("find_own_place", { text, spot });
+
+/** Add a place, or with `id` change one. Without `at` one that is there stays where it is. */
+export const saveOwnPlace = (
+  id: number | null,
+  name: string,
+  kind: OwnPlaceKind,
+  at: string | null,
+  spot: boolean,
+) => invoke<OwnPlace[]>("save_own_place", { id, name, kind, at, spot });
+
+/** Make two into one, which keeps the name of `keep`. */
+export const joinOwnPlaces = (keep: number, gone: number) =>
+  invoke<OwnPlace[]>("join_own_places", { keep, gone });
+
+export const deleteOwnPlace = (id: number) => invoke<OwnPlace[]>("delete_own_place", { id });
+
+/** What PM knows of the places a mod offers: the town each is in, and which of them the person has already. Keeps
+ *  nothing. */
+export const lookAtOfferedPlaces = (places: readonly OfferedAt[]) =>
+  invoke<OfferedViews>("look_at_offered_places", {
+    places: places.map(({ at, exact }) => ({ at, exact })),
+  });
+
+/** Keep the ones the person ticked, as from the mod whose frame `session` is. False when that is gone. */
+export const keepOfferedPlaces = (session: string, places: readonly TickedPlace[]) =>
+  invoke<boolean>("keep_offered_places", { session, places });
+
 /** Stop them, the one that comes and those that wait. The ones that are here stay. */
 export const stopPlaceLists = () => invoke<MapDataInfo>("stop_place_lists");
 
@@ -3915,13 +4341,6 @@ export const onStoredPref = (handler: (key: string, from: string) => void): Prom
     handler(e.payload.key, e.payload.from),
   );
 
-/** Mark a structured flag done (board card 9) — a deliberate user assertion that outranks detection,
- *  removing it from the rendered set. Optionally names the satisfying artifact by its
- *  `documents.source_id` so a happening-today on the same anchor can show "you're prepared, file's
- *  here". Returns the resolved flag. */
-export const resolveFlag = (flagId: number, artifactSourceId?: string) =>
-  invoke<Flag>("resolve_flag", { flagId, artifactSourceId });
-
 /** Classify one line typed in the focus box (board card 9) and route it — mark a visible flag done,
  *  capture a durable preference, ask a flag-grounded question, or edit a project. One background
  *  classification call over the visible flags; the frontend acts on the returned route. */
@@ -3930,14 +4349,14 @@ export const routeFocusInput = (text: string) => invoke<FocusRoute>("route_focus
 /** What was asked in the Focus box and answered under it (#1446), and the question PM is on. */
 export const focusTalk = () => invoke<FocusTalk>("focus_talk");
 
-/** Have the assistant answer one line. `onWords` gets the words as they come; the answer that is kept has
+/** Have the assistant answer one line. `onPiece` gets the words as they come; the answer that is kept has
  *  PM's links in it. Null when it was stopped. `aloud`: it is read to them, so it is asked for that way. */
 export function askInFocus(
   text: string,
-  onWords: (words: string) => void,
+  onPiece: (piece: AnswerPiece) => void,
   aloud = false,
 ): Promise<FocusExchange | null> {
-  const channel = channelTo<string>("ask_in_focus", onWords);
+  const channel = channelTo<AnswerPiece>("ask_in_focus", onPiece);
   return invoke<FocusExchange | null>("ask_in_focus", { text, aloud, onWords: channel });
 }
 
@@ -3981,6 +4400,16 @@ export const changeFromFocus = (text: string, flag: number | null) =>
 /** The one the person meant, where a line fitted several. */
 export const pickFocusChange = (text: string, draft: AssistantDraft) =>
   invoke<FocusOrdered>("pick_focus_change", { text, draft });
+
+/** What else the router found in a line: something PM is to remember, or a reminder that is done. Something new about
+ *  the person is kept at once and comes back as saved, unless it was said `aloud` or goes against what PM keeps: then
+ *  it waits for a yes, like the reminder. Works with the assistant off too. */
+export const askAboutFocusLine = (
+  text: string,
+  draft: DraftPreference | null,
+  flag: number | null,
+  aloud: boolean,
+) => invoke<FocusOrdered>("ask_about_focus_line", { text, draft, flag, aloud });
 
 /** Fires when a lookup has ended by itself, with an answer or without one. */
 export const onLookedUp = (handler: () => void): Promise<UnlistenFn> =>
@@ -4285,6 +4714,39 @@ export const setLocalPowerPolicy = (p: {
     consent: p.consent ?? null,
   });
 
+/** The person's other devices, a code that waits for one, and how they connect (the Dev tab). */
+export const linkedDevices = () => invoke<LinkedDevices>("linked_devices");
+/** Make a code for a phone to scan. It comes with {@link linkedDevices}. */
+export const linkedInvite = () => invoke<void>("linked_invite");
+/** Take the code back. */
+export const linkedCancel = () => invoke<void>("linked_cancel");
+/** Both devices show the same six digits. */
+export const linkedAgree = (link: string) => invoke<void>("linked_agree", { link });
+/** End a link. What came over it stays. */
+export const linkedRemove = (link: string) => invoke<void>("linked_remove", { link });
+/** What is left out stays as it is. An empty name is the computer's own again. */
+export const linkedSettings = (p: {
+  name?: string;
+  relay?: boolean;
+  takesHealth?: boolean;
+  lendsModel?: boolean;
+}) =>
+  invoke<void>("linked_settings", {
+    name: p.name ?? null,
+    relay: p.relay ?? null,
+    takesHealth: p.takesHealth ?? null,
+    lendsModel: p.lendsModel ?? null,
+  });
+/** How the network is and what the links did lately, as text to copy. It takes some seconds. */
+export const linkedReport = () => invoke<string>("linked_report");
+/** The person read that a device ended the link. */
+export const linkedEndedRead = () => invoke<void>("linked_ended_read");
+/** What two devices changed before they met, and which version stayed. */
+export const linkedDifferences = () => invoke<LinkDifference[]>("linked_differences");
+/** Something about a link changed: read it again. */
+export const onLinkedChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("linked-changed", () => handler());
+
 /** Power saving: what is chosen and what is on (Settings › Power). */
 export const powerSaving = () => invoke<PowerSaving>("power_saving");
 
@@ -4430,9 +4892,13 @@ export const cancelLocalMeasure = () => invoke<boolean>("cancel_local_measure");
 export const onLocalLlmStatus = (handler: () => void): Promise<UnlistenFn> =>
   listen("local-llm://status", () => handler());
 
-/** Ask the configured (Ollama) endpoint to download `model` into itself, streaming progress. Only
- *  Ollama has a native pull API — the tab shows a copy-paste command for other runners. PM downloads
- *  nothing itself; this triggers the user's own server to fetch the weights. */
+/** What PM can have the connected server download with, asked of the server itself; null when it can't or
+ *  doesn't answer. */
+export const localServerDownloads = () => invoke<PullInto | null>("local_server_downloads");
+
+/** Ask the connected server to download `model` into itself, streaming progress, if it can
+ *  ({@link localServerDownloads}). PM downloads nothing itself; this triggers the user's own server to fetch
+ *  the weights. */
 export function pullLocalModel(
   model: string,
   onProgress: (event: PullProgress) => void,
@@ -4531,6 +4997,27 @@ export const modDocuments = (wanted: DocumentsWanted) =>
  *  when the frame wasn't told, as `modHandEvents`. */
 export const modHandDocuments = (session: string, keys: string[]) =>
   invoke<boolean>("mod_hand_documents", { session, keys });
+
+/** Hand the text of one of them to `session`'s frame, which asked for it (`document.text`). False as above. */
+export const modHandDocumentText = (session: string, key: string) =>
+  invoke<boolean>("mod_hand_document_text", { session, key });
+
+/** Who is at an event, with what PM knows of them, for PM's own list to tick from (PickPeopleWindow.tsx). Null when
+ *  the event has gone. */
+export const modPeopleAt = (event: ModEvent) =>
+  invoke<ModPeopleAt | null>("mod_people_at", { event });
+
+/** People of the address book by what is typed, for the same list. */
+export const modFindPeople = (words: string) => invoke<ModPerson[]>("mod_find_people", { words });
+
+/** Hand `session`'s frame, which asked for it, what was ticked of each of them, and the guests of `event` in
+ *  `others` by name (`people.picked`). False when the frame wasn't told, as `modHandEvents`. */
+export const modHandPeople = (
+  session: string,
+  people: { key: string; facts: string[] }[],
+  event: ModEvent | null,
+  others: string[],
+) => invoke<boolean>("mod_hand_people", { session, people, event, others });
 
 /** Save the picture a mod drew where the person says (`ui.savePicture`). False when they closed the window. */
 export const modSavePicture = (name: string, png: string) =>
@@ -4691,9 +5178,9 @@ export const assistantBundle = (
 
 /** The day's plan, its settings, and what one is likely to cost. */
 export const assistantPlan = () => invoke<DayPlanState>("assistant_plan");
-/** Set the hour a day begins at and the monthly limit in dollars (null: none). */
-export const setAssistantPlan = (hour: number, limitUsd: number | null) =>
-  invoke<DayPlanState>("set_assistant_plan", { hour, limitUsd });
+/** Set the hour a day begins at, the monthly limit in dollars (null: none), and whether mail is in it. */
+export const setAssistantPlan = (hour: number, limitUsd: number | null, mail: boolean) =>
+  invoke<DayPlanState>("set_assistant_plan", { hour, limitUsd, mail });
 /** Have the assistant plan the day now. Rejects with why it couldn't, and then the last plan stays. */
 export const planTheDay = () => invoke<DayPlanState>("plan_the_day");
 /** Put a point of the plan away (or, with Undo, back): it stays away for a month, in the next plans too. */
@@ -4703,8 +5190,9 @@ export const putPlanPointAway = (key: string, away: boolean) =>
 export const compareDayPlans = (entry: { provider: string; model: string }) =>
   invoke<ComparedPlan[]>("compare_day_plans", { entry });
 
-// What the assistant changes (#1445). The Focus box's two windows may call these; suggesting and saying yes
-// need the assistant on, the log and undo don't.
+// What the assistant changes (#1445). The Focus box's two windows may call these. Suggesting and saying yes need the
+// assistant on, except for what the person typed into the Focus box and for what PM may remember about them; the log
+// and undo don't.
 
 /** Whether one small change the person asked for is made at once, or PM asks every time. */
 export const setAssistantSmall = (atOnce: boolean) =>
@@ -4714,11 +5202,15 @@ export const setAssistantSmall = (atOnce: boolean) =>
 export const assistantHealth = () => invoke<HealthYes>("assistant_health");
 export const setAssistantHealth = (enabled: boolean) =>
   invoke<HealthYes>("set_assistant_health", { enabled });
+export const setAssistantMoods = (enabled: boolean) =>
+  invoke<HealthYes>("set_assistant_moods", { enabled });
 export const setAssistantHealthCompany = (company: HealthCompany, enabled: boolean) =>
   invoke<HealthYes>("set_assistant_health_company", { company, enabled });
 
-/** What waits for a yes. */
+/** What waits for a yes, and what PM saved without asking and the person hasn't put away yet. */
 export const assistantWaiting = () => invoke<AssistantEntry[]>("assistant_waiting");
+/** The person put away what PM saved without asking. It stays saved. */
+export const sawAssistantChange = (id: number) => invoke<void>("saw_assistant_change", { id });
 
 /** What other apps on this computer asked the assistant and were told, the newest first. */
 export const assistantAppTalk = () => invoke<AssistantAppTalk[]>("assistant_app_talk");
@@ -4742,6 +5234,9 @@ export const reviseAssistantChange = (id: number, change: AssistantChange) =>
 export const undoAssistantChanges = (ids: number[], anyway = false) =>
   invoke<AssistantOutcome[]>("undo_assistant_changes", { ids, anyway });
 
+/** "That isn't about me", of something PM saved by itself: it goes, and PM doesn't come with it again. */
+export const notAboutMe = (id: number) => invoke<AssistantOutcome[]>("not_about_me", { id });
+
 /** Undo the newest change that stands; again, the one before it. Empty when there is none. */
 export const undoLastAssistantChange = () =>
   invoke<AssistantOutcome[]>("undo_last_assistant_change");
@@ -4755,14 +5250,14 @@ export const noteEventChange = (said: string, title: string, change: EventChange
 export const setEventUndone = (id: number, undone: boolean) =>
   invoke<void>("set_event_undone", { id, undone });
 
-/** The Developer tab's trial: the document that says what other AI apps are doing, as PM last read it; null
- *  while none is chosen. */
-export const workLogState = () => invoke<WorkLog | null>("work_log_state");
-/** Read the Google document at `link` from now on. PM has to have it already. */
-export const chooseWorkLog = (link: string) => invoke<WorkLog | null>("choose_work_log", { link });
-export const readWorkLog = () => invoke<WorkLog | null>("read_work_log");
-/** Stop reading it, and forget what was read. The document stays where it is. */
-export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
+/** The Developer tab's trial: the documents that say what other AI apps are doing, as PM last read them. Each
+ *  of these answers all of them. */
+export const workLogState = () => invoke<WorkLog[]>("work_log_state");
+/** Read the Google document at `link` from now on, beside the others. PM has to have it already. */
+export const chooseWorkLog = (link: string) => invoke<WorkLog[]>("choose_work_log", { link });
+export const readWorkLog = (file: string) => invoke<WorkLog[]>("read_work_log", { file });
+/** Stop reading that one, and forget what was read of it. The document stays where it is. */
+export const stopWorkLog = (file: string) => invoke<WorkLog[]>("stop_work_log", { file });
 
 /** The documents and folders PM watches for additions (#1513). */
 export const watchList = () => invoke<Watching>("watch_list");
@@ -4796,6 +5291,33 @@ export const entriesInProject = (project: string) =>
 /** Fires after what is watched, what was found in it, or where that is filed changed. */
 export const onWatchChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("watch://changed", () => handler());
+
+/** The tabs of a connected spreadsheet, read where it lives, with what PM takes their columns for (#1706). */
+export const trackedLook = (document: number) =>
+  invoke<TrackedPart[]>("tracked_look", { document });
+/** Track a tab's rows as milestones from now on, or change how it is tracked. */
+export const trackedSave = (
+  document: number,
+  part: string,
+  project: string,
+  mapping: TrackedMapping,
+) => invoke<TrackedTaken>("tracked_save", { document, part, project, mapping });
+/** The lists with milestones in a project. */
+export const trackedIn = (project: string) => invoke<TrackedList[]>("tracked_in", { project });
+/** Which of these documents look like a list to track, and aren't tracked. Nothing is fetched. */
+export const trackedOffers = (documents: number[]) =>
+  invoke<number[]>("tracked_offers", { documents });
+/** Read one list again now. */
+export const trackedRead = (list: number) => invoke<void>("tracked_read", { list });
+/** Stop tracking a list; its milestones stay as the person's own, or go. */
+export const trackedStop = (list: number, keep: boolean) =>
+  invoke<void>("tracked_stop", { list, keep });
+/** The answer about rows that aren't in the list any more: keep their milestones, or remove them. */
+export const trackedSettle = (list: number, keep: boolean) =>
+  invoke<void>("tracked_settle", { list, keep });
+/** Fires after a list was read, chosen or let go of. */
+export const onTrackedChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("tracked://changed", () => handler());
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>

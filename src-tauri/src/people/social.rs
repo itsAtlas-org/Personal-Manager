@@ -119,6 +119,54 @@ pub(crate) fn name_in(key: &str, url: &str) -> Option<String> {
     (link(key, &name).as_deref() == Some(url)).then_some(name)
 }
 
+/// Parts of Instagram's own site that are nobody's profile, as `src/lib/social.ts` has them.
+const NOT_PROFILES: [&str; 9] = [
+    "p", "reel", "reels", "tv", "stories", "explore", "accounts", "invites", "_n",
+];
+
+/// Whose profile an address on LinkedIn or Instagram is: the name in it, in lower case, and the link PM writes
+/// for it. Looser than [`name_in`], for addresses PM didn't write: another country's host, a language after
+/// the name, a tracking part.
+pub(crate) fn profile_at(key: &str, address: &str) -> Option<(String, String)> {
+    let address = address.trim();
+    let rest = ["https://", "http://"]
+        .iter()
+        .find_map(|head| {
+            let start = address.get(..head.len())?;
+            start
+                .eq_ignore_ascii_case(head)
+                .then(|| &address[head.len()..])
+        })
+        .unwrap_or(address);
+    let (host, path) = rest.split_once('/')?;
+    let host = host.to_ascii_lowercase();
+    let path = path.split(['?', '#']).next()?;
+    let mut parts = path.split('/').filter(|p| !p.is_empty());
+    let name = match key {
+        "instagram"
+            if [
+                "instagram.com",
+                "www.instagram.com",
+                "m.instagram.com",
+                "instagr.am",
+            ]
+            .contains(&host.as_str()) =>
+        {
+            let first = parts.next()?;
+            let name = if first == "_u" { parts.next()? } else { first };
+            let other = NOT_PROFILES.iter().any(|p| name.eq_ignore_ascii_case(p));
+            (!other && parts.next().is_none()).then(|| name.to_string())?
+        }
+        "linkedin" if host == "linkedin.com" || host.ends_with(".linkedin.com") => {
+            (parts.next()? == "in").then_some(())?;
+            decoded(parts.next()?)
+        }
+        _ => return None,
+    };
+    let name = name.to_lowercase();
+    Some((name.clone(), link(key, &name)?))
+}
+
 /// The value of an `X-SOCIALPROFILE` line. `raw` is the line's value and `user` its `X-USER`: an
 /// iPhone writes `x-apple:NAME` for a network it has no address for, which becomes the profile's
 /// link where PM knows one.
@@ -561,7 +609,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = String::new();
-        write_card(&mut out, &card);
+        write_card(&mut out, &card, None);
         let out = out.replace("\r\n ", "");
         // The forms an iPhone keeps: the name for Instagram and WhatsApp, the address for the rest.
         for line in [
