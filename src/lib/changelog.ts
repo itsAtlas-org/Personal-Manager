@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.496.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Reading the text in photos needs a download of 40 MB instead of 205."],
+  },
+  {
     version: "3.495.0-alpha",
     date: "2027-01-01",
     highlights: [

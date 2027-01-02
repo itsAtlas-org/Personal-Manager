@@ -349,16 +349,10 @@ def _adopt_fastembed_cache(kind, model, custom):
         pass
 
 
-def _rapidocr_model_dir():
-    """rapidocr's detection/recognition model dir under the shared model root, or None (rapidocr's
-    own default) when PM_MODELS_DIR is unset.
-
-    rapidocr defaults to `<site-packages>/rapidocr/models` — INSIDE the managed venv. That is the
-    one model store PM does not control: rebuilding the venv (or removing the optional OCR
-    component, which is a one-click Settings action) throws the weights away, so the next photo
-    re-downloads them. Pinning them beside every other model puts the whole model story in one
-    subtree — the one the Windows sandbox's filesystem allow-set grants and the one "Remove PM
-    data" walks."""
+def _ocr_model_dir():
+    """Where the models for text in pictures live that PM fetches itself (Hindi), beside every
+    other model, or None when PM_MODELS_DIR is unset. Older versions of PM kept copies of
+    rapidocr's own models here too; the folder keeps that name."""
     return os.path.join(_MODELS_DIR, "rapidocr") if _MODELS_DIR else None
 
 
@@ -1165,131 +1159,23 @@ def do_rerank(params):
     return {"scores": [float(s) for s in scores]}
 
 
-def _forbid_rapidocr_downloads():
-    """Make the OFFLINE posture authoritative for rapidocr, which has no offline flag of its own.
-
-    Every other model reaches the network through huggingface_hub, so `HF_HUB_OFFLINE` (set at
-    import) gates it. rapidocr does not: it calls its OWN downloader against its OWN host, which
-    no HF variable touches. Left alone, a cold cache makes the worker that is parsing untrusted
-    file bytes open an outbound socket mid-ingest — the exact egress issue #286 forbids, and the
-    one the sandbox's fall-open contract cannot be relied on to stop.
-
-    So we replace the downloader's single entry point with one that refuses to fetch. A cold cache
-    then surfaces as a clean `ModelNotCached`, `request()` runs the network-allowed `--fetch`
-    helper, and the retry finds the models on disk — which is how the embedder and reranker already
-    work.
-
-    It has to keep the "already downloaded" case working, and that is not free: rapidocr's engine
-    calls the downloader UNCONDITIONALLY and lets the downloader decide whether the file is already
-    there. Refusing outright would therefore reject a warm cache too — the retry would fail exactly
-    like the first attempt and OCR would stay off for good. So the replacement keeps that one
-    branch: the file is there, return; it is not, report a miss. Nothing else about it can reach
-    the network, and no checksum is re-verified here — a corrupt model fails the ONNX load instead,
-    which `_load_model` turns into the same miss, and the fetcher then re-downloads it against the
-    checksum it holds.
-
-    Best-effort by design: if rapidocr's internals move, OCR must not break outright. The
-    constructor would then attempt its own download, fail under confinement, and `_load_model`
-    still reports the miss — the same recovery, one round trip later.
-    """
-    try:
-        from rapidocr.utils.download_file import DownloadFile
-
-        def _refuse(params):
-            save_path = getattr(params, "save_path", None)
-            if save_path is not None and os.path.exists(save_path):
-                return
-            raise ModelNotCached("rapidocr's OCR models are not downloaded yet")
-
-        DownloadFile.run = staticmethod(_refuse)
-    except Exception:
-        pass
-
-
-def _build_ocr_engine(RapidOCR, params):
-    """Construct rapidocr AND build its three ONNX sessions (detection, orientation, recognition)
-    now, so a model it is missing is fetched (or reported missing) here.
-
-    rapidocr 3.10 made the constructor lazy: `RapidOCR(...)` only reads its config, and each
-    session — with the download of its model — waits for the first `__call__`. The network-allowed
-    `--fetch` helper only builds the engine, so it then fetched NOTHING and reported success, the
-    OFFLINE worker missed again on the retry, and a machine that had never run OCR could never get
-    its models. Measured end to end through the confined worker on 3.10.0 (#932). Building every
-    session here restores 3.9's behaviour on both shapes: the helper downloads all three, and in
-    the worker a missing or corrupt model fails inside `_load_model`, so it becomes `ModelNotCached`
-    and rides the fetch-and-retry path instead of escaping to the caller's broad except.
-
-    Warming up on a blank image would not do: detection finds no text, so classification and
-    recognition would never be built. And if rapidocr renames these loaders again, this fails
-    closed rather than letting the fetcher report a no-op success."""
-    engine = RapidOCR(params=params)
-    for loader in ("_load_det_model", "_load_cls_model", "_load_rec_model"):
-        load = getattr(engine, loader, None)
-        if load is not None:
-            load()
-    if any(getattr(engine, k, None) is None for k in ("text_det", "text_cls", "text_rec")):
-        raise RuntimeError("rapidocr built no OCR sessions; its loader API has moved")
-    return engine
-
-
-def _seed_rapidocr_models(model_dir):
-    """Copy the OCR models rapidocr ships inside its own wheel into PM's model dir, so it never has
-    to download them.
-
-    PM points rapidocr at `<PM models>/rapidocr` (see `_rapidocr_model_dir`), so it ignores the
-    three models in `<site-packages>/rapidocr/models` and fetches byte-identical copies from its
-    own host, www.modelscope.cn, which sees the user's IP address. A copy that is already there is
-    left alone: rapidocr checks every file against the SHA-256 it expects and downloads only on a
-    mismatch, so a copy from a different wheel version can never be used for the wrong model.
-    Best-effort: on any failure rapidocr simply downloads, as before."""
-    if not model_dir:
-        return
-    try:
-        import importlib.util
-        import shutil
-
-        spec = importlib.util.find_spec("rapidocr")
-        locations = list(spec.submodule_search_locations or []) if spec else []
-        if not locations:
-            return
-        bundled = os.path.join(locations[0], "models")
-        os.makedirs(model_dir, exist_ok=True)
-        for name in sorted(os.listdir(bundled)):
-            src = os.path.join(bundled, name)
-            dest = os.path.join(model_dir, name)
-            if not name.endswith(".onnx") or not os.path.isfile(src) or os.path.exists(dest):
-                continue
-            tmp = dest + ".pm-seed"
-            shutil.copyfile(src, tmp)
-            os.replace(tmp, dest)
-    except Exception:
-        pass
-
-
 def get_ocr_engine():
-    """The OPTIONAL on-device OCR engine (rapidocr), cached. Lazy-imported so the engine — and its
-    image-processing deps (opencv/shapely/pyclipper) — only load when OCR is actually requested, and
-    so the base sidecar runs without them installed. `RapidOCR` runs on the SAME onnxruntime that
-    fastembed already ships. Raises ImportError if the optional component isn't installed — the
-    Rust side only requests OCR once the install is confirmed, so that never fires in normal use.
+    """The OPTIONAL on-device reader of text in pictures (`pm_ocr.Reader`), cached, on the same
+    onnxruntime that fastembed already ships. Raises where the optional component isn't installed;
+    Rust only asks for OCR once its install is confirmed.
 
-    Its models live under `PM_MODELS_DIR` beside every other model, and the construction goes
-    through `_load_model` so a cold cache in the OFFLINE worker becomes `ModelNotCached` and rides
-    the fetch-and-retry path. Before that, this was the one loader outside that contract: under the
-    no-network confinement rapidocr could never obtain its models, the constructor raised on every
-    photo, `do_analyze_image` swallowed it, and OCR was permanently and silently off. Every session
-    is built here, not on first use (`_build_ocr_engine`), or the fetcher would have nothing to do.
-    """
+    Its three models are read where pip put them, inside rapidocr's package, which was checked
+    against the lock's hash. So unlike every other model they are never fetched, and a missing one
+    is a broken component and no `ModelNotCached`."""
     global _ocr_engine
     if _ocr_engine is None:
-        from rapidocr import RapidOCR
+        import pm_ocr
 
-        if _OFFLINE:
-            _forbid_rapidocr_downloads()
-        model_dir = _rapidocr_model_dir()
-        _seed_rapidocr_models(model_dir)
-        params = {"Global.model_root_dir": model_dir} if model_dir else None
-        _ocr_engine = _load_model(lambda: _build_ocr_engine(RapidOCR, params))
+        folder = pm_ocr.models_dir()
+        if folder is None:
+            raise ImportError("the component for text in photos isn't installed")
+        _quiet_onnxruntime()
+        _ocr_engine = pm_ocr.Reader(folder)
     return _ocr_engine
 
 
@@ -1304,14 +1190,14 @@ HINDI_OCR_FILES = {
     "inference.onnx": (7912311, "cb789212ce96c69d3e74728ae4309d179281d68cb3945d0616b67cafab41c986"),
     "inference.yml": (5027, "9bd172dd26440c8ce94d1cde5d5baea6aefdc7cf3c5c8492e0beedef656d4e54"),
 }
-# The characters the model knows, one a line, as rapidocr wants them: taken out of `inference.yml`.
+# The characters the model knows, one a line: taken out of `inference.yml`.
 HINDI_OCR_KEYS = "keys.txt"
 
 _hindi_ocr = None
 
 
 def _hindi_ocr_dir():
-    root = _rapidocr_model_dir()
+    root = _ocr_model_dir()
     return os.path.join(root, "devanagari") if root else None
 
 
@@ -1363,19 +1249,16 @@ def fetch_hindi_ocr():
 
 
 def get_hindi_ocr():
-    """The engine that reads single lines of Devanagari, or None while its model isn't here."""
+    """The reader of single lines of Devanagari, or None while its model isn't here."""
     global _hindi_ocr
     if _hindi_ocr is None and _hindi_ocr_is_here():
-        from rapidocr import RapidOCR
+        import pm_ocr
 
         folder = _hindi_ocr_dir()
-        _hindi_ocr = RapidOCR(
-            params={
-                "Global.model_root_dir": _rapidocr_model_dir(),
-                "Rec.model_path": os.path.join(folder, "inference.onnx"),
-                "Rec.rec_keys_path": os.path.join(folder, HINDI_OCR_KEYS),
-            }
-        )
+        with open(os.path.join(folder, HINDI_OCR_KEYS), encoding="utf-8") as f:
+            letters = f.read().removesuffix("\n").split("\n")
+        _quiet_onnxruntime()
+        _hindi_ocr = pm_ocr.LineReader(os.path.join(folder, "inference.onnx"), letters)
     return _hindi_ocr
 
 
@@ -1506,7 +1389,7 @@ def _exif_meta(img):
 
 
 def _decode_pixels(img):
-    """The RGB pixels of an image `_open_image` opened, as the array rapidocr takes. Opening reads
+    """The RGB pixels of an image `_open_image` opened, as the array `pm_ocr` takes. Opening reads
     only the header, so this is where a damaged file (a JPEG cut off by an interrupted download or a
     half-synced folder) first fails, with Pillow's "image file is truncated"."""
     import numpy as np
@@ -1514,7 +1397,7 @@ def _decode_pixels(img):
     return np.array(img.convert("RGB"))
 
 
-# What rapidocr itself leaves out as unreadable.
+# A line read with less than this is left out as unreadable.
 _OCR_SURE = 0.5
 # Below this a line may be in letters the engine doesn't know: it read German and Chinese at 0.97
 # and more, and Hindi, wrongly, at 0.31 to 0.91.
@@ -1530,7 +1413,7 @@ def _is_devanagari(text):
 
 
 def _in_rows(boxes, texts):
-    """A page's pieces of text, joined with what stands beside them. rapidocr finds each cell of a
+    """A page's pieces of text, joined with what stands beside them. The reader finds each cell of a
     table and each half of "Total .... 420" on its own, and on lines of their own a number has lost
     what it belongs to."""
     pieces = []
@@ -1548,32 +1431,19 @@ def _in_rows(boxes, texts):
 
 def _run_ocr(engine, pixels, in_rows=False):
     """Recognise text in pixels PM decoded itself (`_decode_pixels`): its lines, or with `in_rows`
-    its rows as they stand on a page (`_in_rows`), and whether the
-    model for Hindi is missing that might read more of them. Never a path: given one, rapidocr opens
-    the file itself with a bare `Image.open`, which is every decoder Pillow has — the route
-    `_PHOTO_FORMATS` exists to close.
-
-    rapidocr prints init/inference chatter, which would corrupt the reply channel. `main()` now
-    redirects stdout around EVERY handler, so this call — and the engine construction — no longer
-    carry a guard of their own.
-    """
-    # Its own steps and not the call around them, which drops a line it read nothing in: the lines
-    # of Hindi beside English ones are of that kind.
-    image, record = engine.preprocess_img(engine.load_img(pixels))
-    found, _, read, lines = engine.run_ocr_steps(image, record)
-    texts = [t.strip() for t in (read.txts or ())]
-    scores = [float(s) for s in (read.scores or ())]
-    if not texts or len(scores) != len(texts) or len(lines) != len(texts):
-        return "\n".join(t for t in texts if t), False
+    its rows as they stand on a page (`_in_rows`), and whether the model for Hindi is missing that
+    might read more of them."""
+    lines = engine.read(pixels)
+    texts = [line.text.strip() for line in lines]
+    scores = [line.score for line in lines]
     doubtful = [i for i, text in enumerate(texts) if not text or scores[i] < _OCR_DOUBTFUL]
     hindi = get_hindi_ocr() if doubtful else None
     if hindi is not None:
         for i in doubtful:
-            # Not turned by the engine's own idea of what is upside down: it takes long lines of
-            # Hindi, which hang from a bar, for that.
-            again = hindi(lines[i], use_det=False, use_cls=False, use_rec=True)
-            text = "".join(getattr(again, "txts", None) or ()).strip()
-            score = float(min(getattr(again, "scores", None) or (0.0,)))
+            # As it stands in the picture, not turned by the engine's own idea of what is upside
+            # down: it takes long lines of Hindi, which hang from a bar, for that.
+            ((text, score),) = hindi.read([lines[i].pixels])
+            text = text.strip()
             if (
                 score >= _HINDI_SURE
                 and _is_devanagari(text)
@@ -1583,9 +1453,8 @@ def _run_ocr(engine, pixels, in_rows=False):
     sure = [i for i, text in enumerate(texts) if text and scores[i] >= _OCR_SURE]
     # One line that is hard to read is a smudge. Several, or most of them, may be in Hindi.
     missing = hindi is None and (len(doubtful) > 2 or len(doubtful) * 2 > len(texts))
-    boxes = getattr(found, "boxes", None) if in_rows else None
-    if boxes is not None and len(boxes) == len(texts):
-        return _in_rows([boxes[i] for i in sure], [texts[i] for i in sure]), missing
+    if in_rows:
+        return _in_rows([lines[i].box for i in sure], [texts[i] for i in sure]), missing
     return "\n".join(texts[i] for i in sure), missing
 
 
@@ -1685,8 +1554,7 @@ def do_analyze_image(params):
     ocr_ran = False
     hindi_missing = False
     pixels = None
-    # Only an image PM itself opened goes to OCR. There used to be a fallback that handed rapidocr
-    # the path when PM's own open failed, and rapidocr opens a path with no format restriction.
+    # Only an image PM itself opened goes to OCR.
     if run_ocr and img is not None:
         # Decoded on its own, before the engine is even loaded: a file whose pixels will not decode
         # is the FILE's fault, and inside the OCR call below it read as ocr_ran=false, so the row
@@ -1707,13 +1575,6 @@ def do_analyze_image(params):
         try:
             ocr_text, hindi_missing = _run_ocr(get_ocr_engine(), pixels)
             ocr_ran = True
-        except ModelNotCached:
-            # NOT a broken component: the offline worker just needs the fetcher to download
-            # rapidocr's models, after which `request()` retries this very call. Degrading here
-            # would commit a photo that claims to hold no text and never look again — the whole
-            # point of routing OCR through the fetch-and-retry contract. Must precede the broad
-            # `except` below; ModelNotCached is an Exception too.
-            raise
         except Exception as exc:
             # F-56: a broken/offline OCR component must degrade to EXIF-only, not fail the whole
             # photo ingest. The metadata gathered above is intact; Rust reads ocr_ran=false.
@@ -2479,13 +2340,6 @@ def _ensure_model(method, params):
     elif method == "rerank":
         _adopt_fastembed_cache("rerank", params.get("model"), custom)
         get_reranker(params.get("model"), custom)
-    elif method in ("analyze_image", "read_page"):
-        # Photo OCR. rapidocr fetches its own models from its own host rather than through
-        # huggingface_hub, but that is the fetcher's problem, not the worker's — the contract is
-        # identical to every other model's, so it rides the same path. Nothing here touches the
-        # image: Rust hands this helper no params for it, so no path, and this only builds the
-        # engine.
-        get_ocr_engine()
     elif method == "read_hindi":
         fetch_hindi_ocr()
     else:
@@ -2502,7 +2356,7 @@ def fetch_main():
     input is a model named by Rust, so it is the one component that legitimately keeps network
     access once the worker is sandboxed."""
     # The real reply channel, held before `_quiet_stdout` swaps `sys.stdout` — a downloader that
-    # prints its progress (rapidocr's does) would otherwise land on the one line Rust parses.
+    # prints its progress would otherwise land on the one line Rust parses.
     out = sys.stdout
     line = sys.stdin.readline()
     try:

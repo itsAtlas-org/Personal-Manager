@@ -137,7 +137,7 @@ export function FileChoicesSettings() {
       {choices.scans && !state.can_read_scans && (
         <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-ink3">
-            {say("For this PM needs its text recognition, a download of about 205 MB.")}
+            {say("For this PM needs its text recognition, a download of about 40 MB.")}
           </p>
           <Button
             variant="secondary"

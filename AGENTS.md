@@ -523,7 +523,9 @@ release remain the open post-v1 work.
   `embed` / `count_tokens` / `rerank` (fastembed ONNX, model-parameterised — English
   `bge-small-en-v1.5` 384-d by default, multilingual e5-large 1024-d), `analyze_image`
   (OCR) and `analyze_spreadsheet`. Photo OCR is an optional component with its own lock
-  (`sidecar.rs` `OptionalComponent`), installed on demand. The Document Map mod works out its
+  (`sidecar.rs` `OptionalComponent`), installed on demand. `pm_ocr.py` reads the text in a picture
+  with PaddleOCR's models, out of rapidocr's package: that package's own code never runs, as it needs
+  OpenCV (#1730). `test_pm_ocr.py` measures it on `sidecar/pictures/`. The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
   `sidecar/pm_view.py` (`view`, `view_pages`) reads a file once more with its formatting, for the reader

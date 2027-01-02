@@ -2198,7 +2198,7 @@
   "For talking with the assistant, which is off. Turn it on in Settings under Assistant, and Focus has an icon for a live talk.": "用于与助手对话，但助手目前已关闭。请在“设置”的“助手”中开启，“专注”中就会出现实时对话图标。",
   "For talking with the assistant, which needs the Voice mod. You find it in the Mods tab.": "用于与助手对话，这需要“语音”模组。你可以在“模组”标签页中找到它。",
   "For the compressed cache, also add `-fa on -ctk q8_0 -ctv q8_0`.": "如需压缩缓存，请同时添加 `-fa on -ctk q8_0 -ctv q8_0`。",
-  "For this PM needs its text recognition, a download of about 205 MB.": "为此 PM 需要文字识别组件，下载约 205 MB。",
+  "For this PM needs its text recognition, a download of about 40 MB.": "为此 PM 需要文字识别组件，下载约 40 MB。",
   "For when this can't be put right: its drive won't come back, or PM can't tell what state it is in. Nothing is deleted.": "用于无法修复的情况：硬盘无法恢复，或 PM 无法判断其状态。不会删除任何内容。",
   "For your language": "适合你的语言",
   "For yourself, or if you work on PM or a mod: which tabs you use, what you have PM do, and when. Not your words or names. The report to send leaves it out.": "供你自己使用，或在你参与开发 PM 或模组时使用：你使用哪些标签页、让 PM 做了什么以及时间。不包括你的文字或任何名称。用于发送的报告不包含这些内容。",
