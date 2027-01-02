@@ -35,7 +35,7 @@ import { saveAnswerAsNote } from "../lib/chatNote";
 import { copyViaHost, openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { chatMessageMenuItems } from "../lib/chatMessageMenu";
 import { normalizeTag, splitMentions } from "../lib/mentions";
-import { listMilestoneMentions, listTags } from "../lib/ipc";
+import { listAccountMentions, listMilestoneMentions, listTags } from "../lib/ipc";
 import { formatDate, shortModel } from "../lib/format";
 import { inOllamaCloud, namesACloudModel, OLLAMA_CLOUD, useServedList } from "../lib/ollamaCloud";
 import {
@@ -119,6 +119,7 @@ function resumeMarkerDate(messages: Message[], now: number): string | null {
 interface KnownMentions {
   tags: readonly string[];
   milestones: readonly string[];
+  accounts: readonly string[];
 }
 
 /**
@@ -132,10 +133,16 @@ interface KnownMentions {
 function MentionText({ text, known }: { text: string; known?: KnownMentions }) {
   // The tags go last: a later name wins the same spelling.
   const segments = useMemo(
-    () => splitMentions(text, [...(known?.milestones ?? []), ...(known?.tags ?? [])]),
+    () =>
+      splitMentions(text, [
+        ...(known?.milestones ?? []),
+        ...(known?.accounts ?? []),
+        ...(known?.tags ?? []),
+      ]),
     [text, known],
   );
   const tags = useMemo(() => new Set(known?.tags.map(normalizeTag)), [known]);
+  const accounts = useMemo(() => new Set(known?.accounts.map(normalizeTag)), [known]);
   if (segments.length === 1 && !segments[0].tag) return <>{text}</>;
   return (
     <>
@@ -149,7 +156,11 @@ function MentionText({ text, known }: { text: string; known?: KnownMentions }) {
                 ? say("Pinned {tag} for this message — it also searched that tag's documents", {
                     tag: seg.tag,
                   })
-                : say('Gave PM the milestone "{tag}" with this message', { tag: seg.tag })
+                : accounts.has(normalizeTag(seg.tag))
+                  ? say("Of your files, only those from {account} were searched", {
+                      account: seg.tag,
+                    })
+                  : say('Gave PM the milestone "{tag}" with this message', { tag: seg.tag })
             }
           >
             {seg.text}
@@ -1019,7 +1030,11 @@ export function ChatView({
   // resolved (#276). Only ever used for display — a chat whose names fail to load renders its
   // messages exactly as it did before the feature. A milestone since renamed or deleted just reads as
   // the words that were typed.
-  const [knownTags, setKnownTags] = useState<KnownMentions>({ tags: [], milestones: [] });
+  const [knownTags, setKnownTags] = useState<KnownMentions>({
+    tags: [],
+    milestones: [],
+    accounts: [],
+  });
   // Read on mount and again for each new message with an `@`: the composer offers what was added
   // beside an open chat, so the sent message has to know it too.
   const lastMentioning = messages.reduce<number | null>(
@@ -1039,6 +1054,11 @@ export function ChatView({
         // inserted last week may not be the one it would insert now.
         const names = m.flatMap((x) => [x.title, x.name, x.qualified]);
         if (live) setKnownTags((k) => ({ ...k, milestones: names }));
+      })
+      .catch(() => {});
+    listAccountMentions()
+      .then((a) => {
+        if (live) setKnownTags((k) => ({ ...k, accounts: a.map((x) => x.name) }));
       })
       .catch(() => {});
     return () => {

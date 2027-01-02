@@ -325,9 +325,8 @@ impl From<Citation> for StoredCitation {
     }
 }
 
-/// Candidate pool per branch when scoping to one project (Step 5). The `vec0` KNN
-/// can't filter on a joined column, so we over-fetch this many candidates and keep
-/// only the project's chunks. Generous for a personal store; bounds the work.
+/// Candidate pool per branch when something is left out of it or put ahead: this many are fetched, so
+/// that enough stay. A project's or an account's own chunks are picked inside the two searches.
 const SCOPED_POOL: usize = 256;
 
 /// A query-time reranker: re-score the candidate passages for a query, returning one score per
@@ -348,7 +347,6 @@ pub trait Reranker {
 pub struct Filters {
     pub project: Option<String>,
     pub doc_type: Option<String>,
-    pub source: Option<String>,
     pub since: Option<String>,
     pub until: Option<String>,
     /// Tags the user PINNED with `@tag` in this message (#276) — canonical registry names, already
@@ -363,6 +361,8 @@ pub struct Filters {
     ///     documents — "also search Coding", the explicit cross-scope pull.
     ///   - **In a global chat** (`project` None) they NARROW an otherwise unscoped search down to
     ///     the tag — "give me the highest-level picture of PM", the tag-scoped overview.
+    ///
+    /// An account among them ([`crate::account_files`]) limits the search to its files, in both.
     pub pinned_tags: Vec<crate::tags::PinnedTag>,
     /// Context-assembly dedup (board card 7C): `(document_id, turn_floor)` of the current chat session.
     /// Chunks of that document whose `chat_turn_id > turn_floor` are excluded, because those turns are
@@ -730,12 +730,11 @@ fn hybrid_core(
     echoes_of: &[String],
 ) -> Result<Vec<RetrievedChunk>> {
     let branch_limit = BRANCH_LIMIT.max(k);
-    let pinned_chunks = if pinned_tags.is_empty() {
-        None
-    } else {
-        Some(crate::tags::tag_chunk_ids(conn, pinned_tags)?)
-    };
-    let allowed = scope_allow_set(conn, project, pinned_chunks.as_ref())?;
+    let Scope {
+        allowed,
+        pinned_chunks,
+        tags,
+    } = Scope::of(conn, project, pinned_tags)?;
     let excluded = match exclude_chat {
         Some((doc_id, turn_floor)) => Some(in_window_chat_chunk_ids(conn, doc_id, turn_floor)?),
         None => None,
@@ -754,12 +753,8 @@ fn hybrid_core(
     } else {
         branch_limit
     };
-    let mut vec_hits = vector_search(conn, query_embedding, fetch)?;
-    let mut fts_hits = keyword_search(conn, query_text, fetch)?;
-    if let Some(allowed) = &allowed {
-        vec_hits.retain(|id| allowed.contains(id));
-        fts_hits.retain(|id| allowed.contains(id));
-    }
+    let mut vec_hits = vector_search(conn, query_embedding, fetch, allowed.as_deref())?;
+    let mut fts_hits = keyword_search(conn, query_text, fetch, allowed.as_deref())?;
     if let Some(excluded) = &excluded {
         // Drop the current chat's in-window turns — the model already has them verbatim.
         vec_hits.retain(|id| !excluded.contains(id));
@@ -782,7 +777,7 @@ fn hybrid_core(
         // inside a large project competes for the SAME `branch_limit` slots as the project's own
         // chunks, so the pin can contribute nothing at all — and nothing would say so. The pool is
         // still bounded, and the reranker still selects the final top-k from it.
-        let widened = branch_limit.saturating_mul(1 + pinned_tags.len());
+        let widened = branch_limit.saturating_mul(1 + tags);
         vec_hits.truncate(widened);
         fts_hits.truncate(widened);
     }
@@ -800,6 +795,51 @@ fn hybrid_core(
     // none of this is part of the retrieval-config stamp and it triggers no Rebuild.
     let ranked = apply_recency(conn, fused)?;
     Ok(cut_pool(load_chunks(conn, &ranked)?, branch_limit))
+}
+
+/// Where one query looks, from its project and what was named with `@`.
+struct Scope {
+    /// Only these chunks, or all. A JSON list of their ids, as the two searches take it.
+    allowed: Option<String>,
+    /// The chunks of the pinned tags, which are also put ahead.
+    pinned_chunks: Option<std::collections::HashSet<i64>>,
+    /// How many tags are pinned.
+    tags: usize,
+}
+
+impl Scope {
+    fn of(
+        conn: &Connection,
+        project: Option<&str>,
+        pinned: &[crate::tags::PinnedTag],
+    ) -> Result<Self> {
+        let of_accounts = crate::account_files::chunk_ids(conn, pinned)?;
+        let tags: Vec<_> = pinned
+            .iter()
+            .filter(|p| p.kind != crate::account_files::KIND_ACCOUNT)
+            .cloned()
+            .collect();
+        let pinned_chunks = match tags.is_empty() {
+            true => None,
+            false => Some(crate::tags::tag_chunk_ids(conn, &tags)?),
+        };
+        let allowed = scope_allow_set(conn, project, pinned_chunks.as_ref())?;
+        let allowed = match (allowed, of_accounts) {
+            (Some(mut allowed), Some(theirs)) => {
+                allowed.retain(|id| theirs.contains(id));
+                Some(allowed)
+            }
+            (allowed, theirs) => allowed.or(theirs),
+        };
+        let listed = allowed.map(|ids| serde_json::to_string(&ids));
+        Ok(Self {
+            allowed: listed
+                .transpose()
+                .map_err(|e| Error::Other(e.to_string()))?,
+            pinned_chunks,
+            tags: tags.len(),
+        })
+    }
 }
 
 /// The chunk allow-set for one query: the project's own documents, plus anything the user pinned
@@ -1021,38 +1061,42 @@ fn echo_chunk_ids(
 }
 
 /// KNN over `chunk_vec`. Returns chunk ids best-first (nearest distance first).
-fn vector_search(conn: &Connection, embedding: &[f32], limit: usize) -> Result<Vec<i64>> {
-    if embedding.is_empty() {
-        return Ok(Vec::new());
-    }
-    // Bound in the same raw-f32-blob encoding ingestion stores (see ingest::embedding_blob).
-    let blob = crate::ingest::embedding_blob(embedding);
-    let mut stmt = conn.prepare(
-        "SELECT rowid FROM chunk_vec WHERE embedding MATCH ?1 ORDER BY distance LIMIT ?2",
-    )?;
-    let rows = stmt
-        .query_map(params![blob, limit as i64], |row| row.get::<_, i64>(0))?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(rows)
+fn vector_search(
+    conn: &Connection,
+    embedding: &[f32],
+    limit: usize,
+    only: Option<&str>,
+) -> Result<Vec<i64>> {
+    let scored = vector_search_scored(conn, embedding, limit, only)?;
+    Ok(scored.into_iter().map(|(id, _)| id).collect())
 }
 
 /// KNN over `chunk_vec` keeping the raw `vec0` distance alongside each id (nearest first). Used
-/// only by the read-only [`explain`] path; the production [`vector_search`] discards distance and
+/// by the read-only [`explain`] path; the production [`vector_search`] discards distance and
 /// keeps order. Distance is `vec0`'s metric (lower = nearer), surfaced for diagnostics only.
 fn vector_search_scored(
     conn: &Connection,
     embedding: &[f32],
     limit: usize,
+    only: Option<&str>,
 ) -> Result<Vec<(i64, f32)>> {
     if embedding.is_empty() {
         return Ok(Vec::new());
     }
+    // Bound in the same raw-f32-blob encoding ingestion stores (see ingest::embedding_blob).
     let blob = crate::ingest::embedding_blob(embedding);
-    let mut stmt = conn.prepare(
-        "SELECT rowid, distance FROM chunk_vec WHERE embedding MATCH ?1 ORDER BY distance LIMIT ?2",
-    )?;
+    // `vec0` leaves the others out while it looks, so the nearest `limit` are all among `only`. Their
+    // number is its own `k`: SQLite keeps a `LIMIT` from it once there is a condition it checks itself.
+    let among = match only {
+        Some(_) => "AND rowid IN (SELECT value FROM json_each(?3))",
+        None => "AND ?3 IS NULL",
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT rowid, distance FROM chunk_vec \
+         WHERE embedding MATCH ?1 AND k = ?2 {among} ORDER BY distance"
+    ))?;
     let rows = stmt
-        .query_map(params![blob, limit as i64], |row| {
+        .query_map(params![blob, limit as i64, only], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)? as f32))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -1063,16 +1107,23 @@ fn vector_search_scored(
 /// `chunk_words`. Returns chunk ids best-first. The two are put in one order by their scores: each weighs
 /// a word by how rare it is in its own half, and with the files split between them in any way the right
 /// passage was found as often as with one index (95.7 of 100 questions).
-fn keyword_search(conn: &Connection, query_text: &str, limit: usize) -> Result<Vec<i64>> {
+fn keyword_search(
+    conn: &Connection,
+    query_text: &str,
+    limit: usize,
+    only: Option<&str>,
+) -> Result<Vec<i64>> {
     let Some(match_query) = fts_query(query_text) else {
         return Ok(Vec::new());
     };
     let mut found: Vec<(f64, i64)> = Vec::new();
     for index in ["chunks_fts", "chunk_words"] {
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT rank, rowid FROM {index} WHERE {index} MATCH ?1 ORDER BY rank LIMIT ?2"
+            "SELECT rank, rowid FROM {index} WHERE {index} MATCH ?1 \
+             AND (?3 IS NULL OR rowid IN (SELECT value FROM json_each(?3))) \
+             ORDER BY rank LIMIT ?2"
         ))?;
-        let rows = stmt.query_map(params![match_query, limit as i64], |row| {
+        let rows = stmt.query_map(params![match_query, limit as i64, only], |row| {
             Ok((row.get(0)?, row.get(1)?))
         })?;
         for row in rows {
@@ -1422,12 +1473,11 @@ pub fn explain(
 
     let branch_limit = BRANCH_LIMIT.max(k);
     // The same seams `hybrid_core` uses, so the two can never drift.
-    let pinned_chunks = if pinned_tags.is_empty() {
-        None
-    } else {
-        Some(crate::tags::tag_chunk_ids(conn, pinned_tags)?)
-    };
-    let allowed = scope_allow_set(conn, project, pinned_chunks.as_ref())?;
+    let Scope {
+        allowed,
+        pinned_chunks,
+        tags,
+    } = Scope::of(conn, project, pinned_tags)?;
     let excluded = match search.exclude_chat {
         Some((doc_id, turn_floor)) => Some(in_window_chat_chunk_ids(conn, doc_id, turn_floor)?),
         None => None,
@@ -1436,12 +1486,8 @@ pub fn explain(
     // explains an answer.
     let fetch = SCOPED_POOL.max(branch_limit);
 
-    let mut vec_scored = vector_search_scored(conn, query_embedding, fetch)?;
-    let mut fts_hits = keyword_search(conn, &search.text, fetch)?;
-    if let Some(allowed) = &allowed {
-        vec_scored.retain(|(id, _)| allowed.contains(id));
-        fts_hits.retain(|id| allowed.contains(id));
-    }
+    let mut vec_scored = vector_search_scored(conn, query_embedding, fetch, allowed.as_deref())?;
+    let mut fts_hits = keyword_search(conn, &search.text, fetch, allowed.as_deref())?;
     if let Some(excluded) = &excluded {
         vec_scored.retain(|(id, _)| !excluded.contains(id));
         fts_hits.retain(|id| !excluded.contains(id));
@@ -1456,7 +1502,7 @@ pub fn explain(
     fts_hits.retain(|id| !echoes.contains(id));
     // The same widening production applies — this panel is only worth having if the pool it
     // explains is the pool the answer came from.
-    let widened = branch_limit.saturating_mul(1 + pinned_tags.len());
+    let widened = branch_limit.saturating_mul(1 + tags);
     vec_scored.truncate(widened);
     fts_hits.truncate(widened);
 
@@ -3040,6 +3086,36 @@ mod tests {
         let scoped = search(&conn, "agenda", &unit_vec(0), 6, Some("Beta"));
         assert_eq!(scoped.len(), 1);
         assert_eq!(scoped[0].title, "Beta note");
+    }
+
+    /// The two searches used to fetch the nearest 256 of everything and then keep the project's, so in
+    /// a full PM a small project's files weren't found in its own chat.
+    #[test]
+    fn a_small_projects_file_is_found_however_many_others_are_nearer() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let conn = crate::db::open(&dir.path().join("t.sqlite"), key).unwrap();
+        for n in 0..SCOPED_POOL + 20 {
+            let title = format!("Alpha {n}");
+            insert_doc_in_project(&conn, &title, "agenda agenda", &unit_vec(0), "Alpha");
+        }
+        let words = "a long list of other things, with the agenda at the very end of it";
+        insert_doc_in_project(&conn, "Beta note", words, &unit_vec(1), "Beta");
+
+        for (question, vector) in [("agenda", unit_vec(5)), ("nothing", unit_vec(0))] {
+            let found = search(&conn, question, &vector, 6, Some("Beta"));
+            let titles: Vec<&str> = found.iter().map(|c| c.title.as_str()).collect();
+            assert_eq!(titles, ["Beta note"], "{question}");
+        }
+        let of_account = [crate::tags::PinnedTag {
+            id: 0,
+            name: "anna@example.com".into(),
+            kind: crate::account_files::KIND_ACCOUNT.into(),
+        }];
+        assert!(
+            search_pinned(&conn, "agenda", &unit_vec(0), 6, Some("Beta"), &of_account).is_empty(),
+            "an account takes the project's other files out as well"
+        );
     }
 
     /// Put `title` under a free-form label and return the pin that names it.

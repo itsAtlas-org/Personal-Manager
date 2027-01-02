@@ -411,6 +411,7 @@ import type {
   VaultStatus,
   SmartAppControlState,
   TagSummary,
+  AccountMention,
   MilestoneMention,
   WebChoice,
   VoiceAloudChange,
@@ -1498,6 +1499,7 @@ export const retrievalDiagnose = (symptom: string, query: string, explain: DevRe
 export const listTags = () => invoke<TagSummary[]>("list_tags");
 
 /** Every milestone as the `@` menu offers it: live ones soonest first, finished and archived last. */
+export const listAccountMentions = () => invoke<AccountMention[]>("list_account_mentions");
 export const listMilestoneMentions = () => invoke<MilestoneMention[]>("list_milestone_mentions");
 
 /** Distinct project labels across all documents. */

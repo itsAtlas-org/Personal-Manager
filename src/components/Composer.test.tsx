@@ -16,10 +16,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const listTags = vi.fn();
 const listMilestoneMentions = vi.fn();
+const listAccountMentions = vi.fn();
 const webSearchState = vi.fn();
 vi.mock("../lib/ipc", () => ({
   listTags: () => listTags(),
   listMilestoneMentions: () => listMilestoneMentions(),
+  listAccountMentions: () => listAccountMentions(),
   webSearchState: () => webSearchState(),
 }));
 // The same stub the other component tests use: <Textarea>/<Button> reach for `useTheme`, and the
@@ -53,6 +55,7 @@ afterEach(cleanup);
 // jsdom implements no layout: the composer measures its parent to cap its own height, and the
 // suggestion list scrolls the highlighted row into view. Neither is what these tests are about.
 beforeEach(() => {
+  listAccountMentions.mockResolvedValue([]);
   globalThis.ResizeObserver = class {
     observe() {}
     unobserve() {}
@@ -402,5 +405,27 @@ describe("milestones in the @ list", () => {
     type(input, "what about ");
     type(input, "what about @");
     expect(listMilestoneMentions).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("accounts in the @ list", () => {
+  it("lists them last, and goes on through the address's own @", async () => {
+    listTags.mockResolvedValue([{ name: "annual", kind: "group", documents: 2 }]);
+    listMilestoneMentions.mockResolvedValue([]);
+    listAccountMentions.mockResolvedValue([
+      { name: "anna@example.com", google: true, microsoft: true },
+      { name: "ben@example.com", google: false, microsoft: true },
+    ]);
+    render(<Composer disabled={false} onSend={vi.fn()} />);
+    const input = screen.getByPlaceholderText(/Ask anything/) as HTMLTextAreaElement;
+    type(input, "the rent, @ann");
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    const group = screen.getByRole("group", { name: "Only files from" });
+    expect(group.textContent).toContain("Google Drive, OneDrive");
+
+    type(input, "the rent, @anna@exa");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("the rent, @anna@example.com ");
   });
 });

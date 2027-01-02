@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.505.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Type @ in a chat to search only one connected account's files."],
+  },
+  {
     version: "3.504.0-alpha",
     date: "2027-01-01",
     highlights: ["PM checks each search model before it uses it."],
