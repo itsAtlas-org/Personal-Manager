@@ -58,6 +58,7 @@ import { responseLabel, type Reply } from "../../../lib/calendarEdit/guests";
 import { linkTarget, parseDescription } from "../../../lib/calendarEdit/descriptionHtml";
 import { eventFlags, eventGuests, getPerson, openUrl, owedMeetings } from "../../../lib/ipc";
 import { dismissLinkFailure } from "../../../lib/linkFailure";
+import type { Whose } from "../../../lib/birthdays";
 import { titleParts } from "../../../lib/eventPeople";
 import { eventIsPast, isOwedEvent } from "../../../lib/meetings";
 import { useRestoreFocus } from "../../../lib/useRestoreFocus";
@@ -68,6 +69,7 @@ import { MeetCard } from "../../people/MeetCard";
 import { Markdown } from "../../../lib/markdown";
 import { RsvpControl } from "../edit/RsvpControl";
 import { ServiceContext, serviceOf } from "../edit/service";
+import { BirthdayOnEvent } from "./BirthdayOnEvent";
 import { EventProject } from "./EventProject";
 import { NamedTitle } from "./NamedTitle";
 import { PeopleOnEvent } from "./PeopleOnEvent";
@@ -93,6 +95,9 @@ interface Props {
   /** Open a person's record (spec 3.1). Given, a guest PM knows from People is a link to their
    *  record; without it (Focus › Upcoming) every guest is plain text and PM never looks them up. */
   onOpenPerson?: (uid: string) => void;
+  /** Whose birthday it is, and whether this window may change the date on them. */
+  birthday?: Whose | null;
+  changesPeople?: boolean;
   /** The mod that has this event in its list, and the way to its tab when one can be opened. */
   mark?: EventModMark;
   onOpenMod?: () => void;
@@ -275,6 +280,8 @@ export function CalendarEventPopover({
   onClose,
   onOpenProject,
   onOpenPerson,
+  birthday = null,
+  changesPeople = false,
   mark,
   onOpenMod,
   addTo,
@@ -621,6 +628,15 @@ export function CalendarEventPopover({
           {event.recurring && <div className="mt-0.5 text-ink3">{words ?? repeatsText(event)}</div>}
         </Field>
 
+        {birthday && (
+          <BirthdayOnEvent
+            key={`birthday:${event.id}`}
+            event={event}
+            whose={birthday}
+            onOpenPerson={onOpenPerson}
+            canChange={changesPeople}
+          />
+        )}
         {event.show_as && <Field label={say("Shows as")}>{showAsLabel(event.show_as)}</Field>}
         {own && (
           // The colour the event was given in Google, by name: what carries it for anyone who can't
@@ -769,7 +785,7 @@ export function CalendarEventPopover({
         />
 
         <EventProject
-          key={event.id}
+          key={`project:${event.id}`}
           event={event}
           placed={placed}
           pick={pickProject ? anchor : null}

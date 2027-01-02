@@ -37,6 +37,7 @@
 
 pub mod address_format;
 pub mod at_meeting;
+pub mod birthdays;
 pub mod card;
 pub mod deletes;
 pub mod dupes;

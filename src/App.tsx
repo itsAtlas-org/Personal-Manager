@@ -1602,6 +1602,7 @@ export default function App() {
                       asked={eventAsked}
                       onAskedTaken={() => setEventAsked(null)}
                       onOpenPerson={openPerson}
+                      changesPeople
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                     />
                   </main>

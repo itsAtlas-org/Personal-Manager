@@ -1782,6 +1782,7 @@ mod tests {
              ALTER TABLE projects DROP COLUMN last_touched; \
              ALTER TABLE projects DROP COLUMN importance; \
              ALTER TABLE projects DROP COLUMN archived_at; \
+             DROP INDEX idx_calendar_events_special; \
              DROP INDEX idx_calendar_events_uid; \
              DROP INDEX idx_calendar_events_entity; \
              ALTER TABLE calendar_events DROP COLUMN kind_override; \
@@ -1811,6 +1812,7 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN start_zone; \
              ALTER TABLE calendar_events DROP COLUMN end_zone; \
              ALTER TABLE calendar_events DROP COLUMN dial_in; \
+             ALTER TABLE calendar_events DROP COLUMN special_date; \
              DROP TABLE icloud_calendar_objects; \
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
@@ -2087,6 +2089,7 @@ mod tests {
              ALTER TABLE projects DROP COLUMN last_touched; \
              ALTER TABLE projects DROP COLUMN importance; \
              ALTER TABLE projects DROP COLUMN archived_at; \
+             DROP INDEX idx_calendar_events_special; \
              DROP INDEX idx_calendar_events_uid; \
              DROP INDEX idx_calendar_events_entity; \
              ALTER TABLE calendar_events DROP COLUMN kind_override; \
@@ -2116,6 +2119,7 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN start_zone; \
              ALTER TABLE calendar_events DROP COLUMN end_zone; \
              ALTER TABLE calendar_events DROP COLUMN dial_in; \
+             ALTER TABLE calendar_events DROP COLUMN special_date; \
              DROP TABLE icloud_calendar_objects; \
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \

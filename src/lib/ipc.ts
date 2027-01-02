@@ -169,6 +169,7 @@ import type {
   Attendee,
   CalendarEvent,
   CalendarFile,
+  Birthdays,
   CalendarOverlay,
   FocusLineOpened,
   FocusModPanel,
@@ -1720,6 +1721,13 @@ export const listAllMilestones = () => invoke<Milestone[]>("list_all_milestones"
 /** What the Calendar draws for mods, a group each: the Pinboard's (its own rows, or the board PM still
  *  holds), then every other installed mod that puts dates on the Calendar. A paused mod has none.
  *  Read-only, and no mod runs for it. */
+/** Whose birthdays there are to draw, and which a calendar has already. */
+export const calendarBirthdays = () => invoke<Birthdays>("calendar_birthdays");
+
+/** A birthday on a calendar isn't `person`'s: PM doesn't ask that again. */
+export const notTheirBirthday = (eventId: string, person: number) =>
+  invoke<void>("not_their_birthday", { eventId, person });
+
 export const calendarOverlays = () => invoke<CalendarOverlay[]>("calendar_overlays");
 
 /** Fires in every window when {@link calendarOverlays} may answer differently: a mod published its

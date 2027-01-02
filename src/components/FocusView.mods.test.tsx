@@ -24,6 +24,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
     ...ipc,
+    calendarBirthdays: vi.fn(async () => ({ people: [], asks: [] })),
     listProjectOverviews: vi.fn(async () => []),
     calendarOverview: vi.fn(async () => ({ calendars: [], accounts: [] })),
   };

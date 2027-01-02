@@ -73,7 +73,8 @@ import {
 } from "../../lib/calendarOverlays";
 import type { ModView } from "../../lib/nav";
 import { takersOf, type AddToMod } from "../../lib/addToMod";
-import { markOwnEvents, modMarks } from "../../lib/ownEvents";
+import { layBirthdays, personOfOverlay, useBirthdays, whoseBirthday } from "../../lib/birthdays";
+import { drawnSource, markOwnEvents, modMarks } from "../../lib/ownEvents";
 import { milestoneOverlayEvents, taskOverlayEvents } from "../../lib/runway";
 import {
   hideFinished,
@@ -179,6 +180,8 @@ import {
   eventDaySpan,
   ghostAfterRead,
   isDraftEvent,
+  BIRTHDAY_CALENDAR_ID,
+  isBirthdayOverlay,
   isMilestoneEvent,
   isModEvent,
   isOverlayEvent,
@@ -202,6 +205,7 @@ import {
   pinboardColor,
   sourceColors,
   sourceShapeIndex,
+  birthdayColor,
   taskColor,
   useSameDateAcrossZones,
   useTheme,
@@ -422,6 +426,8 @@ interface CalendarViewProps {
    *  opens it itself, the pop-out asks the main window to (`showInMainWindow`). Without it the names
    *  are plain text. */
   onOpenPerson?: (uid: string) => void;
+  /** The address book can be changed from this window: the main one. The pop-out opens the person. */
+  changesPeople?: boolean;
   /** Open Settings at the time zone, from the notice that PM's "today" follows another zone. The
    *  pop-out has no Settings, so it gets the notice without the button. */
   onOpenTimeZoneSettings?: () => void;
@@ -455,6 +461,7 @@ export function CalendarView({
   asked,
   onAskedTaken,
   onOpenPerson,
+  changesPeople = false,
   onOpenTimeZoneSettings,
 }: CalendarViewProps) {
   const { system, accent, colorblind } = useTheme();
@@ -465,6 +472,7 @@ export function CalendarView({
   // Read, drawn where one was just dropped, and moved, beside the other writes (#1362).
   const { milestones, moving: movingMilestones, load: loadMilestones } = useMilestones();
   const overlays = useCalendarOverlays();
+  const birthdays = useBirthdays();
   const [tasks, setTasks] = useState<Task[]>(() => cachedTasks);
   const [stacks, setStacks] = useState<TaskStack[]>(() => cachedStacks);
   const [archived, setArchived] = useState<Set<string>>(() => cachedArchived);
@@ -1396,6 +1404,7 @@ export function CalendarView({
       if (calendarId === MILESTONE_CALENDAR_ID) return milestoneColor(system, colorblind);
       if (calendarId === PINBOARD_CALENDAR_ID) return pinboardColor(system, colorblind);
       if (calendarId === TASK_CALENDAR_ID) return taskColor(system, colorblind);
+      if (calendarId === BIRTHDAY_CALENDAR_ID) return birthdayColor(system, colorblind);
       return mods.get(calendarId) ?? map.get(calendarId) ?? "var(--ink4)";
     };
   }, [overview, overlays, system, accent, colorblind]);
@@ -1496,13 +1505,16 @@ export function CalendarView({
     // A move being asked about, saved, or landed and not yet read back is drawn where it was
     // dropped. After the dedup: before it, the moved copy's key would change, and the other
     // account's copy would come back at the old time.
-    const shown = markOwnEvents(
+    const marked = markOwnEvents(
       applyPending(
         markDeclined(out, copies, (id) => address.get(id) ?? null),
         writes.moves,
       ),
       markOf,
     );
+    // Birthdays before the overlays: a person's goes by what the calendars have of them already.
+    const laid = layBirthdays(marked, birthdays, hidden, loadWindow.start, loadWindow.end);
+    const shown = [...laid.events, ...laid.drawn];
     // PM's own overlays and the mods' ride on top, each toggleable like a calendar via the same `hidden` set.
     // Their events carry a null uid + a unique calendar_id, so they skip the dedup and hide filter
     // cleanly.
@@ -1516,6 +1528,8 @@ export function CalendarView({
     milestoneEvents,
     modEvents,
     markOf,
+    birthdays,
+    loadWindow,
     taskEvents,
     writes.hiddenIds,
     writes.removalIds,
@@ -1740,6 +1754,11 @@ export function CalendarView({
         if (m) onOpenProject?.(m.project_name);
         return;
       }
+      if (isBirthdayOverlay(ev)) {
+        const person = personOfOverlay(ev, birthdays);
+        if (person) onOpenPerson?.(person.uid);
+        return;
+      }
       if (isTaskEvent(ev)) {
         const id = taskIdOfEvent(ev);
         const t = tasks.find((x) => x.id === id);
@@ -1748,7 +1767,7 @@ export function CalendarView({
       }
       setEventPopup({ ev, anchor });
     },
-    [quickOpen, milestones, tasks, overlays, onOpenProject, onOpenMod],
+    [quickOpen, milestones, tasks, overlays, birthdays, onOpenProject, onOpenMod, onOpenPerson],
   );
   // The right-click menu of every event drawn, one handler on the root below (useEventMenu).
   const onEventMenu = useEventMenu({
@@ -1764,6 +1783,8 @@ export function CalendarView({
     onOpenProject,
     overlays,
     onOpenMod,
+    birthdays,
+    onOpenPerson,
     addToMod,
     quickOpen,
     announce,
@@ -2564,7 +2585,9 @@ export function CalendarView({
           anchor={eventPopup.anchor}
           pickProject={eventPopup.pickProject}
           calendar={overview?.calendars.find((c) => c.id === popupEvent.calendar_id) ?? null}
-          color={colorOf(popupEvent.calendar_id)}
+          color={colorOf(drawnSource(popupEvent))}
+          birthday={whoseBirthday(popupEvent, birthdays)}
+          changesPeople={changesPeople}
           onClose={() => setEventPopup(null)}
           closeRef={popoverCloseRef}
           onOpenProject={

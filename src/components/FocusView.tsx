@@ -117,7 +117,7 @@ import {
   type FocusPanel,
   type FocusStep,
 } from "../lib/focusPrefs";
-import { upcomingRows, useUpcomingOverlays } from "../lib/upcoming";
+import { upcomingOf, useUpcomingOverlays } from "../lib/upcoming";
 import { useDepth, useTheme } from "../theme";
 import { useBriefing } from "../lib/briefing";
 import { importanceWord } from "../lib/importance";
@@ -235,10 +235,7 @@ export function FocusView({
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   // What Upcoming shows beside them: tasks, milestones and mods' dates.
   const overlays = useUpcomingOverlays(!!onOpenMod);
-  const hasUpcoming = useMemo(
-    () => upcomingRows(events, overlays.events, overlays.today).length > 0,
-    [events, overlays],
-  );
+  const hasUpcoming = useMemo(() => upcomingOf(events, overlays).length > 0, [events, overlays]);
   // The briefing is owned by the app-scope provider (it has up to three surfaces mounted at once);
   // this view only needs to re-trigger it when a flag is resolved.
   const { refresh: regenerateBriefing, briefing } = useBriefing();
@@ -860,6 +857,7 @@ export function FocusView({
         calendars={calendars}
         overlays={overlays}
         onOpenProject={onOpenProject}
+        onOpenPerson={onOpenPerson}
         onOpenMod={onOpenMod}
         onConnectCalendar={noCalendar ? onConnectCalendar : undefined}
         near={!showPower}

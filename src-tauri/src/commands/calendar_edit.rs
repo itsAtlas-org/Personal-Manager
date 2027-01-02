@@ -9859,7 +9859,7 @@ fn read_only_message(reason: ReadOnlyReason) -> &'static str {
              notifications and colour, and its date if it was added in Google Calendar."
         }
         ReadOnlyReason::DateFromContacts => {
-            "This date comes from Google Contacts, so change it there."
+            "This date is the contact's. Change it on the person in People, or in Google Contacts."
         }
         // On someone else's calendar that you can change, the birthday is theirs (C2-L4).
         ReadOnlyReason::DateFromProfile => {

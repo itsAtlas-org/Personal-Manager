@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.494.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The calendar shows everybody's birthday from People and Google, each person once, with a Birthdays row to hide or show them.",
+      "Change a birthday from the calendar and it changes on the person.",
+    ],
+  },
+  {
     version: "3.493.0-alpha",
     date: "2027-01-01",
     highlights: [

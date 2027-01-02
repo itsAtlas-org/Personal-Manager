@@ -1454,7 +1454,7 @@
   "This conversation is longer than {model}'s limit. Compress it or start a new chat.": "यह बातचीत {model} की सीमा से लंबी है। इसे छोटा करें या नई चैट शुरू करें।",
   "This conversation is longer than {name}'s limit. Compress it or start a new chat.": "यह बातचीत {name} की सीमा से लंबी है। इसे छोटा करें या नई चैट शुरू करें।",
   "This conversation is too large to send. Compress it or start a new chat.": "यह बातचीत भेजने के लिए बहुत बड़ी है। इसे छोटा करें या नई चैट शुरू करें।",
-  "This date comes from Google Contacts, so change it there.": "यह तारीख़ Google संपर्क से आती है, इसलिए इसे वहीं बदलें।",
+  "This date is the contact's. Change it on the person in People, or in Google Contacts.": "यह तारीख़ संपर्क की है। इसे लोग में उस व्यक्ति पर या Google संपर्क में बदलें।",
   "This description has formatting PM can't edit. PM shows what it can of it here; Google Calendar shows all of it.": "इस विवरण में ऐसी फ़ॉर्मैटिंग है जिसे PM बदल नहीं सकता। PM यहाँ जितना हो सके उतना दिखाता है; Google कैलेंडर पूरा दिखाता है।",
   "This differs from the new event PM was creating when it lost touch with Google, so PM didn't send it. PM may already have made the earlier one: look for it in Google Calendar before creating it again, so it isn't made twice.": "यह उस नए इवेंट से अलग है जो PM Google से संपर्क टूटते समय बना रहा था, इसलिए PM ने इसे नहीं भेजा। हो सकता है PM पहले वाला बना चुका हो: दोबारा बनाने से पहले उसे Google कैलेंडर में देखें, ताकि वह दो बार न बने।",
   "This document can't be edited.": "यह दस्तावेज़ बदला नहीं जा सकता।",

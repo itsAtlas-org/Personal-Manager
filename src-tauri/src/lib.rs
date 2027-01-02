@@ -3142,6 +3142,8 @@ pub fn run() {
             commands::due_event_reminders,
             commands::what_adds_up,
             commands::put_away_what_adds_up,
+            commands::calendar_birthdays,
+            commands::not_their_birthday,
             commands::expected_guests,
             commands::people_at_meeting,
             commands::dismiss_event_reminder,
