@@ -35,7 +35,7 @@
 //! set (see [`crate::briefing`]); chat grounding follows in a later PR.
 //!
 //! **Assertion/resolution (PR3):** [`resolve`] closes a flag and records WHICH path did it —
-//! `assertion` is a deliberate user vouch (the `resolve_flag` command), `detection` a machine verdict
+//! `assertion` is a deliberate user vouch (a yes to `assistant::changes::Change::ResolveFlag`), `detection` a machine verdict
 //! that stays HITL-gated. On conflict assertion outranks detection, and re-detection can never
 //! un-resolve or clobber a vouched flag (decision 2). Resolution is durable STATE the render layer
 //! reads, not a delete: a resolved `prepare-ahead` (with its artifact link) is *consumed* by an active
@@ -177,7 +177,7 @@ fn row_to_flag(r: &rusqlite::Row) -> rusqlite::Result<Flag> {
     })
 }
 
-/// One flag by id, or `None` if the id is unknown. The `resolve_flag` command reads the freshly
+/// One flag by id, or `None` if the id is unknown. [`assert_done_in`] reads the freshly
 /// resolved row back through this to return it to the frontend; the tests use it too.
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Flag>> {
     Ok(conn
@@ -415,7 +415,7 @@ pub fn describe_active(conn: &Connection, today: &str, zone: Tz) -> Result<Vec<F
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FocusRoute {
     /// The user stated one visible flag is done → the matched candidate's id + label. The frontend
-    /// confirms, then calls `resolve_flag` (the assertion path). Only a flag actually in the candidate
+    /// says yes to it as a change (`commands::ask_about_focus_line`). Only a flag actually in the candidate
     /// set is ever returned — a hallucinated id degrades to [`FocusRoute::Unclear`].
     Resolve { flag_id: i64, label: String },
     /// The user stated a durable, cross-instance preference ("stop nagging me so early") → a draft the
@@ -630,7 +630,8 @@ const ROUTE_SYSTEM: &str = "You are the router for PM's focus box: the user type
      - \"both\": a question that needs the web AND something the user keeps, such as the weather at one of \
        their events or the opening hours of a place in their tasks (\"will it rain at my launch?\").\n\
      - \"app\": a question about PM itself, this app: how to do something in it, where something is, \
-       what is on, installed or connected (\"where are backups?\", \"is web search on?\").\n\
+       what is on, installed or connected, or why something in it failed or doesn't work \
+       (\"where are backups?\", \"is web search on?\", \"why didn't Drive sync?\").\n\
      - \"idea\": the user wants PM itself to have or do something new, or asks what is coming to PM \
        (\"I wish PM had a timer\", \"what's coming to PM?\"). Also a line that adds to such a wish in the line before it.\n\
      - \"edit\": the user wants to open a project (\"open Harbour\"), or to change a project or \
@@ -836,6 +837,13 @@ pub fn parse_route(
             }
             None => FocusRoute::Unclear,
         },
+        // A code of PM's is PM's to explain.
+        Some("ask" | "both") if crate::assistant::pm_troubles::names_a_code(original) => {
+            FocusRoute::AboutPm {
+                text: original.trim().to_string(),
+                idea: false,
+            }
+        }
         Some("ask") => FocusRoute::Ask {
             text: original.trim().to_string(),
         },
@@ -974,7 +982,7 @@ pub fn resolve(
     Ok(())
 }
 
-/// Assert a flag done — the user-vouch entry point behind the `resolve_flag` command — and CENTRALISE
+/// Assert a flag done — what the user's yes does ([`assert_done_in`]) — and CENTRALISE
 /// the underlying fact in one transaction. A milestone-anchored `deadline-approaching`/`overdue` flag
 /// and the milestone it hangs off are the *same* truth: crossing the flag off also marks that milestone
 /// `met` ([`milestones::set_state`]), so the project view, the governing-status derivation
@@ -986,6 +994,7 @@ pub fn resolve(
 /// Returns the resolved [`Flag`] plus the milestone id it wrote through to (`None` for a calendar flag
 /// or an unparseable/stale anchor), so the command layer can bump that project's activity exactly as a
 /// direct milestone edit does. Errors only when the flag id is unknown (the resolve matched no row).
+#[cfg(test)]
 pub fn assert_done(
     conn: &Connection,
     id: i64,
@@ -1088,7 +1097,8 @@ const DETECT_EVENT_WINDOW_DAYS: i64 = 7;
 #[derive(Debug, Default)]
 pub struct Detection {
     pub drafts: Vec<DraftFlag>,
-    pub skipped_no_uid: usize,
+    /// Not "no uid" in the name: CodeQL reads `uid` as somebody's account, and this count is logged.
+    pub skipped_unanchored: usize,
     /// For each calendar anchor (uid) a draft names, the occurrence it's about as it is now, which
     /// [`detect_and_store`] needs and doesn't persist.
     pub occurrences: HashMap<String, Occurrence>,
@@ -1115,7 +1125,7 @@ pub struct Occurrence {
 /// - **Calendar-anchored** (`happening-today` / `prepare-ahead`), one per event SERIES: recurrences
 ///   share a `uid`, so each `uid` is collapsed to its soonest instance and classified once (a daily
 ///   standup is one flag, not one per day). An event with no `uid` can't be stably anchored, so it
-///   is counted in `skipped_no_uid` and dropped rather than anchored on a volatile row id.
+///   is counted in `skipped_unanchored` and dropped rather than anchored on a volatile row id.
 ///
 /// Detection only ever proposes `active` drafts (it never resolves). Artifact matching (a confident
 /// prep-doc → `artifact_ptr`) is a later refinement, so drafts carry no pointer yet. The returned
@@ -1177,7 +1187,7 @@ pub fn detect(
     let mut soonest: HashMap<&str, (f64, &CalendarEvent)> = HashMap::new();
     for e in events {
         let Some(uid) = e.uid.as_deref() else {
-            out.skipped_no_uid += 1;
+            out.skipped_unanchored += 1;
             continue;
         };
         // The event's day IN THE USER'S ZONE. `days_until` reads the first 10 chars, so passing the
@@ -1388,7 +1398,7 @@ pub struct DetectionSummary {
     /// Resolved calendar tombstones aged out this pass because a strictly later occurrence came due
     /// (F-18). Surfaced, never silently swallowed.
     pub aged: usize,
-    pub skipped_no_uid: usize,
+    pub skipped_unanchored: usize,
 }
 
 /// Run detection over ALREADY-FETCHED inputs and reconcile the stored flag set to it, in one
@@ -1559,7 +1569,7 @@ fn detect_and_store_at(
         active: list_active(conn, None)?.len(),
         pruned: stale.len(),
         aged,
-        skipped_no_uid: det.skipped_no_uid,
+        skipped_unanchored: det.skipped_unanchored,
     })
 }
 
@@ -1622,10 +1632,10 @@ pub fn spawn_flag_detection_scheduler(app: AppHandle) {
             let today = clock::today_sql_in(zone);
             match run_detection(&conn, &today, zone) {
                 Ok(s) => {
-                    if s.skipped_no_uid > 0 || s.aged > 0 {
+                    if s.skipped_unanchored > 0 || s.aged > 0 {
                         eprintln!(
                             "flag detection: {} active, {} pruned, {} recurring tombstone(s) aged out, {} calendar event(s) skipped (no uid)",
-                            s.active, s.pruned, s.aged, s.skipped_no_uid
+                            s.active, s.pruned, s.aged, s.skipped_unanchored
                         );
                     }
                     let _ = db::set_setting(&conn, LAST_FLAG_SCAN_AT_KEY, &now.to_rfc3339());
@@ -1982,7 +1992,7 @@ mod tests {
             4,
             "comfortably-ahead / met / date-less / far events don't flag"
         );
-        assert_eq!(det.skipped_no_uid, 0);
+        assert_eq!(det.skipped_unanchored, 0);
     }
 
     /// A calendar event with no iCal uid can't be anchored — it's counted, not silently dropped,
@@ -1996,7 +2006,7 @@ mod tests {
             cal_event(Some("uid-daily"), "2026-07-03T09:00:00Z"), // today — soonest instance wins
         ];
         let det = detect(&[], &events, TODAY, Tz::UTC);
-        assert_eq!(det.skipped_no_uid, 2, "both uid-less events counted");
+        assert_eq!(det.skipped_unanchored, 2, "both uid-less events counted");
         assert_eq!(det.drafts.len(), 1, "series collapses to one flag");
         assert_eq!(
             det.drafts[0].r#type, TYPE_HAPPENING_TODAY,

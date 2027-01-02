@@ -65,6 +65,8 @@ import { ResetLink, TabResetSection } from "./ResetControls";
 import { ZoneSearchList } from "../calendar/ZoneSearchList";
 import { zoneOption } from "../../lib/zoneLabel";
 import { RegionFormatSettings } from "./RegionFormatSettings";
+import { UpdateSettings } from "./UpdateSettings";
+import { setAlphaReleases, useAlphaReleases } from "../../lib/alphaReleases";
 import { chooseRegionFormat, onRegionFormat, regionFormat } from "../../lib/regionFormat";
 import { say, sayAs } from "../../kit/lib/words";
 
@@ -256,6 +258,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
   // The Mods notice, folded on a mod's first screen by "Don't show this again". Its one home is the
   // row below (it appears only while folded); Reset General brings the notice back too.
   const modsNotice = useModsNoticeFolded();
+  const alphasAreOff = !useAlphaReleases();
   const regionIsDefault = useSyncExternalStore(onRegionFormat, regionFormat) === "computer";
   // The whole tab, minus the deliberately-excluded time zone (device-derived, not a preference).
   const generalIsDefault =
@@ -265,7 +268,8 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
     sidebarIsDefault &&
     !modsNotice.folded &&
     helpIsDefault &&
-    regionIsDefault;
+    regionIsDefault &&
+    alphasAreOff;
 
   function resetFocus() {
     // Everything the Focus tab owns (layout, Upcoming mode / hours / days, panel visibility) —
@@ -295,6 +299,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
     resetNavPlacement(); // every tab back where it ships: nothing pinned, hidden or moved
     help.setEnabled(false);
     chooseRegionFormat("computer");
+    setAlphaReleases(false);
     void modsNotice.showAgain(); // the Mods notice, back on a new mod's first screen
     // Time zone is intentionally left alone — it's derived from the device, not a taste preference.
   }
@@ -711,6 +716,8 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
         </SettingRow>
       </div>
 
+      <UpdateSettings />
+
       <div id="sec-general-setup" data-settings-section className="pm-set-section">
         <SectionLabel>{say("Run setup again")}</SectionLabel>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
@@ -730,7 +737,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
         confirmBody={
           <>
             {say(
-              "Restores the Focus tab (which panels it shows and where the briefing appears), where the Calendar opens, how far a swipe or ← → moves it and what its Options hide (done items, timed events and the Runway's events all show again), the Chats sidebar's folds, the chat Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden, and in their original order), the Mods notice (shown in full again on a new mod's first screen), the region format (the same as this computer) and help mode to their defaults. Your language, your look, your time zone and the key that opens PM are left as they are.",
+              "Restores the Focus tab (which panels it shows and where the briefing appears), where the Calendar opens, how far a swipe or ← → moves it and what its Options hide (done items, timed events and the Runway's events all show again), the Chats sidebar's folds, the chat Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden, and in their original order), the Mods notice (shown in full again on a new mod's first screen), the region format (the same as this computer), help mode and alpha releases (back to off) to their defaults. Your language, your look, your time zone and the key that opens PM are left as they are.",
             )}
           </>
         }

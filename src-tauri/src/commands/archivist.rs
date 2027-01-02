@@ -13,10 +13,8 @@ use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::ingest::edit::{DocumentEdit, DocumentWrite, EditPolicy};
 use crate::ingest::{self, Document, IngestEvent};
-use crate::llm_gateway::{self, Role};
 use crate::notes;
 use crate::retrieval_config::RetrievalConfig;
-use crate::retrieval_diag;
 use crate::retrieval_feedback;
 use crate::sidecar::SidecarStatus;
 use crate::vault::hold::{HeldFor, VaultHold};
@@ -387,27 +385,6 @@ pub async fn retrieval_explain(
         )
     })
     .await
-}
-
-/// Natural-language retrieval diagnostic (card 7H): the user describes a symptom, and the background
-/// model — reading their own current explain state — explains what it usually means and what to
-/// change and why. RECOMMEND-only: it writes nothing; the user commits any change themselves via the
-/// depth slider. Runs on the background key; resolves models under a short lock, then drops it before
-/// the network call (rule #4).
-#[tauri::command]
-pub async fn retrieval_diagnose(
-    app: AppHandle,
-    symptom: String,
-    query: String,
-    explain: crate::commands_dev::DevRetrievalExplain,
-) -> Result<String> {
-    let Some(plan) = llm_gateway::resolve_plan(&app, Role::Background)? else {
-        return Err(Error::Other(llm_gateway::no_provider_message_for(
-            &app,
-            Role::Background,
-        )));
-    };
-    retrieval_diag::diagnose(&app, &plan, &symptom, &query, &explain).await
 }
 
 // --- archivist: documents ---
@@ -925,6 +902,7 @@ pub async fn dev_apply_change_event(
                         source_modified_at: Some(now.clone()),
                         source_content_hash: Some(new_hash),
                         body,
+                        read_by: None,
                         // Dev affordance (pasted body) — no source folder to tag with, and no
                         // provider to ask about author/created/size either.
                         source_parent_folder_id: None,
@@ -955,6 +933,7 @@ pub async fn dev_apply_change_event(
                         source_modified_at: Some(now.clone()),
                         source_content_hash: Some(new_hash),
                         body,
+                        read_by: None,
                         // Dev affordance (pasted body) — no source folder to tag with, and no
                         // provider to ask about author/created/size either.
                         source_parent_folder_id: None,
@@ -1137,6 +1116,7 @@ pub async fn save_document_text(
             // What the last check said about this document it said about the old text.
             crate::duplicates::forget_document(&app, doc_id);
             check_for_duplicates(&app, doc_id);
+            super::linked_documents::written(&app, doc_id);
         }
         Ok(done)
     })

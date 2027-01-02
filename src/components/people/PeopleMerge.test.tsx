@@ -9,7 +9,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DupeCard, DupePair, DupesReport, PersonRow } from "../../lib/types";
+import type { DupeCard, DupePair, DupesReport, Person, PersonRow } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
   listPeople: vi.fn(),
@@ -21,6 +21,7 @@ const ipc = vi.hoisted(() => ({
   mergePeople: vi.fn(),
   mergeIdenticalPairs: vi.fn(),
   undoMergePeople: vi.fn(),
+  separatePeople: vi.fn(),
   markPeopleDistinct: vi.fn(),
   restorePeopleDistinct: vi.fn(),
   changed: null as null | (() => void),
@@ -782,5 +783,79 @@ describe("Undo after a merge", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("separating two merged people later", () => {
+  const MERGED = { id: 9, name: "Benny Sample", merged_at: "2026-12-20T10:00:00.000Z" };
+  const WORDS = "Benny Sample was merged into this person on 20-12-2026.";
+
+  function benHas(over: Partial<Person>) {
+    ipc.getPerson.mockResolvedValue({
+      ...BEN,
+      uid: BEN.uid,
+      name_prefix: "",
+      given_name: "Ben",
+      middle_name: "",
+      family_name: "Sample",
+      name_suffix: "",
+      met_where: "",
+      met_on: null,
+      notes: "",
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+      details: [],
+      timeline: { entries: [], next: null },
+      sources: [],
+      projects: [],
+      merged: [MERGED],
+      ...over,
+    });
+  }
+  async function openBen() {
+    await view();
+    fireEvent.click(screen.getByRole("button", { name: /^Ben Sample/ }));
+  }
+
+  it("asks first, then takes that merge apart and says so", async () => {
+    benHas({});
+    ipc.separatePeople.mockResolvedValue(4);
+    await openBen();
+    expect(await screen.findByText(WORDS)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: `Separate: ${WORDS}` }));
+    const dialog = await screen.findByRole("dialog", { name: "Separate Benny Sample again?" });
+    expect(within(dialog).getByText(/comes back as they were before the merge/)).toBeTruthy();
+    expect(within(dialog).getByText(/since stays with Ben Sample/)).toBeTruthy();
+    expect(within(dialog).queryByText(/linked contact/)).toBeNull();
+    expect(ipc.separatePeople).not.toHaveBeenCalled();
+
+    benHas({ merged: [] });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Separate" }));
+    await waitFor(() => expect(ipc.separatePeople).toHaveBeenCalledWith(3, 9));
+    expect(
+      await screen.findByText("Ben Sample and Benny Sample are two people again."),
+    ).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(WORDS)).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says why when it is too late", async () => {
+    benHas({});
+    ipc.separatePeople.mockRejectedValue("These two can no longer be separated.");
+    await openBen();
+    fireEvent.click(await screen.findByRole("button", { name: `Separate: ${WORDS}` }));
+    fireEvent.click(await screen.findByRole("button", { name: "Separate" }));
+    expect(await screen.findByText("These two can no longer be separated.")).toBeTruthy();
+  });
+
+  it("is not there for somebody nobody was merged into, or in Trash", async () => {
+    benHas({ trashed_at: "2026-12-21T00:00:00.000Z" });
+    await openBen();
+    await waitFor(() => expect(ipc.getPerson).toHaveBeenCalled());
+    expect(screen.queryByText(WORDS)).toBeNull();
+    cleanup();
+    benHas({ merged: [] });
+    await openBen();
+    expect(screen.queryByRole("button", { name: /^Separate/ })).toBeNull();
   });
 });

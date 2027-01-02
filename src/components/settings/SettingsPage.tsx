@@ -93,7 +93,15 @@ export function SettingsPage({
     case "apps":
       return features.apps ? <ConnectedApps offered /> : null;
     case "data":
-      return <DataSecuritySettings />;
+      return (
+        <DataSecuritySettings
+          onGo={
+            inSetup
+              ? undefined
+              : (to, place) => (to === tab && place ? onLocate?.(place) : onTab(to, place))
+          }
+        />
+      );
     case "backup":
       return <BackupSettings />;
     case "storage":

@@ -28,15 +28,21 @@ pub enum SourceKind {
     Whoop,
     Strava,
     GoogleExport,
+    /// Moods and nothing else ([`super::moods`]).
+    Daylio,
+    /// The moods somebody enters in PM itself ([`super::diary`]).
+    Pm,
 }
 
 impl SourceKind {
-    const ALL: [SourceKind; 5] = [
+    const ALL: [SourceKind; 7] = [
         SourceKind::Google,
         SourceKind::HealthConnect,
         SourceKind::Whoop,
         SourceKind::Strava,
         SourceKind::GoogleExport,
+        SourceKind::Daylio,
+        SourceKind::Pm,
     ];
 
     pub fn key(self) -> &'static str {
@@ -46,6 +52,8 @@ impl SourceKind {
             SourceKind::Whoop => "whoop",
             SourceKind::Strava => "strava",
             SourceKind::GoogleExport => "google_export",
+            SourceKind::Daylio => "daylio",
+            SourceKind::Pm => "pm",
         }
     }
 
@@ -57,8 +65,13 @@ impl SourceKind {
     pub fn is_file(self) -> bool {
         matches!(
             self,
-            SourceKind::Whoop | SourceKind::Strava | SourceKind::GoogleExport
+            SourceKind::Whoop | SourceKind::Strava | SourceKind::GoogleExport | SourceKind::Daylio
         )
+    }
+
+    /// Whether what it gives are moods, which go their own way.
+    pub fn is_moods(self) -> bool {
+        matches!(self, SourceKind::Daylio | SourceKind::Pm)
     }
 }
 
@@ -85,7 +98,7 @@ impl Source {
         }
     }
 
-    fn from_row(id: String, kind: &str) -> Option<Source> {
+    pub(super) fn from_row(id: String, kind: &str) -> Option<Source> {
         let kind = SourceKind::from_key(kind)?;
         Some(Source { kind, id })
     }
@@ -94,7 +107,7 @@ impl Source {
 /// What a batch did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Taken {
-    /// Sleeps and workouts PM didn't have from this source, and those that were different.
+    /// Sleeps, workouts and moods PM didn't have from this source, and those that were different.
     pub new: usize,
     pub changed: usize,
     pub gone: usize,
@@ -111,7 +124,8 @@ impl Taken {
     }
 }
 
-/// Keep what `source` says. All of it or, when something fails, nothing.
+/// Keep what `source` says by itself. PM's own callers have more to write in the same step: [`take_in`].
+#[cfg(test)]
 pub fn take(conn: &Connection, source: &Source, batch: &Batch, now: i64) -> Result<Taken> {
     let tx = conn.unchecked_transaction()?;
     let taken = take_in(&tx, source, batch, now)?;
@@ -119,18 +133,14 @@ pub fn take(conn: &Connection, source: &Source, batch: &Batch, now: i64) -> Resu
     Ok(taken)
 }
 
-/// [`take`] inside a transaction of the caller's.
+/// Keep what `source` says, inside the caller's transaction: all of it or, when something fails, nothing.
 pub fn take_in(
     tx: &rusqlite::Transaction<'_>,
     source: &Source,
     batch: &Batch,
     now: i64,
 ) -> Result<Taken> {
-    tx.execute(
-        "INSERT INTO health_sources(id, kind, read_at) VALUES (?1, ?2, ?3) \
-         ON CONFLICT(id) DO UPDATE SET read_at = excluded.read_at",
-        params![source.id, source.kind.key(), now],
-    )?;
+    met(tx, source, now)?;
     let mut taken = Taken::default();
     for (kind, days) in &batch.whole_kinds {
         let named: HashSet<&str> = batch.records.iter().map(|r| r.id.as_str()).collect();
@@ -189,6 +199,16 @@ pub fn take_in(
     }
     taken.days = days.len();
     Ok(taken)
+}
+
+/// Something was taken from `source` just now.
+pub(super) fn met(conn: &Connection, source: &Source, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO health_sources(id, kind, read_at) VALUES (?1, ?2, ?3) \
+         ON CONFLICT(id) DO UPDATE SET read_at = excluded.read_at",
+        params![source.id, source.kind.key(), now],
+    )?;
+    Ok(())
 }
 
 enum Put {
@@ -334,6 +354,8 @@ pub struct Held {
     pub workouts: i64,
     /// Days with a figure.
     pub days: i64,
+    /// Entries of a mood.
+    pub moods: i64,
     /// The first and the last day there is anything of.
     pub first: Option<String>,
     pub last: Option<String>,
@@ -367,8 +389,9 @@ pub fn held(conn: &Connection) -> Result<Vec<Held>> {
             [&source.id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
-        let firsts: [Option<String>; 2] = [r_first, d_first];
-        let lasts: [Option<String>; 2] = [r_last, d_last];
+        let (moods, m_first, m_last) = super::moods::count(conn, &source.id)?;
+        let firsts: [Option<String>; 3] = [r_first, d_first, m_first];
+        let lasts: [Option<String>; 3] = [r_last, d_last, m_last];
         all.push(Held {
             kind: source.kind,
             source: source.id,
@@ -376,6 +399,7 @@ pub fn held(conn: &Connection) -> Result<Vec<Held>> {
             sleeps,
             workouts,
             days,
+            moods,
             first: firsts.into_iter().flatten().min(),
             last: lasts.into_iter().flatten().max(),
         });

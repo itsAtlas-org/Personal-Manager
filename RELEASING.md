@@ -64,8 +64,39 @@ Stages — don't conflate them.
 - **A release inside a Stage keeps the walking number.** Its release PR bumps like any other
   PR: a patch (as `v3.169.1-alpha` did), or a minor when the maintainer wants the release to
   stand out. The maintainer picks the number.
-- **The project is alpha**, so a pre-release suffix (`-alpha`) stays on every tag for
-  now. A pre-release sorts *below* the matching stable version, which is what we want.
+- **Every version has a suffix**, `-alpha` or `-beta`, and for a release it says who is offered it (next
+  section). `main` walks on with `-alpha`; the release PR of a beta sets `-beta`. A suffix sorts *below* the
+  same number without one, and `-alpha` below `-beta`, which is what we want.
+
+### Alpha and beta: who is offered a release
+
+Agreed on 15-07-2026, and in the code since #1737:
+
+| Tag | On GitHub | Who is offered it |
+| --- | --- | --- |
+| Anything up to and including `v4.0.0-beta`, the first beta | an ordinary release | everybody |
+| `-beta` after that, or no suffix | an ordinary release | everybody |
+| `-alpha` after `v4.0.0-beta` | a **pre-release** | who switched on **Settings → General → Updates → Tell me about alpha releases** |
+
+- **The suffix decides, and CI does the marking** (`scripts/release-channel.mjs`, asked by the publish job).
+  Nobody marks anything by hand.
+- **How it works.** The updater's feed is `releases/latest`, which passes over a pre-release. With the switch
+  on, PM reads the list of releases on GitHub instead and is offered the newest of both kinds
+  (`src-tauri/src/alpha_releases.rs`). The Linux packages get the same answer: their note names that
+  version and leads to its own page.
+- **The switch has to be out before the first alpha after `v4.0.0-beta`.** A PM from before it reads
+  `releases/latest` alone, so it would stop hearing of alphas without a word. Any release up to and including
+  `v4.0.0-beta` brings it to everybody.
+- **Switching it off on an alpha** changes nothing at once: PM stays on that alpha until a beta is newer, and
+  Settings says so. It never goes back to an older version, because a store that a newer PM has opened can't be
+  opened by an older one (INVARIANTS.md I-28). So never "fix" a bad alpha with a beta of a lower number.
+- **A fault in an alpha that matters to the betas as well** is fixed by the next beta. A fault in a beta is
+  fixed by a beta, not by an alpha: the others would never see it.
+
+**The first beta** also needs these words changed by hand: the status badge and the warning at the top of
+`README.md`, the first lines and "Supported versions" in `SECURITY.md`, and the last paragraph of
+`.github/RELEASE_NOTES.md` (a test holds that one to the version in the file). In PM itself the titles and the
+badges follow the version.
 
 Because **every** PR already bumps the version and adds a "What's New" entry, the
 in-between work is recorded as it lands. The release PR's job is to finalise the
@@ -144,15 +175,23 @@ which live in **two places**, both part of this PR:
   **Set `release: true` on this digest entry** (the per-PR entries below it stay
   unmarked) so What's New badges the release boundary — the `--tag` release gate
   refuses to tag if the newest entry lacks it.
-- **`.github/RELEASE_NOTES.md`** — update the version and the "What's new" digest.
-  This file **is** the GitHub Release page (the publish job passes it as
-  `--notes-file`), so it must carry the install and self-update instructions a
-  downloader needs, written for non-technical readers. **The routine rollup touches
-  only the version header and the "What's new" digest** — the `## Install` lines and
-  the bottom `## 🐧 Linux` guide (per-format table + AppImage/rpm/deb commands) are
-  durable boilerplate: leave them intact unless the install or update mechanics change.
-  Three Linux formats ship — AppImage (self-updating), rpm, deb — and a package install
-  can't self-update (it's shown a "reinstall to update" note; see `update_delivery.rs`).
+- **`.github/RELEASE_NOTES.md`** — this file **is** the GitHub Release page (the publish job
+  passes it as `--notes-file`), read by people who have never seen PM. Keep it short:
+  - **The version**: replace the old one everywhere in the file. It stands in the first line and
+    in each download link; `scripts/release-notes.test.mjs` fails on a link that names another one.
+  - **What's new**: at most six lines of one or two short sentences, for what most people will
+    notice. The rest goes in `changelog.ts`, which PM shows under What's New.
+  - **Good to know**: only what somebody has to do, or would be surprised by.
+  - **How to update isn't on the page.** PM's update banner says it, for each system
+    (`src/components/UpdateBanner.tsx`), and links here. Change it there.
+  - **Everything else stays as it is** unless installing or updating changes. Details belong in
+    `README.md` (Installing on macOS, Installing on Linux, Third-party software), which the page
+    links to. Where PM only runs with a protection of the system off (Smart App Control), say
+    what else that changes, and match the update banner. Keep "Is it the real
+    PM?".
+
+  Three Linux formats ship — AppImage (self-updating), rpm, deb — and a package install can't
+  self-update (it's shown a "reinstall to update" note; see `update_delivery.rs`).
 
 Open the PR. **Stop here — do not merge.**
 
@@ -289,7 +328,7 @@ version (for example, one that moves a feature out of core and into a mod) needs
 3. **Open a PM-Mods catalogue PR** that pins `{repo, commit, path: mods/<id>}` and that sha256, and
    merge it. (The first time only, turn on CodeQL default setup in PM-Mods:
    `gh api -X PATCH repos/itsAtlas-org/PM-Mods/code-scanning/default-setup -f state=configured`.)
-   **A mod that asks for `map.tiles`, `people.places`, `people.relations`, `health.read`, `calendar.pick`, `calendar.sync` or `voice.words` waits for the app:** list it only once a PM
+   **A mod that asks for `map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.read`, `trips.share`, `places.read`, `places.offer`, `calendar.pick`, `calendar.sync` or `voice.words` waits for the app:** list it only once a PM
    release that sets such an entry aside is out (`src-tauri/src/mods/index.rs`, "Set aside"), so
    after the app tag and not before it. An older PM refuses the whole index over a permission it
    doesn't know: it takes no more pauses, removals or updates, for any mod, until the person updates
@@ -325,8 +364,8 @@ left, not days.
 
 ## Fixing something already shipped — roll forward, never back
 
-There is **one release channel**, and auto-update keeps every install on the latest
-tag. So you never go back to patch an old version — you **roll forward**. Fixing
+There is **one line of versions**, and auto-update keeps every install on the newest
+one it is offered (alphas only where they were asked for). So you never go back to patch an old version — you **roll forward**. Fixing
 something already shipped is not a special case; it is just normal work on `main` plus
 another tag.
 
@@ -367,13 +406,10 @@ git push origin v2.0.4-alpha                 # CI ships it (maintainer's go-ahea
   secret, with a secure password manager as the offline copy of record. Local
   development (`tauri dev`) never needs it. Never move it into the repo tree — not a
   committed file, a git-ignored file, or a workflow `env:` value.
-- **Never flag a PM release as "pre-release" on GitHub.** The updater feed is
-  `releases/latest/download/latest.json`, and GitHub resolves `latest` to the newest
-  release that is **not** flagged pre-release (or draft). Flag one and every installed
-  copy silently stops seeing new versions until a newer *unflagged* release exists.
-  The `-alpha` suffix belongs in the version string and tag only; CI's
-  `gh release create` deliberately publishes **without** the pre-release flag — don't
-  "correct" that in the web UI afterwards, however natural it looks for an alpha.
+- **Never change "pre-release" on GitHub by hand.** CI sets it from the tag (see "Alpha and beta" above).
+  The updater feed is `releases/latest/download/latest.json`, and GitHub resolves `latest` to the newest
+  release that is **not** flagged pre-release (or draft). Flag a beta and nobody is offered it, silently,
+  until a newer unflagged release exists. Take the flag off an alpha and everybody gets it.
   Step 6's update test is what proves the feed still resolves.
 - **Re-running a failed release.** If the workflow fails after the tag exists (flaky
   runner, transient network), don't invent a new version — re-dispatch the same tag:

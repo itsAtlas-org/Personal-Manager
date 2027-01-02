@@ -287,7 +287,7 @@ describe("each model says how to get it served", () => {
       "To use it here: It's a file on this computer. llama-server can serve it as it is:",
     );
     expect(container.querySelector("code")?.textContent).toBe(
-      'llama-server -m "/models/gemma-3-4b-it-Q4_K_M.gguf" --ctx-size 8192 -np 1',
+      'llama-server -m "/models/gemma-3-4b-it-Q4_K_M.gguf" --ctx-size 8192 -np 1 --reasoning-budget 0',
     );
   });
 

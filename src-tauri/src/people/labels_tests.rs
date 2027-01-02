@@ -572,7 +572,7 @@ fn a_label_is_everyone_in_it_and_below() {
         let shown = names(&list_people(&conn, all, None, ListSort::First).unwrap());
         assert_eq!(shown.len() as i64, *people, "{name}: once each");
         let scope = export::ExportScope::Label(label);
-        let written = export::build(&conn, &scope, false).map_or(0, |file| file.people);
+        let written = export::build(&conn, &scope, false, true).map_or(0, |file| file.people);
         assert_eq!(written as i64, *people, "{name}");
     }
     let friends = id(&conn, "Friends");

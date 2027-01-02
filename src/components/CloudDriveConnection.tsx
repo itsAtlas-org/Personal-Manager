@@ -52,6 +52,7 @@ import { SharedDrivesManager } from "./DriveSharedDrives";
 import { DriveCopies } from "./DriveCopies";
 import { OneDriveFolders } from "./OneDriveFolders";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
+import { PartedDocuments, useParting } from "./PartedDocuments";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
 import { say, sayCount, sayWith } from "../kit/lib/words";
@@ -348,7 +349,8 @@ export function CloudDriveConnection({
       await refresh();
     });
 
-  const disconnect = (email: string) =>
+  const parting = useParting(accounts.find((a) => a.email === confirmEmail)?.id ?? null);
+  const disconnect = (email: string, settle: () => Promise<void>) =>
     runAction("disconnect", async () => {
       const out = await meta.disconnect(email);
       if (out) {
@@ -359,7 +361,11 @@ export function CloudDriveConnection({
           contactsWrite: out.contacts_write,
         });
       }
-      await refresh();
+      try {
+        await settle();
+      } finally {
+        await refresh();
+      }
     });
 
   // Re-index one account from scratch. Routed through `ds.sync` with its own starter so it takes the
@@ -701,11 +707,14 @@ export function CloudDriveConnection({
         open={confirmEmail != null}
         title={meta.disconnectTitle}
         danger
-        confirmLabel={say("Disconnect")}
+        confirmLabel={
+          parting.choice === "delete" ? say("Disconnect and delete") : say("Disconnect")
+        }
+        confirmDisabled={parting.looking}
         onConfirm={() => {
           const email = confirmEmail;
           setConfirmEmail(null);
-          if (email) void disconnect(email);
+          if (email) void disconnect(email, parting.settle);
         }}
         onClose={() => setConfirmEmail(null)}
       >
@@ -740,6 +749,7 @@ export function CloudDriveConnection({
             .
           </p>
         )}
+        <PartedDocuments of={parting} place={meta.title} />
       </ConfirmDialog>
     </div>
   );

@@ -142,6 +142,15 @@ pub async fn set_assistant_health(window: tauri::Window, enabled: bool) -> Resul
     .await
 }
 
+/// Whether it may see the moods they logged too, for the same readers.
+#[tauri::command]
+pub async fn set_assistant_moods(window: tauri::Window, enabled: bool) -> Result<HealthYes> {
+    on_the_store(window, move |conn, device| {
+        HealthYes::let_moods(conn, device, enabled)
+    })
+    .await
+}
+
 /// The same for one company's models.
 #[tauri::command]
 pub async fn set_assistant_health_company(

@@ -511,7 +511,16 @@ jobs:
           # the NOTICE, and latest.json — but not the raw .sig files (folded into
           # latest.json).
           mapfile -t ASSETS < <(find artifacts -type f ! -name '*.sig' ! -name 'latest.json')
+          # An alpha after 4.0.0-beta is a pre-release, which `releases/latest`, the feed of
+          # every PM that didn't ask for alphas, passes over. Anything else must NOT be one.
+          CHANNEL="$(node scripts/release-channel.mjs "$TAG")"
+          case "$CHANNEL" in
+            alpha) MARK=(--prerelease) ;;
+            everybody) MARK=() ;;
+            *) echo "::error::Unknown release channel: $CHANNEL"; exit 1 ;;
+          esac
           gh release create "$TAG" \
+            "${MARK[@]}" \
             --repo "$RELEASES_REPO" \
             --title "PM $TAG" \
             --notes-file .github/RELEASE_NOTES.md \

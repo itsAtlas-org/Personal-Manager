@@ -4,6 +4,9 @@ When part of PM fails in a way worth pinpointing, it shows a short **diagnostic 
 `SBX-2104`. These codes are **stable** — quoting one in a bug report maps it to the exact spot in
 the code, which turns "it didn't work" into something we can find and fix quickly.
 
+You can also type a code into the Focus box: PM's assistant says what it means, and what PM has recorded
+around it.
+
 **When you see a code, include it** — verbatim, with the message next to it and your operating
 system — in your report. For a normal bug, open a GitHub issue; for a **security vulnerability**,
 follow [`SECURITY.md`](SECURITY.md) instead of opening a public issue.
@@ -56,18 +59,22 @@ itself: quote it, with the mod's name, when you report a problem with a mod.
 Ranges: `1xxx` the call itself · `2xxx` permission · `3xxx` limits · `4xxx` the data · `5xxx` the
 state of PM or the mod · `6xxx` the network · `9xxx` PM's own failure.
 
-Forty-five surfaces are experimental: the AI, network and key calls (`ai.complete`, `ai.kept`,
+Forty-nine surfaces are experimental: the AI, network and key calls (`ai.complete`, `ai.kept`,
 `net.fetch`, `secrets.set`, `notify`), the document search (`documents.search`), the calendar's agenda
 (`calendar.agenda`) and its sync event (`calendar.synced`), the map's calls (`map.status`,
 `map.tile`, `ui.openMapData`) and its event (`map.changed`), and the calls for the people on it
 (`people.places`, `people.done`, `ui.openPerson`) and their events (`people.changed`, `map.showPlace`),
 who knows whom in the address book (`people.relations`, `ui.openContact`) and its event (`people.relationsChanged`),
 the calls for the person's own travels on it (`map.layer.set`, `map.layers`, `map.layersDone`),
+the person's own places (`places.read`, `places.done`), their event (`places.changed`) and the offer of some (`places.offer`),
 the lines on Focus (`focus.panel.set`),
+a mod's things that PM's assistant may suggest to change (`assistant.things.set`) and their event (`assistant.asked`),
 the pick of repeating calendar events (`ui.pickCalendarEvents`) and its event (`calendar.picked`),
 the pick of flights, trains and stays (`ui.pickBookings`) and its event (`bookings.picked`),
-the pick of documents (`ui.pickDocuments`, `ui.openPickedDocument`) and its event (`documents.picked`), the saving of a
-mod's picture (`ui.savePicture`) and of its data (`ui.saveFile`), the person's health (`health.read`) and its event (`health.changed`), a
+the pick of documents (`ui.pickDocuments`, `ui.openPickedDocument`) and its event (`documents.picked`), that of one document with its text (`ui.pickDocumentText`) and its
+event (`document.text`), that of people (`ui.pickPeople`) and its event (`people.picked`), the saving of a
+mod's picture (`ui.savePicture`) and of its data (`ui.saveFile`), the person's health (`health.read`) and its event (`health.changed`),
+the trips one of PM's own mods leaves for another (`trips.set`, `trips.read`), a
 mod's list in Google Calendar (`calendar.sync.set`, `calendar.sync.get`, `calendar.sync.keep`,
 `ui.openCalendarSync`) and its event (`calendar.syncChanged`), and words spoken into a mod's text box
 (`voice.status`, `voice.start`, `voice.stop`) and their events (`voice.heard`, `voice.changed`). They are outside the mod API's stability

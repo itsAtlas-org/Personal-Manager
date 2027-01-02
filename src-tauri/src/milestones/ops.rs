@@ -26,7 +26,9 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::error::{Error, Result};
 use crate::mods::api::real_overlay_date;
-use crate::{briefing, flags, milestones, mods, project_activity, projects, tasks, AppState};
+use crate::{
+    briefing, commands, flags, milestones, mods, project_activity, projects, tasks, AppState,
+};
 
 /// What a milestone change, a mod's write, or a change of the assistant's leaves to do after the caller's DB
 /// guard is dropped.
@@ -46,6 +48,11 @@ pub struct Aftermath {
     /// A mod published its lines for Focus (never a milestone's doing either):
     /// [`mods::focus::announce_changed`].
     pub focus: bool,
+    /// The assistant's log says something else now, and not by a command of its page's:
+    /// [`commands::announce_assistant_changed`].
+    pub log: bool,
+    /// A mod is asked to change one of its things, after the person's yes: [`mods::things::announce_asked`].
+    pub asks: bool,
 }
 
 impl Aftermath {
@@ -57,6 +64,8 @@ impl Aftermath {
             overlays: self.overlays || other.overlays,
             calendar_sync: self.calendar_sync || other.calendar_sync,
             focus: self.focus || other.focus,
+            log: self.log || other.log,
+            asks: self.asks || other.asks,
         }
     }
 
@@ -77,6 +86,12 @@ impl Aftermath {
         if self.focus {
             mods::focus::announce_changed(app);
         }
+        if self.log {
+            commands::announce_assistant_changed(app);
+        }
+        if self.asks {
+            mods::things::announce_asked(app);
+        }
     }
 }
 
@@ -87,6 +102,8 @@ const CHANGED: Aftermath = Aftermath {
     overlays: false,
     calendar_sync: false,
     focus: false,
+    log: false,
+    asks: false,
 };
 
 /// Bump the activity date of the project owning milestone `id` and log the observation: editing a
@@ -107,6 +124,8 @@ const ADDED: Aftermath = Aftermath {
     overlays: false,
     calendar_sync: false,
     focus: false,
+    log: false,
+    asks: false,
 };
 
 /// Add a milestone to a project (creating the project's metadata row if needed). A non-empty
@@ -448,6 +467,8 @@ mod tests {
             overlays: false,
             calendar_sync: false,
             focus: false,
+            log: false,
+            asks: false,
         };
         let (id, added) = add(&conn, "Atlas", "Launch", None, None).unwrap();
         assert_eq!(
@@ -457,7 +478,9 @@ mod tests {
                 tasks: false,
                 overlays: false,
                 calendar_sync: false,
-                focus: false
+                focus: false,
+                log: false,
+                asks: false
             },
             "a new milestone moves the briefing, but no task follows it yet"
         );

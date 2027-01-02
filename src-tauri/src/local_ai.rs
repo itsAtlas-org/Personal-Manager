@@ -28,6 +28,7 @@ use crate::local_slot::{
     classify_ip, posture_for, EndpointClass, LocalRuntime, PostureVerdict, StopReason,
 };
 use crate::power::{self, PowerReading, PowerSettings, PowerSnapshot};
+use crate::server_downloads::{self, DownloadsInto};
 use crate::{
     better_fit, db, fit, hardware, local_bench, local_catalog, local_disk, local_measure,
     openai_compat, paths, power_source, residency, secrets, AppState,
@@ -865,11 +866,23 @@ pub async fn list_local_llm_models(app: AppHandle) -> Result<Vec<ServedModel>> {
         .collect())
 }
 
-/// Ask the user's own (loopback) Ollama to download `model` into itself, streaming progress on
-/// `on_event`. Ollama is the only local runner PM knows with a native pull API — for LM Studio /
-/// llama-server the tab shows a copy-paste command instead. PM downloads nothing itself and proxies
-/// nothing: this triggers the user's server to fetch the weights. Errors with a friendly message when
-/// no endpoint is configured or the pull fails (e.g. the endpoint isn't Ollama, so `/api/pull` 404s).
+/// What PM can have the connected server download with (`server_downloads.rs`), asked of the server itself.
+/// `None` when it can't, or doesn't answer: then the tab shows the steps instead of a button.
+#[tauri::command]
+pub async fn local_server_downloads(app: AppHandle) -> Result<Option<DownloadsInto>> {
+    crate::local_ai_switch::require_on(&app)?;
+    Ok(match configured_endpoint(&app).await? {
+        Endpoint::Ready(base_url, token) => {
+            server_downloads::downloads_into(&base_url, token.as_ref().map(|s| s.expose())).await
+        }
+        Endpoint::Unconfigured | Endpoint::Refused => None,
+    })
+}
+
+/// Ask the user's own server to download `model` into itself, streaming progress on `on_event`: an Ollama,
+/// an LM Studio or a llama-server that can (`server_downloads.rs`). For any other the tab shows a copy-paste
+/// command instead. PM downloads nothing itself and proxies nothing: this triggers the user's server to fetch
+/// the weights. Errors with a friendly message when no endpoint is configured or the pull fails.
 #[tauri::command]
 pub async fn pull_local_model(
     app: AppHandle,
@@ -884,6 +897,12 @@ pub async fn pull_local_model(
         }
         Endpoint::Refused => return Err(Error::Other(CALL_TIME_REFUSAL.into())),
     };
+    let token = token.as_ref().map(|s| s.expose());
+    // Asked again, because the button may be older than the server. One that doesn't say is asked as an
+    // Ollama, whose own answer then says what is wrong.
+    let into = server_downloads::downloads_into(&base_url, token)
+        .await
+        .unwrap_or(DownloadsInto::Ollama);
     // The job is BACKEND-owned from here: the settings view unmounts on every tab switch, and a
     // pull that lived in component state came back as a re-armed Download button over a server
     // still saturating the connection — one click away from a second concurrent `/api/pull` of the
@@ -901,16 +920,12 @@ pub async fn pull_local_model(
         )));
     };
     let progress_app = app.clone();
-    let pull = openai_compat::pull_ollama_model(
-        &base_url,
-        &model,
-        token.as_ref().map(|s| s.expose()),
-        |p| {
-            progress_app.state::<AppState>().local_ai.update_pull(&p);
-            let _ = on_event.send(p);
-        },
-    );
-    // Cancellation drops the pull future, which aborts the HTTP request — Ollama ties the download
+    let pull = server_downloads::download(into, &base_url, &model, token, |p| {
+        progress_app.state::<AppState>().local_ai.update_pull(&p);
+        let _ = on_event.send(p);
+    });
+    // Cancellation drops the pull future, which aborts the HTTP request. A llama-server is told below, and
+    // an LM Studio goes on with it, which the page says. Ollama ties the download
     // to the request context, so the server-side pull stops too (partial blobs are kept for a
     // resume). A cancel is deliberate, so it lands as Ok with a "cancelled" snapshot, not an error.
     // Switching Local AI off is a cancel too (D7: "stop ai"); raced here as well as sent as one, so
@@ -923,6 +938,9 @@ pub async fn pull_local_model(
             _ = state.local_ai.wait_local_ai_off() => None,
         }
     };
+    if outcome.is_none() {
+        server_downloads::stop(into, &base_url, &model, token).await;
+    }
     // The pull just changed what is on disk, so the cached crawl (#449) is now a lie — and it is
     // cached for the whole process, so without this PM answers its own download with its own
     // pre-download picture until the app restarts. Cleared unconditionally: a pull that dies (or is
@@ -1904,9 +1922,21 @@ fn better_fit_suggestion(
         .iter()
         .filter(|e| e.fit == local_catalog::FitClass::Computed)
         .collect();
-    let candidates: Vec<better_fit::Candidate> = entries
+    let judged: Vec<(&local_catalog::CatalogEntry, better_fit::CatalogueOption)> = entries
         .iter()
         .map(|e| {
+            let hw = corrections.hw_for(fit_hw, &e.repo);
+            (
+                *e,
+                catalogue_option(e, &hw, &local_catalog::entry_to_spec(e)),
+            )
+        })
+        .collect();
+    let options: Vec<better_fit::CatalogueOption> = judged.iter().map(|(_, o)| o.clone()).collect();
+    let replaced = replaced_here(&options);
+    let candidates: Vec<better_fit::Candidate> = judged
+        .iter()
+        .map(|(e, option)| {
             // Judged exactly as PM's pick judges it — verdict and footprint both from the config the
             // pick would run, at the context PM runs it at — so the notice can never suggest a model
             // the pick at the top of the tab would refuse (one that only fits system RAM beside a
@@ -1915,8 +1945,6 @@ fn better_fit_suggestion(
             // The card's own fit, at the model's trained context, was what this read before: gemma 4
             // 12b's 262144-token card was Tight on the dev laptop, so the notice named Qwen3.5 9B
             // directly above a pick card naming gemma 4 12b.
-            let hw = corrections.hw_for(fit_hw, &e.repo);
-            let option = catalogue_option(e, &hw, &local_catalog::entry_to_spec(e));
             let config = option.judged.config.as_ref();
             better_fit::Candidate {
                 repo: e.repo.clone(),
@@ -1925,7 +1953,10 @@ fn better_fit_suggestion(
                 verdict: config.map_or(fit::Verdict::Unknown, |c| c.verdict),
                 footprint_gb: config.and_then(|c| c.est_memory_gb),
                 on_disk: on_disk.iter().any(|r| r == &e.repo),
-                pick_eligible: config.is_some() && option.tag.is_some(),
+                // A model a newer one replaces here is no news either, as the pick leaves it out.
+                pick_eligible: config.is_some()
+                    && option.tag.is_some()
+                    && !replaced.contains(e.repo.as_str()),
             }
         })
         .collect();
@@ -3412,6 +3443,9 @@ fn size_for_machine(
             architecture: e.architecture.clone(),
             role_hint: e.role_hint.clone(),
             languages: e.languages.clone(),
+            released: e.released.clone(),
+            replaced_by: replacement(e).map(|r| r.display_name.clone()),
+            older: false, // Set below, once every model is judged.
             parameters_b: e.parameters_b,
             active_parameters_b: e.active_parameters_b,
             context_length: e.context_length,
@@ -3538,7 +3572,16 @@ fn size_for_machine(
         });
     }
 
-    let pick = better_fit::pick(better_fit::basis_for(fit_hw), &options, &owned);
+    let replaced = replaced_here(&options);
+    for rec in &mut curated {
+        rec.older = replaced.contains(rec.repo.as_str());
+    }
+    let offered: Vec<better_fit::CatalogueOption> = options
+        .iter()
+        .filter(|o| !replaced.contains(o.repo.as_str()))
+        .cloned()
+        .collect();
+    let pick = better_fit::pick(better_fit::basis_for(fit_hw), &offered, &owned);
     Sizing {
         curated,
         installed,
@@ -3676,6 +3719,34 @@ fn catalogue_option(
     }
 }
 
+/// The entry that replaces `e`, if one does.
+fn replacement(e: &local_catalog::CatalogEntry) -> Option<&'static local_catalog::CatalogEntry> {
+    let repo = e.replaced_by.as_deref()?;
+    local_catalog::catalog()
+        .entries
+        .iter()
+        .find(|r| r.repo == repo)
+}
+
+/// The repos PM doesn't bring up here, because the newer model that replaces them runs on this
+/// computer and can be fetched. Where the newer one doesn't fit, the older one stays on offer: its
+/// size is what it has over it.
+fn replaced_here(
+    options: &[better_fit::CatalogueOption],
+) -> std::collections::HashSet<&'static str> {
+    let runs = |repo: &str| {
+        options
+            .iter()
+            .any(|o| o.repo == repo && o.judged.config.is_some() && o.tag.is_some())
+    };
+    local_catalog::catalog()
+        .entries
+        .iter()
+        .filter(|e| e.replaced_by.as_deref().is_some_and(runs))
+        .map(|e| e.repo.as_str())
+        .collect()
+}
+
 /// Whether a model whose publisher names these `languages` was made for the one PM is in. All know English.
 /// It orders the list only: PM's pick stays the largest that fits, as its card says.
 fn knows_pms_language(languages: &[String]) -> bool {
@@ -3713,7 +3784,11 @@ fn served_option(
         .then(|| {
             options.iter().find(|o| {
                 o.judged.config.is_some()
-                    && o.tag.as_deref().is_some_and(|t| t.eq_ignore_ascii_case(id))
+                    && o.tag.as_deref().is_some_and(|tag| {
+                        // llama-server lists a file from Hugging Face without the `hf.co/`.
+                        let file = tag.strip_prefix("hf.co/").unwrap_or(tag);
+                        tag.eq_ignore_ascii_case(id) || file.eq_ignore_ascii_case(id)
+                    })
             })
         })
         .flatten();
@@ -4291,6 +4366,12 @@ pub struct Recommendation {
     pub role_hint: Option<String>,
     /// `CatalogEntry::languages`.
     pub languages: Vec<String>,
+    /// `CatalogEntry::released`.
+    pub released: String,
+    /// The name of the model in the list that replaces it, if one does.
+    pub replaced_by: Option<String>,
+    /// That newer model runs here ([`replaced_here`]), so this one waits behind "Show older models".
+    pub older: bool,
     pub parameters_b: f64,
     pub active_parameters_b: f64,
     pub context_length: u32,
@@ -6025,7 +6106,7 @@ mod tests {
         // the catalogue's file and its projector — with a role on it. That build fits the card, but
         // PM estimates it at 26.6 tok/s there (8.44 GB a token at 1.602 a byte), under the chat
         // floor, and the pick is gemma 4 12b at Q4_K_M, at 31.6. Not larger than the pick, the
-        // served build is never passed over — that names Qwen2.5 14B — so the row is the only place
+        // served build is never passed over, so the row is the only place
         // the card can learn why the model a job runs on is not the pick.
         let id = format!("hf.co/{QWEN35_9B}:Q8_0");
         let bytes = ((8.87 + 0.86) * 1_073_741_824.0_f64).round() as u64;
@@ -6055,9 +6136,8 @@ mod tests {
                 assert_eq!(fit.quant, Some(fit::Quant::Q4_K_M));
                 assert_eq!(fit.est_tokens_per_sec, Some(31.6));
                 assert_eq!(also_have, &None, "not a copy the pick could use");
-                let po = passed_over.as_ref().expect("Qwen2.5 14B is passed over");
-                assert_eq!(po.repo, "bartowski/Qwen2.5-14B-Instruct-GGUF");
-                assert_eq!(po.have, None);
+                // Qwen2.5 14B is larger and too slow here, but gemma 4 12b replaces it.
+                assert!(passed_over.is_none(), "{passed_over:?}");
             }
             other => panic!("expected a catalogue pick, got {other:?}"),
         }
@@ -6085,9 +6165,7 @@ mod tests {
             } => {
                 assert_eq!(repo, GEMMA4_12B);
                 assert_eq!(fit.quant, Some(fit::Quant::Q4_K_M));
-                let po = passed_over.as_ref().expect("Qwen2.5 14B is passed over");
-                assert_eq!(po.repo, "bartowski/Qwen2.5-14B-Instruct-GGUF");
-                assert_eq!(po.have, None);
+                assert!(passed_over.is_none(), "{passed_over:?}");
             }
             other => panic!("expected a catalogue pick, got {other:?}"),
         }
@@ -6470,12 +6548,12 @@ mod tests {
             }
         );
         for (free, repo, quant) in [
-            (4.5, "bartowski/gemma-2-2b-it-GGUF", fit::Quant::Q4_K_M),
+            (4.5, "unsloth/Qwen3.5-2B-GGUF", fit::Quant::Q3_K_M),
             // The MoE reads only the experts a token reaches, so its Q3_K_M clears the floor at
             // 13.1 tok/s from RAM where every dense model past 9B cannot.
             (16.0, "unsloth/gemma-4-26B-A4B-it-GGUF", fit::Quant::Q3_K_M),
             // Not the 72B, which fits at Q3_K_M and would reply at about 1.1 tok/s.
-            (56.0, "unsloth/Qwen3.6-35B-A3B-GGUF", fit::Quant::Q8_0),
+            (56.0, "bartowski/Qwen4-35B-A3B-GGUF", fit::Quant::Q6_K),
         ] {
             let p = pick_on(&no_gpu(free));
             let (got, got_quant, _) = catalogue_pick(&p);
@@ -7049,6 +7127,31 @@ mod tests {
     }
 
     #[test]
+    fn an_older_model_steps_back_only_where_the_newer_one_runs() {
+        let on = |hw: &fit::FitHardware| {
+            let sized = size_for_machine(hw, vec![], &[], Some("http://127.0.0.1:11434"), &[]);
+            let older: Vec<String> = sized
+                .curated
+                .iter()
+                .filter(|r| r.older)
+                .map(|r| r.repo.clone())
+                .collect();
+            let (pick, ..) = catalogue_pick(&sized.pick);
+            (older, pick.to_string())
+        };
+        let (older, pick) = on(&card(24.0, Some(1008.0), 48.0));
+        for repo in [QWEN_7B, "bartowski/Qwen2.5-14B-Instruct-GGUF"] {
+            assert!(older.iter().any(|r| r == repo), "{repo}: {older:?}");
+        }
+        assert!(!older.contains(&pick));
+        assert!(!older.iter().any(|r| r == QWEN35_9B));
+
+        // Qwen3.5 9B doesn't fit beside 6 GB free, so the older 7B is offered as before.
+        let (older, _) = on(&no_gpu(6.5));
+        assert!(!older.iter().any(|r| r == QWEN_7B), "{older:?}");
+    }
+
+    #[test]
     fn the_pick_on_every_other_machine_in_the_redesign_table() {
         // The rest of the table the redesign was simulated against, re-run with every model's KV
         // cache sized from its own attention geometry and the pick judged at the 32768 PM runs it
@@ -7067,11 +7170,11 @@ mod tests {
             (
                 "4 GB card, 10 free — the reserve band",
                 card(4.0, Some(192.0), 10.0),
-                "bartowski/gemma-2-2b-it-GGUF",
+                "unsloth/Qwen3.5-2B-GGUF",
                 Q6_K,
-                8192,
-                KV_Q8,
-                2.84,
+                32768,
+                KV_F16,
+                2.98,
             ),
             (
                 // Phi 3.5 mini was this row at 131072 and 4.85 GB, sized 13x too small: with no
@@ -7085,13 +7188,14 @@ mod tests {
                 4.98,
             ),
             (
+                // Qwen2.5 14B was this row at Q3_K_M: two billion more parameters, two years older.
                 "12 GB card, 24 free",
                 card(12.0, Some(504.0), 24.0),
-                "bartowski/Qwen2.5-14B-Instruct-GGUF",
-                Q3_K_M,
+                GEMMA4_12B,
+                Q6_K,
                 32768,
-                KV_Q8,
-                10.53,
+                KV_F16,
+                10.74,
             ),
             (
                 "16 GB card, 32 free",
@@ -7131,8 +7235,9 @@ mod tests {
         );
 
         // The rows the chat floor moves: on each card the largest model that fits is estimated
-        // under 30 tok/s there, so the pick steps down and names it as passed over. The 16 GB card
-        // at 288 GB/s moves only because a mixture of experts is halved on a card.
+        // under 30 tok/s there, so the pick steps down and names it as passed over, unless what was picked
+        // replaces it. The 16 GB card at 288 GB/s moves only because a mixture of experts is halved on a
+        // card.
         use fit::Verdict::{Comfortable, Tight};
         for (label, hw, repo, quant, ctx, kv, gb, verdict, tps, rung, passed) in [
             (
@@ -7146,7 +7251,7 @@ mod tests {
                 Tight,
                 34.1,
                 Rung::Gpu,
-                (QWEN_7B, Q3_K_M, 26.7),
+                Some((QWEN_7B, Q3_K_M, 26.7)),
             ),
             (
                 "8 GB card at 256, 20 free",
@@ -7159,7 +7264,7 @@ mod tests {
                 Tight,
                 31.4,
                 Rung::Gpu,
-                (GEMMA4_12B, Q3_K_M, 21.6),
+                Some((GEMMA4_12B, Q3_K_M, 21.6)),
             ),
             (
                 "12 GB card at 360, 24 free",
@@ -7172,7 +7277,8 @@ mod tests {
                 Comfortable,
                 31.6,
                 Rung::Chat,
-                ("bartowski/Qwen2.5-14B-Instruct-GGUF", Q3_K_M, 25.5),
+                // Only Qwen2.5 14B is larger and fits, and this one replaces it.
+                None,
             ),
             (
                 "16 GB card at 288, 32 free",
@@ -7185,7 +7291,7 @@ mod tests {
                 Comfortable,
                 30.6,
                 Rung::Chat,
-                ("unsloth/gemma-4-26B-A4B-it-GGUF", Q3_K_M, 26.7),
+                Some(("unsloth/gemma-4-26B-A4B-it-GGUF", Q3_K_M, 26.7)),
             ),
         ] {
             match pick_on(&hw) {
@@ -7204,13 +7310,16 @@ mod tests {
                     assert_eq!(fit.verdict, verdict, "{label}");
                     assert_eq!(fit.est_tokens_per_sec, Some(tps), "{label}");
                     assert_eq!(got_rung, rung, "{label}");
-                    let po = passed_over.unwrap_or_else(|| panic!("{label}: nothing passed over"));
                     assert_eq!(
-                        (po.repo.as_str(), po.quant, po.est_tokens_per_sec),
+                        passed_over.as_ref().map(|po| (
+                            po.repo.as_str(),
+                            po.quant,
+                            po.est_tokens_per_sec
+                        )),
                         passed,
                         "{label}"
                     );
-                    assert_eq!(po.have, None, "{label}");
+                    assert!(passed_over.is_none_or(|po| po.have.is_none()), "{label}");
                 }
                 other => panic!("{label}: expected a catalogue pick, got {other:?}"),
             }

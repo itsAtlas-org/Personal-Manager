@@ -33,6 +33,8 @@ export interface DocumentMenuHandlers {
   importFully?: () => void;
   /** Watch it for additions, or stop (`watchItem`). Absent where it can't be watched. */
   watch?: MenuItem | null;
+  /** Track a spreadsheet's rows as milestones (`trackItem`). Absent where there are none to track. */
+  track?: MenuItem | null;
   /** Ask "Delete this file?"; the dialog does the delete. */
   askDelete: () => void;
 }
@@ -110,6 +112,7 @@ export function documentMenuItems(doc: Document, h: DocumentMenuHandlers): MenuI
       ? [{ label: say("Import fully"), onSelect: h.importFully } satisfies MenuItem]
       : []),
     ...(h.watch ? [h.watch] : []),
+    ...(h.track ? [h.track] : []),
     { kind: "separator" },
     { label: say("Copy title"), onSelect: () => copyViaHost(doc.title, say("Title copied")) },
     ...(link

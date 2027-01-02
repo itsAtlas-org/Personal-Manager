@@ -313,6 +313,9 @@ describe("the real mods/atlas.map", () => {
     // 1.15 moved it by one: `ui.savePicture` in PAGE_ACTIONS.
     // 1.17 moved it by one: `ui.saveFile` in PAGE_ACTIONS.
     // 1.18 moved it by one: `health.changed` in MOD_EVENTS.
+    // 1.20 moved it by five: `ui.pickPeople`, `ui.pickDocumentText` and `ui.where` in PAGE_ACTIONS, `people.picked` and
+    // `document.text` in MOD_EVENTS; and by the kit's words for what somebody is to you (src/kit/locales).
+    // 1.21 moved it by one: `storage.changed` in MOD_EVENTS. 1.25 and 1.26 did too: `places.changed` and `places.offer`.
     // The seven looks (1.2.0) moved all but index.html: style.css has PM's look sheet and a rule set
     // per look, and app.js carries the looks' faces and reads the look, motion and corners.
     // The dependency batch of 28-12-2026 moved app.js with no source change: Vite 8.4.5 (rolldown 1.5.1)
@@ -327,6 +330,8 @@ describe("the real mods/atlas.map", () => {
     // (lib/pointerFeedback, looks.css), and Skylight's sky is the page's own background again (mods/look.css).
     // Then the kit moved both: Margin is the size of the other looks (looks.css), and the light ends where a
     // box that holds it does (lib/pointerFeedback).
+    // Then the kit moved app.js, which carries the kit's German, Hindi and Chinese: the texts for what somebody
+    // else said into a box.
     // Then the kit moved app.js alone, with the calendar's words and its layout (#1723).
     const sha = (f) =>
       createHash("sha256")
@@ -338,11 +343,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "aace1aab68a64e59b9ffd766bdf51b37a07840d6ed0b9d82085900a32466e8f7",
+      "assets/app.js": "0fb302505e453d4a432f1dd82e3d789d77a2e2e899ab06d538fb6cb086ad29dc",
       "assets/style.css": "5b5e8a849e1a9891a52b7458589f2fd25df1614452f7a8fd3f1e45cc52eb66f7",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "b30f4478e3120203903aac9d88163adf5f5ff6110894047b40cc002ca232930c",
+      "68741fa3b7921ce8dda04081d9bd9db34d7fecc6b5a351bd34880cab8d0f4790",
     );
   }, 60_000);
 

@@ -21,6 +21,7 @@
 //! - [`choices`]: an account's Sync switch (On / Paused) and Lists choice.
 //! - [`answers`]: what the user's answers in "Changes to check" do to the links.
 //! - [`label_undo`]: a label deleted in PM, and its Undo.
+//! - [`photos`]: the photos of contacts, looked for after the account's pass. Only read.
 //! - [`status`]: what the screens read.
 //! - [`stored_where`]: which of PM, Google and iCloud each thing of a person is in.
 //!
@@ -49,6 +50,7 @@ pub mod answers;
 pub mod apply;
 pub mod choices;
 pub mod cursor;
+pub mod from_file;
 pub mod groups;
 mod icloud_io;
 pub mod label_undo;
@@ -58,6 +60,7 @@ mod outbound_icloud;
 pub mod pass;
 pub mod pass_icloud;
 pub mod pass_microsoft;
+pub mod photos;
 pub mod sending_stopped;
 pub mod status;
 pub mod stored_where;
@@ -760,16 +763,24 @@ pub async fn run_accounts(
         run.held = held;
         // Apple reads over CardDAV with its own client, and Outlook over Graph; Google's account has the
         // People API's wire.
-        let end = if due.acct.provider == crate::people::PROVIDER_ICLOUD {
-            run_turn_icloud(&store, &due, &mut run, now, false).await
-        } else if due.acct.provider == crate::people::PROVIDER_MICROSOFT {
-            let wire = pass_microsoft::GraphWire::new(&due.acct.email);
-            run_turn_microsoft(&store, &wire, &due, &mut run, now, false).await
+        // After a pass that went well come the photos, before a Copy once account's sign-in goes.
+        let acct = due.acct.as_acct();
+        let end = if acct.provider == crate::people::PROVIDER_ICLOUD {
+            let end = run_turn_icloud(&store, &due, &mut run, now, false).await;
+            changed |= end.stop.is_none() && photos::round_icloud(&store, acct).await;
+            end
+        } else if acct.provider == crate::people::PROVIDER_MICROSOFT {
+            let wire = pass_microsoft::GraphWire::new(acct.email);
+            let end = run_turn_microsoft(&store, &wire, &due, &mut run, now, false).await;
+            changed |= end.stop.is_none() && photos::round_microsoft(&store, acct).await;
+            end
         } else {
-            let Ok(wire) = crate::commands::contacts_wire(app, due.acct.as_acct()) else {
+            let Ok(wire) = crate::commands::contacts_wire(app, acct) else {
                 continue;
             };
-            run_turn(&store, &wire, &due, &mut run, now, false).await
+            let end = run_turn(&store, &wire, &due, &mut run, now, false).await;
+            changed |= end.stop.is_none() && photos::round_google(&store, &wire, acct).await;
+            end
         };
         #[cfg(debug_assertions)]
         if let Some(why) = dev_refusal(&end, std::env::var("PM_CONTACTS_WRITE_ALLOW").ok()) {

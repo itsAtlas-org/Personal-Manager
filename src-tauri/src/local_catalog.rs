@@ -46,6 +46,13 @@ pub struct CatalogEntry {
     /// Which of the languages PM speaks beside English (`de`, `hi`, `zh`) the model's publisher says it was
     /// made for. Empty: English only, or no other named. Written by hand in `model_licences.json`.
     pub languages: Vec<String>,
+    /// The month its publisher brought it out (`2026-08`), by hand in `model_licences.json`.
+    pub released: String,
+    /// The entry that does this one's job better on the same computers, by hand in the same place.
+    /// PM offers that one instead wherever it fits (`local_ai::replaced_here`).
+    pub replaced_by: Option<String>,
+    /// Without any table of embeddings a token only looks a row up in, which costs memory but says
+    /// nothing about how able a model is.
     pub parameters_b: f64,
     /// Active params (== total for dense; the smaller MoE figure, read from the GGUF header).
     pub active_parameters_b: f64,
@@ -462,7 +469,7 @@ mod tests {
         // Pinned, not `>=`: the version is decoration unless something compares it. Bumping it in
         // the generator without landing the matching Rust change fails here rather than at runtime.
         assert_eq!(
-            cat.schema_version, 5,
+            cat.schema_version, 6,
             "catalog schema version must match what this module parses"
         );
         assert!(
@@ -485,6 +492,38 @@ mod tests {
                 e.parameters_b
             );
             assert!(e.context_length >= 256, "{}: context", e.repo);
+            assert!(
+                e.released.len() == 7 && e.released.as_bytes()[4] == b'-',
+                "{}: released is a month",
+                e.repo
+            );
+            // One step, to a newer model that stands for itself, and never to one that speaks fewer
+            // languages or needs a much bigger computer than the one it takes the place of.
+            if let Some(by) = &e.replaced_by {
+                let newer = cat
+                    .entries
+                    .iter()
+                    .find(|n| &n.repo == by)
+                    .unwrap_or_else(|| panic!("{}: replaced by an entry that isn't here", e.repo));
+                assert!(newer.replaced_by.is_none(), "{}: two steps", e.repo);
+                assert!(newer.released > e.released, "{}: not newer", e.repo);
+                assert!(
+                    e.languages.iter().all(|l| newer.languages.contains(l)),
+                    "{}: {by} loses a language",
+                    e.repo
+                );
+                let smallest = |e: &CatalogEntry| {
+                    e.quants
+                        .iter()
+                        .map(|q| q.file_gb)
+                        .fold(f64::INFINITY, f64::min)
+                };
+                assert!(
+                    smallest(newer) <= smallest(e) * 1.25,
+                    "{}: {by} is much bigger",
+                    e.repo
+                );
+            }
             assert!(!e.quants.is_empty(), "{}: needs at least one quant", e.repo);
 
             // Every entry is sized from its own attention geometry. An entry without one falls back

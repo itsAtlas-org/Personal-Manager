@@ -28,6 +28,7 @@ import { powerGate, powerOf, powerSummary, whoPhrase } from "../../lib/powerRout
 import type {
   DetectedEndpoint,
   EffectiveRoute,
+  PullInto,
   LocalDiskSource,
   LocalFitResult,
   LocalGpuResidency,
@@ -125,6 +126,8 @@ export interface ReadinessInput {
   detecting: boolean;
   /** The one download: its tag, and how far it has got (0–100), or nulls. */
   pull: { tag: string | null; pct: number | null };
+  /** What PM can have the connected server download with, or null when it can't. */
+  pullInto: PullInto | null;
   /** The last tag this view saw finish downloading. */
   lastPulledTag: string | null;
   tests: { running: LocalRole | null; chat?: RoleTest; background?: RoleTest };
@@ -373,10 +376,17 @@ function chatCapable(i: ReadinessInput): LocalServedModel[] {
   return i.served.filter((m) => !m.embedding);
 }
 
-/** The served id equal to `id` ignoring case, or null. */
-function servedId(i: ReadinessInput, id: string): string | null {
+/** A served id as the tag PM downloads that file with, lower-cased. Ollama serves a file from Hugging Face
+ *  under the tag itself, and llama-server without the `hf.co/`. */
+export function asTag(id: string): string {
   const lower = id.toLowerCase();
-  return i.served.find((m) => m.id.toLowerCase() === lower)?.id ?? null;
+  return /^[^/:]+\/[^/:]+:[^/:]+$/.test(lower) ? `hf.co/${lower}` : lower;
+}
+
+/** The served id of the same file as `id`, or null. */
+function servedId(i: ReadinessInput, id: string): string | null {
+  const wanted = asTag(id);
+  return i.served.find((m) => asTag(m.id) === wanted)?.id ?? null;
 }
 
 /** The job runs on its model, and the server is serving that model right now. The same exact-id
@@ -428,15 +438,24 @@ export function serverIgnoresCard(recs: LocalRecommendations | null, id: string)
  *  `-np 1` because one slot is what PM sized the memory for. Left to itself, llama-server opens four
  *  slots sharing one cache, and that holds the parts of it that are a fixed size — a sliding-window
  *  model's window, a hybrid model's recurrent state — four times over, past the figure on the card.
- *  Ollama sets its own slot count, one by default. */
+ *  Ollama sets its own slot count, one by default.
+ *
+ *  `--reasoning-budget 0` because PM can switch thinking off only on Ollama: a model that thinks first
+ *  would do so for every background call here, and nobody reads it. It holds for chats too, which
+ *  [`thinkingOffNote`] says wherever the command stands. A model that can't think ignores it. */
 function serveFlags(fit: Pick<LocalFitResult, "context" | "kv">): string {
-  return fit.context != null
-    ? fit.kv === "q8_0"
-      ? ` ${`--ctx-size ${fit.context} -np 1 -fa on -ctk q8_0 -ctv q8_0`}`
-      : ` ${`--ctx-size ${fit.context} -np 1`}`
-    : fit.kv === "q8_0"
-      ? ` ${"-np 1 -fa on -ctk q8_0 -ctv q8_0"}`
-      : ` ${"-np 1"}`;
+  const flags = ["-np", "1"];
+  if (fit.context != null) flags.unshift("--ctx-size", `${fit.context}`);
+  if (fit.kv === "q8_0") flags.push("-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0");
+  return ` ${[...flags, "--reasoning-budget", "0"].join(" ")}`;
+}
+
+/** What `--reasoning-budget 0` does, beside every llama-server command PM shows, so that a person who
+ *  wants thinking in chats can leave it out. */
+export function thinkingOffNote(): string {
+  return say(
+    "With --reasoning-budget 0 a model answers without thinking first, which keeps PM's background work quick. It also switches thinking off in chats: leave it out if you want it there.",
+  );
 }
 
 /** llama-server fetching `repo` at the fit's quant from Hugging Face, sized the way PM sized it. */
@@ -451,6 +470,13 @@ export function hfServeCommand(
 const RUNNER_OF_SOURCE: Partial<Record<LocalDiskSource, RunnerName>> = {
   ollama: "Ollama",
   lm_studio: "LM Studio",
+};
+
+/** What PM can have download a model, as a sentence names it. */
+const PULLS: Record<PullInto, string> = {
+  ollama: "Ollama",
+  lm_studio: "LM Studio",
+  llama_server: "llama-server",
 };
 
 /** The port each runner listens on by default, inverted from `RUNNER_BY_PORT`. */
@@ -894,10 +920,7 @@ function serverStep(i: ReadinessInput): Step {
         url: d.url,
         label: say("Connect to {d} instead", { d: detectedName(d) }),
       })),
-      notes:
-        found.length > 1 && name === "Ollama"
-          ? [say("Ollama is the only one PM can download models into for you.")]
-          : [],
+      notes: [],
     };
   }
   const idle = installedButIdle(i.recs);
@@ -923,7 +946,7 @@ function serverStep(i: ReadinessInput): Step {
     ...step,
     state: "next",
     line: say(
-      "PM doesn't come with a model server: you install one once, and it runs on this computer. Ollama is the easiest, and the only one PM can download models into for you.",
+      "PM doesn't come with a model server: you install one once, and it runs on this computer. Ollama is the easiest.",
     ),
     setup: "Ollama",
     notes: [LOOKING_NOTE],
@@ -1062,7 +1085,8 @@ function modelStep(i: ReadinessInput): Step {
     // notes for every server PM can't download into, whose lines are about getting the file.
     const speed = i.recs ? speedSentence(shown, i.recs) : null;
     const withSpeed = speed ? [speed, ...others] : others;
-    if (runner === "Ollama") {
+    if (i.pullInto) {
+      const server = PULLS[i.pullInto];
       const rec = i.recs?.curated.find((r) => r.repo === shown.repo);
       const asks =
         rec != null &&
@@ -1073,12 +1097,12 @@ function modelStep(i: ReadinessInput): Step {
         state: "next",
         line: asks
           ? say(
-              "A {size} download.{x} Your Ollama fetches it from Hugging Face — PM doesn't download anything itself. Its licence has its own terms, which PM shows you before the download starts.",
-              { size, x: speed ? ` ${speed}` : "" },
+              "A {size} download.{x} Your {server} fetches it from Hugging Face — PM doesn't download anything itself. Its licence has its own terms, which PM shows you before the download starts.",
+              { size, x: speed ? ` ${speed}` : "", server },
             )
           : say(
-              "A {size} download.{x} Your Ollama fetches it from Hugging Face — PM doesn't download anything itself.",
-              { size, x: speed ? ` ${speed}` : "" },
+              "A {size} download.{x} Your {server} fetches it from Hugging Face — PM doesn't download anything itself.",
+              { size, x: speed ? ` ${speed}` : "", server },
             ),
         action: {
           kind: "download",
@@ -1095,7 +1119,7 @@ function modelStep(i: ReadinessInput): Step {
         ...step,
         state: "next",
         line: say(
-          "PM can't download into LM Studio. In LM Studio's Discover tab, search for the name below, download its {quant} file, then load it.",
+          "PM can have LM Studio download it from its version 0.4 on. With an older one, search for the name below in LM Studio's Discover tab, download its {quant} file, then load it.",
           { quant },
         ),
         command: shown.repo,
@@ -1109,18 +1133,18 @@ function modelStep(i: ReadinessInput): Step {
         state: "next",
         line: say("llama-server serves one model at a time. Stop it, then start it again with:"),
         command,
-        notes: withSpeed,
+        notes: [thinkingOffNote(), ...withSpeed],
       };
     }
     return {
       ...step,
       state: "next",
       line: say(
-        "PM can only download into an Ollama on its usual port (11434). Get {repo} at {quant} into your server — with llama-server, that's:",
+        "PM can't download into your server. Get {repo} at {quant} into it — with llama-server, that's:",
         { repo: shown.repo, quant },
       ),
       command,
-      notes: withSpeed,
+      notes: [thinkingOffNote(), ...withSpeed],
     };
   }
 
