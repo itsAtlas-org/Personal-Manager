@@ -747,6 +747,9 @@ def _fake_fastembed(captured, builtins=_FASTEMBED_090_RERANKERS):
     }
 
 
+@unittest.skipUnless(
+    all(importlib.util.find_spec(name) for name in ("numpy", "PIL")), "numpy/Pillow not installed"
+)
 class DescribeImageTest(unittest.TestCase):
     """What a photo shows. The model itself is 280 MB and not here: what is around it is."""
 
