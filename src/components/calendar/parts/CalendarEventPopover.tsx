@@ -246,6 +246,26 @@ function AskLine({ reason, ask }: { reason: string; ask: PopoverAsk }) {
   );
 }
 
+/** What a meeting's service calls the code to type on the phone (Rust `calendar::DialCode`). */
+function dialCodeName(kind: string): string {
+  switch (kind) {
+    case "pin":
+      return say("PIN");
+    case "access_code":
+      return say("Access code");
+    case "meeting_code":
+      return say("Meeting code");
+    case "passcode":
+      return say("Passcode");
+    case "password":
+      return say("Password");
+    case "conference_id":
+      return say("Conference ID");
+    default:
+      return say("Code");
+  }
+}
+
 export function CalendarEventPopover({
   event,
   anchor,
@@ -712,6 +732,31 @@ export function CalendarEventPopover({
             <p role="status" className="text-st-due">
               {joinFailed === event.id ? JOIN_FAILED : ""}
             </p>
+          </Field>
+        )}
+        {showPower && event.dial_in && (
+          <Field label={say("Phone")}>
+            <span className="select-text font-num">{event.dial_in.number}</span>
+            {event.dial_in.codes.map((code) => (
+              <div key={code.kind} className="select-text">
+                <span className="text-ink3">{dialCodeName(code.kind)}</span>{" "}
+                <span className="font-num">{code.value}</span>
+              </div>
+            ))}
+            {event.dial_in.more && (
+              <button
+                type="button"
+                onClick={() => joinCall(event.dial_in!.more!)}
+                className="text-left text-accent-text hover:brightness-110"
+              >
+                {say("Numbers for other countries →")}
+              </button>
+            )}
+            {!event.conference_url && (
+              <p role="status" className="text-st-due">
+                {joinFailed === event.id ? JOIN_FAILED : ""}
+              </p>
+            )}
           </Field>
         )}
 

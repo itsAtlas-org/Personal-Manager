@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.491.0-alpha",
+    date: "2027-01-01",
+    highlights: ["At the Everything level, a meeting's details show its phone number and PIN."],
+  },
+  {
     version: "3.490.0-alpha",
     date: "2027-01-01",
     highlights: [

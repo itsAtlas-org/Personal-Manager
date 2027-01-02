@@ -87,6 +87,69 @@ pub struct Attendee {
     pub is_self: bool,
 }
 
+/// How to join an event's meeting by phone (#1493), as its provider gives it. Kept to be shown, and with the
+/// codes that let anybody in, so it is never logged: [`Debug`](std::fmt::Debug) says only that there is one.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DialIn {
+    /// The number, as the provider writes it: digits and the marks between them.
+    pub number: String,
+    /// What has to be typed once it answers.
+    #[serde(default)]
+    pub codes: Vec<DialCode>,
+    /// A page with the numbers of other countries, `https` only.
+    #[serde(default)]
+    pub more: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DialCode {
+    /// pin | access_code | meeting_code | passcode | password | conference_id: what the meeting's service calls it.
+    pub kind: String,
+    pub value: String,
+}
+
+impl std::fmt::Debug for DialIn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DialIn(..)")
+    }
+}
+
+impl std::fmt::Debug for DialCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DialCode(..)")
+    }
+}
+
+/// Google allows 128 characters for a code and 512 for a label; a real one is a dozen.
+const MAX_DIAL_CHARS: usize = 64;
+
+/// A phone number as PM shows it: what a number is written with, and nothing else. `None` for anything
+/// that isn't one.
+pub(crate) fn dial_number(text: &str) -> Option<String> {
+    let text = text.trim();
+    let text = text.strip_prefix("tel:").unwrap_or(text).trim();
+    let number = text.chars().count() <= MAX_DIAL_CHARS
+        && text.chars().filter(char::is_ascii_digit).count() >= 3
+        && text
+            .chars()
+            .all(|c| c.is_ascii_digit() || "+-.,;#*() ".contains(c));
+    number.then(|| text.to_string())
+}
+
+/// A code as PM shows it, on one line, or `None` when there is none to show.
+pub(crate) fn dial_code(kind: &str, text: Option<&str>) -> Option<DialCode> {
+    let value = text?.trim();
+    (!value.is_empty()
+        && value.chars().count() <= MAX_DIAL_CHARS
+        && !value
+            .chars()
+            .any(|c| c.is_control() || is_line_separator(c)))
+    .then(|| DialCode {
+        kind: kind.to_string(),
+        value: value.to_string(),
+    })
+}
+
 /// Equality is field by field, which is how a sync tells a changed row from an unchanged one
 /// ([`replace_band`] compares the row it holds with the fetched event as it would store it).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -114,6 +177,9 @@ pub struct CalendarEvent {
     pub attendees: Vec<Attendee>,
     /// A join link (Google Meet/`hangoutLink`, Graph `onlineMeeting.joinUrl`).
     pub conference_url: Option<String>,
+    /// How to join it by phone, when its provider says. Left out of what the page gets when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dial_in: Option<DialIn>,
     /// Whether the event is part of a recurring series.
     pub recurring: bool,
     /// How the series repeats, in words ("Weekly on Monday"), when the row's source says: an iCal
@@ -1280,6 +1346,43 @@ fn google_conference(it: &serde_json::Value) -> Option<String> {
         .map(str::to_string)
 }
 
+/// How to join by phone: the first `phone` entry of the conference data, with the codes Google gives beside
+/// it, and the page of other numbers from its `more` entry.
+fn google_dial_in(it: &serde_json::Value) -> Option<DialIn> {
+    let entries = it
+        .pointer("/conferenceData/entryPoints")
+        .and_then(|v| v.as_array())?;
+    fn text<'a>(entry: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+        entry.get(key).and_then(|v| v.as_str())
+    }
+    let of_type = |kind: &'static str| {
+        entries
+            .iter()
+            .filter(move |e| text(e, "entryPointType") == Some(kind))
+    };
+    of_type("phone").find_map(|phone| {
+        Some(DialIn {
+            number: text(phone, "label")
+                .and_then(dial_number)
+                .or_else(|| text(phone, "uri").and_then(dial_number))?,
+            codes: [
+                ("pin", "pin"),
+                ("access_code", "accessCode"),
+                ("meeting_code", "meetingCode"),
+                ("passcode", "passcode"),
+                ("password", "password"),
+            ]
+            .into_iter()
+            .filter_map(|(kind, key)| dial_code(kind, text(phone, key)))
+            .collect(),
+            more: of_type("more")
+                .filter_map(|e| text(e, "uri"))
+                .find(|uri| uri.starts_with("https://") && uri.len() <= 1300)
+                .map(str::to_string),
+        })
+    })
+}
+
 /// Whether a Google event resource is a repeating event's master: it carries a rule and no
 /// `recurringEventId`. An empty or null `recurrence` is no rule (C11 critique 1 L10), so an event
 /// Google echoes with `[]` after its repeat was taken off is a one-off again, here and in every
@@ -1421,6 +1524,7 @@ pub(crate) fn parse_event(calendar_id: &str, it: &serde_json::Value) -> Option<C
         organizer: google_organizer(it),
         attendees: google_attendees(it),
         conference_url: google_conference(it),
+        dial_in: google_dial_in(it),
         // An occurrence never carries its series' rule: Google lists occurrences only under
         // `singleEvents=true`, and they "do not have the recurrence field set" (recurring-events
         // guide). So a Google row is recurring by its series id and has no summary of its own; the
@@ -2419,11 +2523,13 @@ fn upsert_event(
         event_label_id,
         start_zone,
         end_zone,
+        dial_in,
     } = e;
     let aged = calendar_history::aged(start, end.as_deref(), now);
     // Attendees are stored as a JSON array (NULL when none), parsed back on read.
     let attendees = (!attendees.is_empty())
         .then(|| serde_json::to_string(attendees).unwrap_or_else(|_| "[]".to_string()));
+    let dial_in = dial_in.as_ref().and_then(|d| serde_json::to_string(d).ok());
     let description = stored_text(description.clone(), aged);
     let attendees = stored_text(attendees, aged);
     tx.execute(
@@ -2432,9 +2538,9 @@ fn upsert_event(
           show_as, organizer, attendees, conference_url, recurring, recurrence_summary, status, \
           visibility, created, updated, etag, event_type, organizer_self, locked, \
           guests_can_modify, series_id, original_start, color_id, event_label_id, start_zone, \
-          end_zone) \
+          end_zone, dial_in) \
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,\
-                 ?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31) \
+                 ?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32) \
          ON CONFLICT(id) DO UPDATE SET \
           calendar_id = excluded.calendar_id, summary = excluded.summary, \
           description = excluded.description, location = excluded.location, \
@@ -2449,7 +2555,7 @@ fn upsert_event(
           guests_can_modify = excluded.guests_can_modify, series_id = excluded.series_id, \
           original_start = excluded.original_start, color_id = excluded.color_id, \
           event_label_id = excluded.event_label_id, start_zone = excluded.start_zone, \
-          end_zone = excluded.end_zone, \
+          end_zone = excluded.end_zone, dial_in = excluded.dial_in, \
           synced_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
         params![
             id,
@@ -2483,6 +2589,7 @@ fn upsert_event(
             event_label_id,
             start_zone,
             end_zone,
+            dial_in,
         ],
     )?;
     Ok(())
@@ -3521,7 +3628,7 @@ fn list_events_where(
                 show_as, organizer, attendees, conference_url, recurring, recurrence_summary, status, \
                 visibility, created, updated, etag, event_type, organizer_self, locked, \
                 guests_can_modify, series_id, original_start, color_id, event_label_id, \
-                start_zone, end_zone \
+                start_zone, end_zone, dial_in \
          FROM calendar_events {tail}"
     ))?;
     let rows = stmt.query_map(params, |r| {
@@ -3541,6 +3648,9 @@ fn list_events_where(
             event_label_id: r.get(28)?,
             start_zone: r.get(29)?,
             end_zone: r.get(30)?,
+            dial_in: r
+                .get::<_, Option<String>>(31)?
+                .and_then(|j| serde_json::from_str(&j).ok()),
             id: r.get(0)?,
             calendar_id: r.get(1)?,
             summary: r.get(2)?,
@@ -5584,6 +5694,67 @@ mod tests {
         }
     }
 
+    /// A meeting's phone number and codes (#1493): read to be shown, and in no text a log could hold.
+    #[test]
+    fn a_google_meeting_carries_its_phone_number() {
+        let with = |entries: serde_json::Value| {
+            let mut e = google_occurrence();
+            e["conferenceData"] = serde_json::json!({ "entryPoints": entries });
+            parse_event("cal-1", &e).unwrap().dial_in
+        };
+        let meet = with(serde_json::json!([
+            {"entryPointType": "video", "uri": "https://meet.google.com/abc-defg-hij"},
+            {"entryPointType": "more", "uri": "https://tel.meet/abc-defg-hij?pin=1234567890123"},
+            {"entryPointType": "phone", "uri": "tel:+44-20-7946-0000", "label": "+44 20 7946 0000",
+             "pin": "987654321", "regionCode": "GB"},
+            {"entryPointType": "phone", "uri": "tel:+1-202-555-0100"},
+        ]))
+        .unwrap();
+        assert!(
+            serde_json::to_value(&meet).unwrap()
+                == serde_json::json!({
+                    "number": "+44 20 7946 0000",
+                    "codes": [{"kind": "pin", "value": "987654321"}],
+                    "more": "https://tel.meet/abc-defg-hij?pin=1234567890123",
+                })
+        );
+        assert_eq!(
+            format!("{meet:?} {:?}", meet.codes),
+            "DialIn(..) [DialCode(..)]"
+        );
+
+        let other = with(serde_json::json!([
+            {"entryPointType": "more", "uri": "http://example.com/numbers"},
+            {"entryPointType": "phone", "uri": "tel:+1-202-555-0100,,123#", "label": "Call us",
+             "meetingCode": "811 222", "passcode": " 44 ", "password": "", "accessCode": "a\nb"},
+        ]))
+        .unwrap();
+        assert!(
+            serde_json::to_value(&other).unwrap()
+                == serde_json::json!({
+                    "number": "+1-202-555-0100,,123#",
+                    "codes": [
+                        {"kind": "meeting_code", "value": "811 222"},
+                        {"kind": "passcode", "value": "44"},
+                    ],
+                    "more": null,
+                }),
+            "a label that isn't a number gives way to the address; a page is https or none"
+        );
+
+        assert!(
+            with(serde_json::json!([{"entryPointType": "phone", "uri": "tel:nobody"}])).is_none()
+        );
+        assert!(with(serde_json::json!([])).is_none());
+        assert!(
+            serde_json::to_value(parse_event("cal-1", &google_occurrence()).unwrap())
+                .unwrap()
+                .get("dial_in")
+                .is_none(),
+            "left out without one"
+        );
+    }
+
     /// A Google event's own zones are kept (v65) only when `chrono_tz` knows the name; an unknown,
     /// empty or missing one is NULL, never guessed. The name stays as Google wrote it.
     #[test]
@@ -5691,7 +5862,14 @@ mod tests {
         let base = parse_event("cal-1", &google_occurrence()).unwrap();
         replace_events(&conn, "cal-1", std::slice::from_ref(&base), true).unwrap();
         type Mutation = fn(&mut CalendarEvent);
-        let mutations: [(&str, Mutation); 11] = [
+        let mutations: [(&str, Mutation); 12] = [
+            ("dial_in", |e| {
+                e.dial_in = Some(DialIn {
+                    number: "+44 20 7946 0000".into(),
+                    codes: Vec::new(),
+                    more: None,
+                })
+            }),
             ("etag", |e| e.etag = Some("\"9\"".into())),
             ("event_type", |e| e.event_type = Some("focusTime".into())),
             ("organizer_self", |e| e.organizer_self = true),

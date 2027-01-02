@@ -1810,6 +1810,7 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN event_label_id; \
              ALTER TABLE calendar_events DROP COLUMN start_zone; \
              ALTER TABLE calendar_events DROP COLUMN end_zone; \
+             ALTER TABLE calendar_events DROP COLUMN dial_in; \
              DROP TABLE icloud_calendar_objects; \
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
@@ -2114,6 +2115,7 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN event_label_id; \
              ALTER TABLE calendar_events DROP COLUMN start_zone; \
              ALTER TABLE calendar_events DROP COLUMN end_zone; \
+             ALTER TABLE calendar_events DROP COLUMN dial_in; \
              DROP TABLE icloud_calendar_objects; \
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
