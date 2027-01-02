@@ -574,11 +574,13 @@ describe("ModFrame", () => {
     await waitFor(() => expect(frame.style.height).toBe("80px"));
     port.postMessage({ resize: 212 });
     await waitFor(() => expect(frame.style.height).toBe("212px"));
-    expect(shown).toHaveBeenCalledTimes(2);
+    // React scrolls just after it has set the height, which a slow computer can be caught between.
+    await waitFor(() => expect(shown).toHaveBeenCalledTimes(2));
     // The person is somewhere else on Focus by now: nothing moves under them.
     clock.mockReturnValue(1_060_000);
     port.postMessage({ resize: 99_999 });
     await waitFor(() => expect(frame.style.height).toBe(`${FOCUS_HEIGHT.most}px`));
+    await act(async () => {});
     expect(shown).toHaveBeenCalledTimes(2);
     frame.focus();
     port.postMessage({ resize: 240 });
