@@ -1693,6 +1693,8 @@ mod tests {
              DROP INDEX idx_mail_messages_with; \
              DROP TABLE task_people; \
              DROP TABLE health_files; \
+             DROP TABLE tracked_rows; \
+             DROP TABLE tracked_sources; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
@@ -1995,6 +1997,8 @@ mod tests {
              DROP INDEX idx_mail_messages_with; \
              DROP TABLE task_people; \
              DROP TABLE health_files; \
+             DROP TABLE tracked_rows; \
+             DROP TABLE tracked_sources; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \

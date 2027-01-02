@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.489.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can turn the rows of a Google Sheet, Excel or CSV file into milestones and keep them in step.",
+    ],
+  },
+  {
     version: "3.488.0-alpha",
     date: "2027-01-01",
     highlights: [

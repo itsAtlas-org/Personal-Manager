@@ -295,6 +295,7 @@ mod spreadsheets;
 mod tags;
 mod task_people;
 mod tasks;
+mod tracked;
 mod tray;
 mod unsaved;
 mod update_delivery;
@@ -3650,6 +3651,13 @@ pub fn run() {
             commands::choose_work_log,
             commands::read_work_log,
             commands::stop_work_log,
+            commands::tracked_look,
+            commands::tracked_save,
+            commands::tracked_in,
+            commands::tracked_offers,
+            commands::tracked_read,
+            commands::tracked_stop,
+            commands::tracked_settle,
             commands::watch_list,
             commands::watch_document,
             commands::watch_folder,

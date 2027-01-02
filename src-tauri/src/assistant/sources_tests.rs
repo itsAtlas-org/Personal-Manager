@@ -352,6 +352,10 @@ const TABLES: &[(Table, &[&str])] = &[
         &["document_links"],
     ),
     (
+        Left("which lists elsewhere PM follows, and what each row said; the rows are milestones here"),
+        &["tracked_sources", "tracked_rows"],
+    ),
+    (
         Left("a mod's own notes on a document, which no other mod sees either"),
         &["mod_doc_data"],
     ),

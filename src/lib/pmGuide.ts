@@ -133,6 +133,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["meetings-", "tab/meetings"],
   // In the meeting's document, which is there without the Meetings mod too.
   ["meeting-names", "tab/documents"],
+  ["track-rows", "tab/documents"],
   ["mail-", "tab/mail"],
   ["zone-travel", "tab/calendar"],
   ["focus-", "tab/focus"],
