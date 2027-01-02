@@ -57,7 +57,7 @@ describe("what the assistant is told about PM", () => {
   it("says which tabs are out of sight, and leaves out what only a tester sees", () => {
     const small = pmGuide("min");
     expect(small.tabs).toContain("Focus");
-    expect(small.hidden_tabs).toEqual(["Teach"]);
+    expect(small.hidden_tabs).toEqual(["Moods", "Teach"]);
     expect(small.parts.some((p) => p.place === "tab/dev")).toBe(false);
     expect(pmGuide("min", true).tabs).toContain("Dev");
   });

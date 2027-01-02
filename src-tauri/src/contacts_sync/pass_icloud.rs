@@ -202,6 +202,15 @@ fn store_cursor(conn: &Connection, acct: Acct, cursor: &IcloudCursor) -> Result<
     Ok(())
 }
 
+/// The account's address books, on the hosts that serve them.
+pub(super) fn books(conn: &Connection, acct: Acct) -> Result<Vec<Url>> {
+    let books = load_cursor(conn, acct)?.books;
+    Ok(books
+        .iter()
+        .filter_map(|b| Url::parse(&b.url).ok())
+        .collect())
+}
+
 /// Whether the card at `path` is one the last pass asked for and couldn't read.
 pub(super) fn is_unread(conn: &Connection, acct: Acct, path: &str) -> Result<bool> {
     let books = load_cursor(conn, acct)?.books;

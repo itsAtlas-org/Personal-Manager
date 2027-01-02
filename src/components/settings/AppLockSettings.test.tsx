@@ -12,7 +12,9 @@ import type { AppLockMethods, AppLockStatus } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
   appLockMethods: vi.fn(),
+  lockApp: vi.fn(),
   setAppLock: vi.fn(),
+  setAppLockRules: vi.fn(),
   setUpAppLock: vi.fn(),
   unlockApp: vi.fn(),
 }));
@@ -30,6 +32,7 @@ const READY: AppLockStatus = {
   why_not: null,
   prove_first: true,
   locked: false,
+  rules: { after_minutes: 15, with_computer: true },
 };
 const onChanged = vi.fn(() => Promise.resolve());
 const onError = vi.fn();
@@ -116,5 +119,42 @@ describe("App lock on Linux", () => {
   it("can't be pressed before the store has answered", async () => {
     await show(null);
     expect(lock().disabled).toBe(true);
+  });
+});
+
+describe("when PM locks itself", () => {
+  const ON = { ...READY, enabled: true, prove_first: false };
+
+  it("is only asked while the lock is on and works", async () => {
+    await show(READY);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    cleanup();
+    await show({ ...ON, available: false });
+    expect(screen.queryByRole("button", { name: "Lock PM now" })).toBeNull();
+  });
+
+  it("changes one rule and keeps the other", async () => {
+    await show(ON);
+    const after = screen.getByRole("combobox", { name: "Lock when nobody uses PM" });
+    expect((after as HTMLSelectElement).value).toBe("15");
+    await act(async () => void fireEvent.change(after, { target: { value: "120" } }));
+    expect(ipc.setAppLockRules).toHaveBeenLastCalledWith({
+      after_minutes: 120,
+      with_computer: true,
+    });
+    await press(screen.getByRole("switch", { name: "Lock with the computer" }));
+    expect(ipc.setAppLockRules).toHaveBeenLastCalledWith({
+      after_minutes: 15,
+      with_computer: false,
+    });
+  });
+
+  it("locks at once when asked", async () => {
+    ipc.lockApp.mockResolvedValue(true);
+    await show(ON);
+    await press(screen.getByRole("button", { name: "Lock PM now" }));
+    expect(ipc.lockApp).toHaveBeenCalledOnce();
+    expect(onError).toHaveBeenCalledWith(null);
+    expect(onError).toHaveBeenCalledOnce();
   });
 });

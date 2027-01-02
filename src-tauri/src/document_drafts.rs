@@ -149,6 +149,13 @@ pub fn list(conn: &Connection) -> Result<Vec<DraftListed>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The text of every draft, for what has to know what they name (`pictures::tidy`).
+pub(crate) fn texts(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT body FROM document_drafts")?;
+    let bodies = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
+    bodies.map(|body| unpack(&body?)).collect()
+}
+
 /// One draft with its text.
 pub fn read(conn: &Connection, id: &str) -> Result<Option<Draft>> {
     let found = conn

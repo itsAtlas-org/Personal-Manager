@@ -11,6 +11,7 @@ import {
   refuse,
   status,
   testClock,
+  OWN,
   travels,
   type MemoryPm,
 } from "../testing";
@@ -993,6 +994,7 @@ describe("the people", () => {
     const { pm, store, said, want } = await started({ map, seed: ON });
     map.setPermission("people.places", false);
     map.setPermission("map.layers", false);
+    map.setPermission("places.read", false);
     store.setShowPeople(false);
     await pm.quiet();
     const [STREET] = squaresIn([...TOWN_BOUNDS], 14);
@@ -1113,7 +1115,16 @@ describe("the people", () => {
     for (const { key, value } of kept.filter((write) => write.key !== "view")) {
       expect([key, Object.keys(value as object).sort()]).toEqual([
         "settings",
-        ["hidden", "look", "showAreas", "showPeople", "showRoutes", "showSaved", "showSpots"],
+        [
+          "hidden",
+          "look",
+          "showAreas",
+          "showOwn",
+          "showPeople",
+          "showRoutes",
+          "showSaved",
+          "showSpots",
+        ],
       ]);
     }
     const written = JSON.stringify(kept);
@@ -1149,7 +1160,7 @@ describe("the people", () => {
     await pm.quiet();
     expect(pm.storage.get("settings")?.value).toEqual({
       ...{ look: "streets", showAreas: true, showPeople: true },
-      ...{ showRoutes: false, showSpots: false, showSaved: false },
+      ...{ showRoutes: false, showSpots: false, showOwn: false, showSaved: false },
       hidden: ["now"],
     });
     const odd = await started({
@@ -1382,5 +1393,63 @@ describe("the person's travels", () => {
     expect(said()).toMatchObject({ year: null, travels: null });
     await pm.quiet();
     expect(JSON.stringify([...pm.storage.values()])).not.toMatch(/Fernwick|2025/);
+  });
+});
+
+describe("the person's own places", () => {
+  const withOwn = (seed?: Record<string, unknown>) => {
+    const map = fakeMapData({ streaming: true, ownPlaces: OWN });
+    return started({ map, seed }).then((page) => ({ map, ...page }));
+  };
+
+  it("are asked for only once they are turned on, and hold streets back until they are off", async () => {
+    const { map, pm, store, said } = await withOwn();
+    map.setOwnPlaces(OWN);
+    await pm.quiet();
+    expect([pm.of("places.read"), said().own]).toEqual([[], null]);
+    store.setShowOwn(true);
+    await pm.quiet();
+    expect(said()).toMatchObject({ own: OWN, ownProblem: null });
+    expect([said().status?.streamMaxZoom, store.isTownOnly]).toEqual([10, true]);
+    expect(store.endsPrivate({ showOwn: false })).toBe(true);
+    store.setShowOwn(false);
+    await pm.quiet();
+    expect([said().own, said().status?.streamMaxZoom]).toEqual([null, 14]);
+    expect(pm.of("people.done")).toHaveLength(1);
+    expect(pm.of("people.places")).toEqual([]);
+  });
+
+  it("are asked for anew when the list changes, and only then", async () => {
+    const { map, pm, store, said } = await withOwn({ settings: { showOwn: true } });
+    expect(said().own).toEqual(OWN);
+    store.setShowPeople(true);
+    await pm.quiet();
+    expect(pm.of("places.read")).toHaveLength(1);
+    map.setOwnPlaces(OWN.slice(1));
+    await pm.quiet();
+    expect(said().own).toEqual(OWN.slice(1));
+    expect(pm.of("places.read")).toHaveLength(2);
+  });
+
+  it("are gone when PM can't say, until it can; and nothing of them is stored", async () => {
+    const { map, pm, store, said, advance } = await withOwn({ view: HERE });
+    store.setShowOwn(true);
+    await pm.quiet();
+    map.setPermission("places.read", false);
+    pm.tell("grants.changed");
+    await pm.quiet();
+    expect(said()).toMatchObject({ own: null, ownProblem: { code: "MOD-2001" } });
+    map.setPermission("places.read", true);
+    store.retry();
+    await pm.quiet();
+    expect(said()).toMatchObject({ own: OWN, ownProblem: null });
+    advance(VIEW_SAVE_MS);
+    await pm.quiet();
+    const kept = JSON.stringify(pm.of("storage.set"));
+    for (const { id, name } of OWN) {
+      expect(kept).not.toContain(name);
+      expect(kept).not.toContain(`"${id}"`);
+    }
+    expect((pm.storage.get("view")?.value as { zoom: number }).zoom).toBe(10);
   });
 });

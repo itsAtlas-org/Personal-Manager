@@ -21,6 +21,7 @@ Run: `python sidecar/test_pm_sidecar.py` (or `just sidecar-test`).
 
 import builtins
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -28,6 +29,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 import zipfile
@@ -165,47 +167,21 @@ class EmbedTest(unittest.TestCase):
         self.assertEqual(len(out["vectors"][0]), S.EMBED_DIM)
 
 
-class _OcrResultObj:
-    """Mimics rapidocr 3.x's output object: recognised lines on a `.txts` tuple."""
-
-    def __init__(self, txts):
-        self.txts = txts
-
-
-class _FakeOcrEngine:
-    """A callable standing in for rapidocr — returns whatever shape the test wants, no models."""
-
-    def __init__(self, result):
-        self._result = result
-
-    def __call__(self, _target):
-        return self._result
-
-
-class _Read:
-    """What rapidocr's recognition step returns, to the extent PM reads it."""
-
-    def __init__(self, *lines):
-        self.txts = tuple(text for text, _ in lines)
-        self.scores = tuple(score for _, score in lines)
-
-
 class _RecordingOcrEngine:
-    """A fake rapidocr that keeps what it was handed: whether OCR ran, and on what."""
+    """A stand-in for `pm_ocr.Reader` that keeps what it was handed, if anything."""
 
     def __init__(self, *lines):
         self.targets = []
         self.lines = lines or (("TOTAL 12.50", 0.99),)
 
-    def load_img(self, target):
+    def read(self, target):
+        import types
+
         self.targets.append(target)
-        return target
-
-    def preprocess_img(self, image):
-        return image, {}
-
-    def run_ocr_steps(self, image, record):
-        return None, None, _Read(*self.lines), [f"line {i}" for i in range(len(self.lines))]
+        return [
+            types.SimpleNamespace(box=None, pixels=f"line {i}", text=text, score=score)
+            for i, (text, score) in enumerate(self.lines)
+        ]
 
 
 class _FakeOpenedImage:
@@ -291,12 +267,11 @@ class AnalyzeImageTest(unittest.TestCase):
             "line 4": ("कल", 0.4),
         }
 
-        def read(line, **steps):
-            self.assertEqual(steps, {"use_det": False, "use_cls": False, "use_rec": True})
-            return _Read(hindi[line])
+        reader = mock.Mock()
+        reader.read = lambda pieces: [hindi[piece] for piece in pieces]
 
         engine = _RecordingOcrEngine(*nonsense)
-        with mock.patch.object(S, "get_hindi_ocr", lambda: read):
+        with mock.patch.object(S, "get_hindi_ocr", lambda: reader):
             text, missing = S._run_ocr(engine, None)
         self.assertEqual(text, "कल सुबह दस बजे\nकल\nINVOICE 12345\nsmudge")
         self.assertFalse(missing)
@@ -499,8 +474,8 @@ class AnalyzeImageTest(unittest.TestCase):
 
     @_needs_pillow
     def test_ocr_is_not_attempted_on_an_image_pm_could_not_open(self):
-        # The old fallback handed rapidocr the PATH when PM's own open failed, and rapidocr opens a
-        # path with a bare `Image.open` — every decoder, the allow-list undone one call later.
+        # An older fallback handed the PATH on when PM's own open failed, to be opened with a bare
+        # `Image.open` — every decoder, the allow-list undone one call later.
         import tempfile
 
         from PIL import Image
@@ -543,7 +518,7 @@ class AnalyzeImageTest(unittest.TestCase):
         self.assertEqual(out["ocr_ran"], True)
         self.assertEqual(out["ocr_text"], "TOTAL 12.50")
         (target,) = engine.targets
-        self.assertIsInstance(target, np.ndarray, "pixels, never a path rapidocr would open itself")
+        self.assertIsInstance(target, np.ndarray, "pixels, never a path")
         self.assertEqual(target.shape, (30, 40, 3))
 
     @staticmethod
@@ -661,13 +636,13 @@ class AnalyzeImageTest(unittest.TestCase):
         # F-56: if the OCR component is broken/offline (engine load or call raises), photo ingest
         # must still return dimensions/EXIF with ocr_ran=false, not fail the whole file. The pixels
         # are decoded (into a numpy array) before the engine is asked for, so numpy is needed to
-        # reach the engine at all; every venv has it (fastembed and rapidocr both depend on it).
+        # reach the engine at all; every venv has it (fastembed depends on it).
         import tempfile
 
         from PIL import Image
 
         def _boom():
-            raise RuntimeError("rapidocr models missing")
+            raise RuntimeError("models missing")
 
         with tempfile.TemporaryDirectory() as d:
             path = f"{d}/shot.png"
@@ -678,191 +653,36 @@ class AnalyzeImageTest(unittest.TestCase):
         self.assertEqual(out["ocr_text"], "")
         self.assertEqual((out["width"], out["height"]), (12, 8), "dimensions still read")
 
-    def test_a_cold_model_cache_is_not_swallowed_as_exif_only(self):
-        # The F-56 guard above degrades a BROKEN component, which is right. A cold model cache is
-        # not that: swallowing it commits a photo that claims to hold no text and never looks
-        # again. It has to escape the handler so main() reports a miss, Rust runs the fetcher, and
-        # the retry actually reads the receipt.
-        def _cold():
-            raise S.ModelNotCached("rapidocr models are not downloaded yet")
-
-        # OCR only runs on an image PM opened and decoded, so stand both in (no Pillow or numpy
-        # needed for that).
-        with mock.patch.object(S, "_open_image", lambda _path: _FakeOpenedImage()):
-            with mock.patch.object(S, "_decode_pixels", lambda _img: object()):
-                with mock.patch.object(S, "get_ocr_engine", _cold):
-                    with self.assertRaises(S.ModelNotCached):
-                        S.do_analyze_image({"path": "/no/such/image.png", "run_ocr": True})
-
-
-def _fake_rapidocr(captured, model_file="/pm/models/rapidocr/det.onnx", lazy=True):
-    """A stand-in `rapidocr` package: enough of the real shape to pin the offline contract.
-
-    Three details are load-bearing and mirrored exactly from rapidocr (3.9.0, and 3.10.0 for the
-    third):
-
-    1. the engine holds its OWN reference to the downloader class (`from ... import DownloadFile`),
-       so patching the class attribute has to reach it;
-    2. the engine calls `DownloadFile.run` UNCONDITIONALLY — the "it's already downloaded" check
-       lives inside `run`, not around the call. A guard that simply refuses would therefore break
-       the warm cache as thoroughly as the cold one; and
-    3. from 3.10 the constructor is LAZY: it only reads config, `text_det`/`text_cls`/`text_rec`
-       start as None, and each session (with its model download) is built by `_load_<task>_model`,
-       which `__call__` runs on first use. `lazy=False` is the <= 3.9 shape, which built all three
-       in the constructor. A fake in the old shape is what let every test here pass on a 3.10 bump
-       that left the fetcher with nothing to fetch (#932).
-    """
-    import types
-
-    pkg = types.ModuleType("rapidocr")
-    utils = types.ModuleType("rapidocr.utils")
-    dl = types.ModuleType("rapidocr.utils.download_file")
-
-    class DownloadFileInput:
-        def __init__(self, save_path):
-            self.save_path = save_path
-
-    class DownloadFile:
-        @classmethod
-        def run(cls, params):
-            captured.setdefault("downloads", []).append(params.save_path)
-
-    class RapidOCR:
-        def __init__(self, params=None):
-            captured["params"] = params
-            self.text_det = self.text_cls = self.text_rec = None
-            if not lazy:
-                for task in ("det", "cls", "rec"):
-                    getattr(self, f"_load_{task}_model")()
-
-        def _load(self, attr):
-            if getattr(self, attr) is None:
-                DownloadFile.run(DownloadFileInput(model_file))
-                setattr(self, attr, object())
-            return getattr(self, attr)
-
-        def _load_det_model(self):
-            return self._load("text_det")
-
-        def _load_cls_model(self):
-            return self._load("text_cls")
-
-        def _load_rec_model(self):
-            return self._load("text_rec")
-
-    dl.DownloadFile = DownloadFile
-    dl.DownloadFileInput = DownloadFileInput
-    utils.download_file = dl
-    pkg.utils = utils
-    pkg.RapidOCR = RapidOCR
-    return {
-        "rapidocr": pkg,
-        "rapidocr.utils": utils,
-        "rapidocr.utils.download_file": dl,
-    }
-
-
-class OcrOfflineContractTest(unittest.TestCase):
-    """H5: rapidocr is the one model that does NOT fetch through huggingface_hub, so the offline
-    flags every other loader honours do not reach it. Under the no-network confinement that means
-    it could never obtain its models at all — the constructor raised on every photo, the F-56 guard
-    swallowed it, and OCR was permanently and silently off. These pin the contract that fixes it.
-    """
-
-    def _engine(self, captured, offline, models_dir="/pm/models", model_file=None, lazy=True):
-        mods = (
-            _fake_rapidocr(captured, model_file, lazy=lazy)
-            if model_file
-            else _fake_rapidocr(captured, lazy=lazy)
-        )
-        with (
-            mock.patch.dict(sys.modules, mods),
-            mock.patch.object(S, "_ocr_engine", None),
-            mock.patch.object(S, "_OFFLINE", offline),
-            mock.patch.object(S, "_MODELS_DIR", models_dir),
-        ):
-            return S.get_ocr_engine()
-
-    def test_the_engine_is_pinned_to_the_shared_model_dir(self):
-        # Left to itself rapidocr caches inside site-packages, so removing the optional OCR
-        # component (a one-click Settings action) or rebuilding the venv throws the weights away.
-        captured = {}
-        self._engine(captured, offline=False)
-        self.assertEqual(
-            captured["params"],
-            {"Global.model_root_dir": os.path.join("/pm/models", "rapidocr")},
-        )
-
-    def test_offline_a_cold_cache_is_a_model_miss_not_an_outbound_socket(self):
-        # The worker parses untrusted file bytes. It must never open a socket to fetch a model —
-        # which is exactly what an unguarded rapidocr does the moment the sandbox falls open.
-        captured = {}
-        with self.assertRaises(S.ModelNotCached):
-            self._engine(captured, offline=True)
-        self.assertNotIn("downloads", captured, "nothing may reach rapidocr's downloader offline")
-
-    def test_offline_a_warm_cache_still_builds_the_engine(self):
-        # The retry after the fetch is the whole point, and it runs in the SAME offline worker. The
-        # engine calls the downloader unconditionally and lets IT decide whether the file is
-        # already there — so a guard that simply refuses rejects the warm cache exactly like the
-        # cold one, the retry fails as hard as the first attempt, and OCR stays off for good.
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy not installed")
+    def test_the_reader_loads_the_models_of_the_package_and_fetches_none(self):
+        # Its models come with the package, checked against the lock. A package without them, or
+        # none at all, is a broken component: never a model to fetch.
         import tempfile
+        import types
 
-        captured = {}
-        with tempfile.TemporaryDirectory() as d:
-            present = os.path.join(d, "det.onnx")
-            with open(present, "wb") as fh:
-                fh.write(b"onnx")
-            engine = self._engine(captured, offline=True, model_file=present)
-        self.assertIsNotNone(engine)
-        self.assertNotIn("downloads", captured, "a warm cache still needs no network")
-
-    def test_the_fetcher_may_download(self):
-        # The mirror image: the short-lived --fetch helper runs WITHOUT the offline flag and is the
-        # one child allowed a socket, so the same call must go through.
-        captured = {}
-        self._engine(captured, offline=False)
-        self.assertEqual(len(captured["downloads"]), 3, "detection, orientation and recognition")
-
-    def test_the_fetcher_builds_every_session_of_a_lazy_engine(self):
-        # rapidocr 3.10 made the constructor lazy. Built alone it fetches NOTHING, the fetcher
-        # reports success, the offline retry misses again and OCR never gets its models (#932).
-        for lazy in (True, False):
-            with self.subTest(lazy=lazy):
-                captured = {}
-                engine = self._engine(captured, offline=False, lazy=lazy)
-                self.assertEqual(len(captured["downloads"]), 3)
-                for attr in ("text_det", "text_cls", "text_rec"):
-                    self.assertIsNotNone(getattr(engine, attr), attr)
-
-    def test_an_engine_that_builds_no_sessions_fails_closed(self):
-        # If rapidocr renames its loaders again, the fetcher must FAIL, not report a no-op success
-        # that leaves the worker missing forever.
-        captured = {}
-        mods = _fake_rapidocr(captured)
-        del mods["rapidocr"].RapidOCR._load_rec_model
+        with tempfile.TemporaryDirectory() as site:
+            models = os.path.join(site, "rapidocr", "models")
+            os.makedirs(models)
+            loaded = []
+            ort = types.SimpleNamespace(
+                SessionOptions=types.SimpleNamespace,
+                InferenceSession=lambda path, **_: loaded.append(path) or mock.MagicMock(),
+            )
+            spec = mock.Mock(submodule_search_locations=[os.path.dirname(models)])
+            with (
+                mock.patch.object(S, "_ocr_engine", None),
+                mock.patch.dict(sys.modules, {"onnxruntime": ort}),
+                mock.patch("importlib.util.find_spec", return_value=spec),
+            ):
+                self.assertIs(S.get_ocr_engine(), S.get_ocr_engine())
+            self.assertEqual([os.path.dirname(p) for p in loaded], [models] * 3)
         with (
-            mock.patch.dict(sys.modules, mods),
             mock.patch.object(S, "_ocr_engine", None),
-            mock.patch.object(S, "_OFFLINE", False),
-            mock.patch.object(S, "_MODELS_DIR", "/pm/models"),
+            mock.patch("importlib.util.find_spec", return_value=None),
         ):
-            with self.assertRaises(RuntimeError):
-                S.get_ocr_engine()
-
-    def test_ensure_model_knows_how_to_fetch_for_analyze_image(self):
-        # Without this branch the fetcher raised "nothing to fetch for method 'analyze_image'", so
-        # the miss above could never be satisfied and the retry never happened.
-        captured = {}
-        with (
-            mock.patch.dict(sys.modules, _fake_rapidocr(captured)),
-            mock.patch.object(S, "_ocr_engine", None),
-            mock.patch.object(S, "_OFFLINE", False),
-            mock.patch.object(S, "_MODELS_DIR", "/pm/models"),
-        ):
-            # No path in the params: Rust strips them, and nothing here may touch the image.
-            S._ensure_model("analyze_image", {})
-        self.assertEqual(len(captured["downloads"]), 3)
+            self.assertRaises(ImportError, S.get_ocr_engine)
+        for method in ("analyze_image", "read_page"):
+            self.assertRaises(ValueError, S._ensure_model, method, {})
 
 
 # PM's one custom (non-bundled) model today, exactly as `custom_spec` in src-tauri/src/sidecar.rs
@@ -926,6 +746,85 @@ def _fake_fastembed(captured, builtins=_FASTEMBED_090_RERANKERS):
         "fastembed.common": common,
         "fastembed.common.model_description": desc,
     }
+
+
+@unittest.skipUnless(
+    all(importlib.util.find_spec(name) for name in ("numpy", "PIL")), "numpy/Pillow not installed"
+)
+class DescribeImageTest(unittest.TestCase):
+    """What a photo shows. The model itself is 280 MB and not here: what is around it is."""
+
+    def setUp(self):
+        # Before the tests stand in for modules: what is imported meanwhile goes with them, and
+        # numpy can't be loaded twice.
+        import numpy  # noqa: F401
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        patch = mock.patch.object(S, "_MODELS_DIR", self.folder)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(S._let_go_of_describer)
+
+    def _photo(self, name="a.png", as_format="PNG"):
+        from PIL import Image
+
+        path = os.path.join(self.folder, name)
+        Image.new("RGB", (8, 6), "red").save(path, as_format)
+        return path
+
+    def test_a_photo_is_described_and_the_model_goes_after_a_while(self):
+        seen = []
+
+        class Describer:
+            def __init__(self, folder):
+                seen.append(folder)
+
+            def describe(self, pixels):
+                seen.append(pixels.shape)
+                return "A red square."
+
+        model = types.SimpleNamespace(Describer=Describer)
+        with (
+            mock.patch.dict(sys.modules, {"pm_describe": model}),
+            mock.patch.object(S, "_describer_is_here", lambda: True),
+            mock.patch.object(S, "_DESCRIBER_STAYS", 0.2),
+        ):
+            for _ in range(2):
+                said = S.do_describe_image({"path": self._photo()})
+                self.assertEqual(said, {"opened": True, "description": "A red square."})
+            # Loaded once for the two.
+            self.assertEqual(seen, [S._describer_dir(), (6, 8, 3), (6, 8, 3)])
+            S._describer_timer.join(5)
+            self.assertIsNone(S._describer)
+            not_a_photo = self._photo("b.png", "TIFF")
+            said = S.do_describe_image({"path": not_a_photo})
+            self.assertEqual(said, {"opened": False, "description": ""})
+
+    def test_without_the_model_it_says_so(self):
+        with self.assertRaisesRegex(ValueError, "isn't here"):
+            S.do_describe_image({"path": self._photo()})
+
+    def test_a_model_that_is_not_the_pinned_one_is_refused(self):
+        def download(repo, name, revision, local_dir):
+            path = os.path.join(local_dir, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(files[name])
+            return path
+
+        files = {name: b"another" for name in S.DESCRIBER_FILES}
+        pins = {name: (len(data), hashlib.sha256(data).hexdigest()) for name, data in files.items()}
+        hub = types.SimpleNamespace(hf_hub_download=download)
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
+            self.assertRaises(ValueError, S.fetch_describer)
+            self.assertEqual(os.listdir(S._describer_dir()), [])
+            with mock.patch.object(S, "DESCRIBER_FILES", pins):
+                S.fetch_describer()
+                self.assertTrue(S._describer_is_here())
+        names = {os.path.basename(name) for name in S.DESCRIBER_FILES}
+        self.assertEqual(set(os.listdir(S._describer_dir())), names)
 
 
 class CustomModelNameTest(unittest.TestCase):
@@ -1085,17 +984,140 @@ class FastembedCacheCaseTest(unittest.TestCase):
         fake.TextEmbedding = TextEmbedding
         seen = {}
 
-        def loader(model, custom):
+        def loader(*_which):
             seen["adopted"] = os.path.isdir(os.path.join(cache, self.NEW))
 
         with (
             mock.patch.dict(sys.modules, {"fastembed": fake}),
             mock.patch.object(S, "_MODELS_DIR", self.root),
             mock.patch.object(S, "get_embedder", loader),
-            mock.patch.object(S, "get_tokenizer", lambda model, custom: None),
+            mock.patch.object(S, "get_tokenizer", lambda *_which: None),
         ):
             S._ensure_model("embed", {})
         self.assertTrue(seen["adopted"])
+
+
+class CheckedModelTest(unittest.TestCase):
+    """PM loads a search model only from files it has compared with their checksums (#1736)."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = folder.name
+        for patch in (
+            mock.patch.object(S, "_MODELS_DIR", self.root),
+            mock.patch.object(S, "_OFFLINE", False),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.texts = {"onnx/model.onnx": b"the weights", "tokenizer.json": b"{}"}
+        self.hub = {
+            "repo": "Someone/a-model",
+            "revision": "a" * 40,
+            "files": [
+                {"name": name, "bytes": len(text), "sha256": hashlib.sha256(text).hexdigest()}
+                for name, text in self.texts.items()
+            ],
+        }
+        self.repo = os.path.join(self.root, "fastembed", "models--Someone--a-model")
+        self.asked = []
+        self.served = dict(self.texts)
+
+    def put(self, revision, texts, repo=None):
+        for name, text in texts.items():
+            path = os.path.join(repo or self.repo, "snapshots", revision, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(text)
+
+    def download(self, repo, name, revision, cache_dir):
+        """Hugging Face's own function keeps what is there already."""
+        path = os.path.join(self.repo, "snapshots", revision, name)
+        self.assertEqual(
+            (repo, cache_dir), ("Someone/a-model", os.path.join(self.root, "fastembed"))
+        )
+        if not os.path.exists(path):
+            self.asked.append(name)
+            self.put(revision, {name: self.served[name]})
+        return path
+
+    def fetch(self):
+        hub = types.SimpleNamespace(hf_hub_download=self.download)
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
+            return S._fetch_checked(self.hub)
+
+    def test_a_download_is_compared_and_then_loaded_from(self):
+        self.assertIsNone(S._checked_folder(self.hub))
+        folder = self.fetch()
+        self.assertEqual(sorted(self.asked), sorted(self.texts))
+        self.assertEqual(S._checked_folder(self.hub), folder)
+        self.assertEqual(S._model_path_kwargs(None, self.hub), {"specific_model_path": folder})
+
+    def test_a_file_that_differs_is_deleted_and_never_loaded(self):
+        # The same length, so only the checksum can tell.
+        self.served["onnx/model.onnx"] = b"THE WEIGHTS"
+        with self.assertRaisesRegex(ValueError, "not the file PM knows"):
+            self.fetch()
+        self.assertIsNone(S._checked_folder(self.hub))
+        path = os.path.join(self.repo, "snapshots", self.hub["revision"], "onnx/model.onnx")
+        self.assertFalse(os.path.exists(path))
+
+        # Not downloaded again for every search, and again an hour later.
+        self.asked.clear()
+        with self.assertRaisesRegex(ValueError, "not the file PM knows"):
+            self.fetch()
+        self.assertEqual(self.asked, [])
+        self.served = dict(self.texts)
+        then = time.time() - S._REFUSED_FOR - 1
+        os.utime(os.path.join(self.repo, S._REFUSED_NOTE), (then, then))
+        self.fetch()
+        self.assertIn("onnx/model.onnx", self.asked)
+
+    def test_a_model_that_is_here_already_is_checked_and_not_downloaded_again(self):
+        # Fetched by an older PM: whatever commit was the newest then, and another spelling.
+        old = self.repo.replace("Someone", "someone")
+        self.put("b" * 40, self.texts, old)
+        self.assertEqual(self.fetch(), os.path.join(self.repo, "snapshots", "b" * 40))
+        self.assertEqual(self.asked, [])
+
+    def test_of_a_broken_model_only_the_broken_file_is_downloaded(self):
+        self.put("a" * 40, {**self.texts, "onnx/model.onnx": b"THE WEIGHTS"})
+        self.fetch()
+        self.assertEqual(self.asked, ["onnx/model.onnx"])
+
+    @unittest.skipIf(os.name == "nt", "links need a right there")
+    def test_what_a_wrong_file_links_to_goes_too(self):
+        # Or Hugging Face's cache would link to the same bytes again.
+        self.put("a" * 40, self.texts)
+        path = os.path.join(self.repo, "snapshots", "a" * 40, "onnx/model.onnx")
+        blob = os.path.join(self.repo, "blobs", "c0ffee")
+        os.makedirs(os.path.dirname(blob))
+        with open(blob, "wb") as f:
+            f.write(b"THE WEIGHTS")
+        os.remove(path)
+        os.symlink(blob, path)
+        self.fetch()
+        self.assertFalse(os.path.exists(blob))
+
+    def test_offline_an_unchecked_model_is_a_miss(self):
+        self.put("a" * 40, self.texts)
+        with mock.patch.object(S, "_OFFLINE", True), self.assertRaises(S.ModelNotCached):
+            S._model_path_kwargs(None, self.hub)
+
+    def test_a_note_for_other_checksums_or_another_size_counts_for_nothing(self):
+        folder = self.fetch()
+        other = json.loads(json.dumps(self.hub))
+        other["files"][0]["sha256"] = "0" * 64
+        self.assertIsNone(S._checked_folder(other))
+        with open(os.path.join(folder, "tokenizer.json"), "ab") as f:
+            f.write(b" ")
+        self.assertIsNone(S._checked_folder(self.hub))
+
+    def test_a_note_cannot_lead_out_of_the_models_folder(self):
+        self.fetch()
+        with open(os.path.join(self.repo, S._CHECKED_NOTE), "w", encoding="utf-8") as f:
+            json.dump({"folder": "../../elsewhere", "files": S._sums(self.hub)}, f)
+        self.assertIsNone(S._checked_folder(self.hub))
 
 
 class SpreadsheetTest(unittest.TestCase):
@@ -1417,41 +1439,6 @@ class TelemetryAndCacheLayoutTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"onnxruntime": fake}):
             self.assertEqual(S._load_model(lambda: "model"), "model")
             S._quiet_onnxruntime(load=False)
-
-
-class RapidocrSeedTests(unittest.TestCase):
-    """rapidocr's own bundled models are copied into PM's model dir, so it never downloads them from
-    its host (www.modelscope.cn)."""
-
-    def _fake_package(self, root):
-        pkg = os.path.join(root, "site", "rapidocr")
-        os.makedirs(os.path.join(pkg, "models"))
-        for name, body in (("det.onnx", b"det"), ("rec.onnx", b"rec"), (".gitkeep", b"")):
-            with open(os.path.join(pkg, "models", name), "wb") as f:
-                f.write(body)
-        spec = mock.Mock(submodule_search_locations=[pkg])
-        return mock.patch("importlib.util.find_spec", return_value=spec)
-
-    def test_bundled_models_are_copied_and_a_present_one_is_left_alone(self):
-        with tempfile.TemporaryDirectory() as root:
-            dest = os.path.join(root, "models", "rapidocr")
-            os.makedirs(dest)
-            with open(os.path.join(dest, "rec.onnx"), "wb") as f:
-                f.write(b"already here")
-            with self._fake_package(root):
-                S._seed_rapidocr_models(dest)
-            self.assertEqual(sorted(os.listdir(dest)), ["det.onnx", "rec.onnx"])
-            with open(os.path.join(dest, "det.onnx"), "rb") as f:
-                self.assertEqual(f.read(), b"det")
-            with open(os.path.join(dest, "rec.onnx"), "rb") as f:
-                self.assertEqual(f.read(), b"already here")
-
-    def test_no_model_dir_or_no_package_does_nothing(self):
-        S._seed_rapidocr_models(None)
-        with tempfile.TemporaryDirectory() as root:
-            with mock.patch("importlib.util.find_spec", return_value=None):
-                S._seed_rapidocr_models(os.path.join(root, "m"))
-            self.assertFalse(os.path.exists(os.path.join(root, "m")))
 
 
 # --- the protocol loop itself (driven as a real subprocess) ---------------

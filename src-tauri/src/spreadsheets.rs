@@ -163,6 +163,36 @@ fn overview_sentence(sheet: &SheetData) -> String {
     s
 }
 
+/// The columns of each sheet as the text PM has of a spreadsheet names them: [`overview_sentence`]'s, and the
+/// lines PM writes for a Google Sheet (`drive::build_sheet_body`). Good enough to say what a sheet looks
+/// like; a name with a comma in it comes back in pieces.
+pub(crate) fn columns_in(text: &str) -> Vec<Vec<String>> {
+    let list = |names: &str| -> Vec<String> {
+        names
+            .split(", ")
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty())
+            .collect()
+    };
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.starts_with("Tab \"") {
+                let (_, names) = line.split_once("); columns: ")?;
+                return Some(list(names.trim_end_matches('.')));
+            }
+            let (_, rest) = line.strip_prefix("Sheet \"")?.split_once("\": ")?;
+            let (_, rest) = rest.split_once(" (")?;
+            let (names, _) = rest.split_once("]); ")?;
+            let bare = names.split("], ").map(|n| {
+                let (name, _) = n.rsplit_once(" [").unwrap_or((n, ""));
+                name.trim().to_string()
+            });
+            Some(bare.filter(|n| !n.is_empty()).collect())
+        })
+        .collect()
+}
+
 /// A single self-describing row line with headers folded in as a key-value prefix
 /// (`Project: Atlas | Amount: 1200 | Due: 2026-03-01`), so a row chunk stands alone once the splitter
 /// scatters it across leaves — no neighbour needed to know what a cell means.
@@ -288,6 +318,26 @@ mod tests {
                 chunked_rows: 2
             }
         );
+    }
+
+    #[test]
+    fn the_columns_are_read_back_out_of_the_text() {
+        let a = sheet(
+            "Jobs \"2027\"",
+            &["Company, city", "Status (now)", ""],
+            vec![vec!["Example Ltd", "open", ""]],
+            1,
+        );
+        let b = sheet("Notes", &["Text"], vec![], 0);
+        let (body, _) = to_markdown(&[a, b]).unwrap();
+        assert_eq!(
+            columns_in(&body),
+            [
+                vec!["Company, city".to_string(), "Status (now)".into()],
+                vec!["Text".to_string()]
+            ]
+        );
+        assert!(columns_in("Sheet \"\nTab \"\nSheet \"A\": x (").is_empty());
     }
 
     #[test]

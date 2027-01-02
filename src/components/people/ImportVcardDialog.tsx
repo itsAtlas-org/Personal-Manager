@@ -496,6 +496,15 @@ function ImportResultView({
           )}
         </p>
       )}
+      {(result.asked ?? 0) > 0 && (
+        <p>
+          {sayCount(
+            result.asked ?? 0,
+            "One thing differs from what you changed in PM. It waits under “Changes to check”, at the top of People.",
+            "{n} things differ from what you changed in PM. They wait under “Changes to check”, at the top of People.",
+          )}
+        </p>
+      )}
       {kept.length > 0 && (
         <div>
           <p>{say("Kept PM's details where they differed:")}</p>

@@ -62,7 +62,14 @@ describe("permissionWords", () => {
     // The promise is package.rs's list: what may stand beside it, with nothing on it that sends.
     const beside = /pub const BESIDE_PEOPLE_PLACES: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
     const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(may).toEqual(["storage", "ui.tab", "map.tiles", "map.layers"]);
+    expect(may).toEqual([
+      "storage",
+      "ui.tab",
+      "map.tiles",
+      "map.layers",
+      "places.read",
+      "places.offer",
+    ]);
     // Everything else is one line, an id that is a property of every object included.
     const noted = PERMISSION_IDS.filter((id) => permissionNote(id) !== null);
     expect(noted).toEqual([
@@ -81,6 +88,9 @@ describe("permissionWords", () => {
       "health.read",
       "people.pick",
       "documents.words",
+      "trips.share",
+      "places.read",
+      "places.offer",
     ]);
     expect(permissionNote("constructor")).toBeNull();
   });
@@ -94,13 +104,27 @@ describe("permissionWords", () => {
     expect(may).toEqual(["storage", "ui.tab"]);
   });
 
+  it("says more under places.read, and only what the package check holds to", () => {
+    expect(permissionNote("places.read")).toMatch(/no internet access of its own and no AI/);
+    const beside = /pub const BESIDE_PLACES_READ: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
+    const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(may).toEqual([
+      "storage",
+      "ui.tab",
+      "map.tiles",
+      "map.layers",
+      "people.places",
+      "places.offer",
+    ]);
+  });
+
   it("says more under health.read, and only what the package check holds to", () => {
     expect(permissionNote("health.read")).toBe(
-      "It has no internet access and no AI, and it can't read anything else in PM: PM refuses that to any mod that asks for this.",
+      "It has no internet access and no AI. All it can read beside this is when you were on a trip and in which town, if you allow it: PM refuses the rest to any mod that asks for this.",
     );
     const beside = /pub const BESIDE_HEALTH_READ: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
     const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(may).toEqual(["storage", "ui.tab"]);
+    expect(may).toEqual(["storage", "ui.tab", "trips.read"]);
   });
 
   it("says more under people.pick, and only what the package check holds to", () => {

@@ -4,7 +4,7 @@
 // The document editor's commands, keys and paste (#1135), each on a document written as Markdown and
 // read back as Markdown.
 
-import { type Command, type EditorState, TextSelection } from "prosemirror-state";
+import { type Command, type EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 import type { DecorationSet } from "prosemirror-view";
 import { Slice } from "prosemirror-model";
@@ -12,12 +12,16 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { copiedText, pastedSlice, rememberCopy } from "./clipboard";
 import {
+  changePicture,
   COMMANDS,
   editorState,
+  fitting,
   formatState,
+  insertPictures,
   linkAt,
   linkTarget,
   openLinkPanel,
+  pictureSelected,
   removeLink,
   setColour,
   setLink,
@@ -26,6 +30,7 @@ import { Page } from "./fuzz";
 import { backspaceInList, enterInList, liftItem, sinkItem, toggleTick } from "./lists";
 import { openRich } from "./open";
 import type { Source } from "./parse";
+import { isPicture } from "./picture";
 import { serializeMarkdown } from "./serialize";
 import {
   arrowInTable,
@@ -475,5 +480,71 @@ describe("paste", () => {
     expect(copiedText(new Slice(whole.content, 0, 0))).toBe("| A   |\n| --- |\n| 1   |");
     const words = open("some **bo‸ld** words‸").state.selection.content();
     expect(copiedText(words)).toBe("ld words");
+  });
+});
+
+describe("pictures", () => {
+  const A = `${"a".repeat(32)}.png`;
+  const B = `${"b".repeat(32)}.jpg`;
+  const md = (alt: string, name = A) => `![${alt}](pictures/${name})`;
+  /** Select the picture, as a click on it does. */
+  const pickIt: Command = (state, dispatch) => {
+    let at = -1;
+    state.doc.descendants((n, pos) => void (isPicture(n) && at < 0 && (at = pos)));
+    dispatch?.(state.tr.setSelection(NodeSelection.create(state.doc, at)));
+    return at >= 0;
+  };
+
+  it("go where the cursor is, and in the place of what is selected", () => {
+    expect(run("one ‸two", insertPictures([A, B]))).toBe(`one ${md("")}${md("", B)}two`);
+    expect(run("one ‸two‸ three", insertPictures([A]), type("x"))).toBe(`one ${md("")}x three`);
+    expect(run("- a‸\n- b", insertPictures([A]))).toBe(`- a${md("")}\n- b`);
+    expect(run("| A |\n|---|\n| 1‸ |", insertPictures([A]))).toContain(`| 1${md("")} |`);
+  });
+
+  it("go under code, and never into it", () => {
+    expect(run("```\nco‸de\n```", insertPictures([A]))).toBe(`\`\`\`\ncode\n\`\`\`\n\n${md("")}`);
+  });
+
+  it("are drawn and described as they are told, and typing it all goes back in one Undo", () => {
+    const [width, alt] = [changePicture({ width: 200 }), changePicture({ alt: "a" })];
+    const more = changePicture({ alt: "a spade" }, true);
+    expect(run(md(""), pickIt, width, alt, more)).toBe(`![a spade|200](pictures/${A})`);
+    expect(run(md("was"), pickIt, alt, more, COMMANDS.undo)).toBe(md("was"));
+    const { state } = open(md("was"));
+    expect(pictureSelected(state)).toBeNull();
+    expect(changePicture({ alt: "x" })(state)).toBe(false);
+  });
+
+  it("stay in a link whose words are changed", () => {
+    const linked = run(
+      `‸a ${md("spade")} b‸`,
+      openLinkPanel,
+      setLink("the spade", "https://x.org"),
+    );
+    expect(linked).toBe(`[the ${md("spade")}](https://x.org)`);
+  });
+
+  it("are their words to another app, and themselves to PM", () => {
+    const { doc } = openRich(`a ${md("spade")} b`)!;
+    const slice = doc.slice(1, doc.content.size - 1, true);
+    expect(copiedText(slice)).toBe("a spade b");
+    rememberCopy(slice);
+    const into = { plain: false, cell: true, among: false };
+    let found = 0;
+    pastedSlice("a spade b", into).content.descendants((n) => void (isPicture(n) && found++));
+    expect(found).toBe(1);
+    // A person's notes hold none.
+    pastedSlice("a spade b", { ...into, cell: false, lines: true }).content.descendants(
+      (n) => void expect(isPicture(n)).toBe(false),
+    );
+  });
+
+  it("are words in a file of another app's", () => {
+    const { doc } = openRich(`a ${md("spade")} b\n\n| ${md("fork")} |\n|---|`)!;
+    const word = editorState(doc, { markdown: false });
+    const there = fitting(word, new Slice(doc.content, 0, 0)).content;
+    expect(there.textBetween(0, there.size, " ")).toBe("a spade b fork");
+    there.descendants((n) => expect(isPicture(n)).toBe(false));
   });
 });

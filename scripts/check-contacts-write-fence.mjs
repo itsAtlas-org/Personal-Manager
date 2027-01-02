@@ -226,6 +226,9 @@ const FOR_ASSISTANT = "src-tauri/src/people/for_assistant.rs";
 const GATHER = "src-tauri/src/assistant/gather.rs";
 const FOR_CHAT = "src-tauri/src/assistant/for_chat.rs";
 const LETTERS = "src-tauri/src/assistant/letters.rs";
+/** What PM remembers about the person (#1714), and the changes it asks about. Neither asks a model (rule 10). */
+const MEMORIES = "src-tauri/src/assistant/memories.rs";
+const CHANGES = "src-tauri/src/assistant/changes.rs";
 
 /** What PM's own list of people reads for a mod that helps the person remember them (rule 12), and the commands that
  *  show it and hand on what was ticked. */
@@ -235,7 +238,8 @@ const MOD_PEOPLE = "src-tauri/src/commands/mod_people.rs";
 /** What each of these may take from the address book, scrubbed from the text before the rules
  *  read it, so it can't stand in for more:
  *  - the project rename moves the `updated_at` of the people linked to the project (`projects.rs`, spec
- *    6.4), a timestamp and no contact value;
+ *    6.4), a timestamp and no contact value, and changes the project's name in the copies PM keeps of
+ *    people who were merged (#1725): project names in, nothing out;
  *  - `people.places` reads names, addresses and where people are now for a map of Atlas's own (#1269),
  *    through the one function that builds that and nothing else;
  *  - `people.relations` reads names, labels and who is related to whom for another (#1406), the same way;
@@ -247,10 +251,15 @@ const MOD_PEOPLE = "src-tauri/src/commands/mod_people.rs";
  *    asks first when the question names somebody;
  *  - a mail the assistant writes for the person (#1498) gets who they told it to write to, and of others the
  *    details they asked for;
+ *  - what PM remembers points to a contact (#1714): which contacts a line names, by id, and for the prompt the person
+ *    answers what those are called;
  *  - clearing the Microsoft client id (`connectors.rs`) lets go of the Outlook contacts sign-ins with it and
- *    says People changed: no contact value either way. */
+ *    says People changed: no contact value either way;
+ *  - the map's lists take a country's name from the table of how each writes an address, which has nobody in it;
+ *  - a place of the person's own (#1707) is found from the address they typed for it, by the same reading of a text as
+ *    an address on a record. */
 const MAY_NAME_PEOPLE = new Map([
-  ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
+  ["src-tauri/src/projects.rs", /\bcrate::people::(touch_people|merge::apart::rename_project)\b/g],
   [PLACE_CALLS, /\bcrate::people::for_mods::(places|Cursor)\b/g],
   [RELATION_CALLS, /\bcrate::people::relations_for_mods::(relations|Cursor|To)\b/g],
   ["src-tauri/src/web_decide.rs", /\bcrate::people::name_check::names_a_contact\b/g],
@@ -258,12 +267,17 @@ const MAY_NAME_PEOPLE = new Map([
     "src-tauri/src/commands/connectors.rs",
     /\bcontacts_microsoft::release_every_account\b|\bcrate::people::announce_changed\b/g,
   ],
-  [GATHER, /\bcrate::people::for_assistant::(who_matters|Now)\b/g],
+  [GATHER, /\bcrate::people::for_assistant::(who_matters|named_on_tasks|Now)\b/g],
   [
     FOR_CHAT,
     /\bcrate::people::for_assistant::(asked_about|how_many|names_somebody|Asked|Order)\b/g,
   ],
   [LETTERS, /\bcrate::people::for_assistant::(for_a_letter|whom_to_write|Letter)\b/g],
+  ["src-tauri/src/map_data/geo.rs", /\bcrate::people::address_format::by_code\b/g],
+  ["src-tauri/src/commands/your_places.rs", /\bcrate::people::address_text::wanted\b/g],
+  ["src-tauri/src/your_places_tests.rs", /\bcrate::people::address_text::wanted\b/g],
+  [MEMORIES, /\bcrate::people::for_assistant::(about_whom|About)\b/g],
+  [CHANGES, /\bcrate::people::([Nn]amed)\b/g],
 ]);
 
 /** What either read may not hold: a way to write, and a word for any other thing PM knows of a person. */
@@ -296,14 +310,15 @@ const MODS_READS = [
   },
 ];
 
-/** What may name `for_assistant`: the module that declares it, itself, the gatherer, what a chat is given and
- *  what a mail is written from. */
+/** What may name `for_assistant`: the module that declares it, itself, the gatherer, what a chat is given,
+ *  what a mail is written from and what PM remembers. */
 const NAMES_FOR_ASSISTANT = new Set([
   "src-tauri/src/people/mod.rs",
   FOR_ASSISTANT,
   GATHER,
   FOR_CHAT,
   LETTERS,
+  MEMORIES,
 ]);
 /** What the assistant's read may not hold: a way to write, a way out, or a model to hand it to. (A Rust set's
  *  own `insert` is no statement, so the words are read as SQL has them.) */
@@ -384,6 +399,11 @@ export const MAY_NAME_ADDRESS_BOOK = [
   ["src-tauri/src/commands/mail.rs", "the Mail tab's commands: whether an account has a password"],
   ["src-tauri/src/commands/people.rs", "the address book's own commands"],
   [
+    "src-tauri/src/commands/mail_people.rs",
+    "a person's addresses, to find the mail with them for their page: the user's own eyes, while it is switched on",
+  ],
+  ["src-tauri/src/commands/mail_people_tests.rs", "its tests, which make people up"],
+  [
     "src-tauri/src/commands/event_people.rs",
     "who is coming to a calendar event or was at one PM recorded, by name, for its details, the reminder on Focus and the speakers of a meeting: the user's own eyes",
   ],
@@ -392,9 +412,31 @@ export const MAY_NAME_ADDRESS_BOOK = [
     "PM's own list of people for a mod that helps remember them: for the user's own eyes, and what they tick there goes to that mod (rule 12)",
   ],
   [
+    "src-tauri/src/commands/task_people.rs",
+    "who a task is for, by name, for its row, its editor and a person's record: the user's own eyes",
+  ],
+  [
+    "src-tauri/src/commands/adds_up.rs",
+    "the reminders on Focus that put facts together: who an unanswered mail is with, who a task is for and who comes to a meeting, by name, for the user's own eyes",
+  ],
+  ["src-tauri/src/commands/adds_up_tests.rs", "its tests, which save invented people"],
+  [
+    "src-tauri/src/commands/network_export.rs",
+    "the LinkedIn and Instagram import: who PM knows already, and the ones the person chose, for the user's own eyes",
+  ],
+  [
+    "src-tauri/src/network_export.rs",
+    "reads LinkedIn's and Instagram's export: borrows the address book's rule for a profile's link, no contact value",
+  ],
+  [
     "src-tauri/src/commands/snapchat.rs",
     "the Snapchat import: which friends PM knows already, and the ones the person ticked, for the user's own eyes",
   ],
+  [
+    "src-tauri/src/commands/whatsapp.rs",
+    "the WhatsApp import: who in a chat may be a contact, and the ones the person ticked: their name in the document and an entry on their timeline",
+  ],
+  ["src-tauri/src/commands/whatsapp_tests.rs", "its tests, which make a contact up"],
   ["src-tauri/src/commands/contacts_google.rs", "the Google Contacts commands"],
   [
     "src-tauri/src/commands/icloud.rs",
@@ -415,7 +457,14 @@ export const MAY_NAME_ADDRESS_BOOK = [
 
 /** The Apple host's pattern, which rule 4 reads in shipped code only (see where it is used). */
 const ICLOUD_HOST = /icloud\.com/;
-const SHIPPED_ONLY = new Set([ICLOUD_HOST]);
+
+/** Who a task is for (#1506): the table and its module, and the commands that name the people. A task leaves PM
+ *  through the mods' API and a connected app's `tasks` tool, and neither may start to carry a person. */
+const ON_A_TASK = /\btask_people\b/;
+const ON_A_TASK_COMMANDS = /\b(people_on_tasks|change_people_on_task|open_tasks_of_person)\b/;
+/** The reminders that put facts together (#148): each is made of names, of mail and of who a task is for. */
+const WHAT_ADDS_UP = /\badds_up::|\bwhat_adds_up\b/;
+const SHIPPED_ONLY = new Set([ICLOUD_HOST, ON_A_TASK, WHAT_ADDS_UP]);
 
 /** What a model path (or a mod, or the MCP server) must never name. */
 const FORBIDDEN_ON_MODEL_PATH = [
@@ -425,6 +474,9 @@ const FORBIDDEN_ON_MODEL_PATH = [
   [ICLOUD_HOST, "the Apple (iCloud) host"],
   [/\bdav::/, "the DAV client"],
   [/\bpeople_icloud\b/, "the Apple Contacts core"],
+  [ON_A_TASK, "who a task is for"],
+  [ON_A_TASK_COMMANDS, "the commands for who a task is for"],
+  [WHAT_ADDS_UP, "the reminders that put facts together"],
   ...COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
   ...ICLOUD_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
   ...MICROSOFT_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
@@ -445,9 +497,10 @@ const DAV_OTHER_WRITE_METHOD =
 const DAV_ANY_VERSION = /if-match"\s*,\s*"\*/i;
 
 /** What the code that only reads Outlook contacts may not name (rule 11): another HTTP method, a request
- *  body, or the network library itself (less its `Url`, which only reads an address), since every read goes through `microsoft::authorized_read`. */
+ *  body, or the network library itself (less its `Url`, which only reads an address), since every read goes through `microsoft::authorized_read`
+ *  or, for a contact's photo, `authorized_read_picture`, both of which only GET. */
 const OUTLOOK_NEVER =
-  /"(?:PUT|DELETE|POST|PATCH)"|\.(?:put|delete|post|patch)\(|Method::(?:PUT|DELETE|POST|PATCH)\b|\breqwest\b(?!::Url;)|\bauthorized_(?!read\b)\w+/;
+  /"(?:PUT|DELETE|POST|PATCH)"|\.(?:put|delete|post|patch)\(|Method::(?:PUT|DELETE|POST|PATCH)\b|\breqwest\b(?!::Url;)|\bauthorized_(?!read(?:_picture)?\b)\w+/;
 
 /** A People API request plan in hand (it carries its own URL), and sending an authorised request. */
 const PLAN_USE = /\bpeople_google\b/;
@@ -890,7 +943,16 @@ export function scan(root) {
       if (at) {
         problems.push(
           `${at} names \`people::for_assistant\`, what the assistant may read of the address book; ` +
-            `only ${GATHER}, ${FOR_CHAT} and ${LETTERS} may`,
+            `only ${GATHER}, ${FOR_CHAT}, ${LETTERS} and ${MEMORIES} may`,
+        );
+      }
+    }
+    if (path === MEMORIES || path === CHANGES) {
+      const at = where(path, code, MODEL_PATH);
+      if (at) {
+        problems.push(
+          `${at} calls a model, and finds out whom of the contacts a memory is about: that is for the ` +
+            `person's eyes`,
         );
       }
     }

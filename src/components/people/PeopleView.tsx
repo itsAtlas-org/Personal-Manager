@@ -37,12 +37,15 @@ import {
   driveStatus,
   oneDriveStatus,
   getPerson,
+  keepInTouch,
   labelPeople,
   mergeIdenticalPairs,
   previewLabelChange,
+  putOffReaching,
   relatePeople,
   renameLabel,
   restorePeople,
+  separatePeople,
   starPeople,
   trashPeople,
   undoDeleteLabel,
@@ -93,21 +96,28 @@ import {
   type ImportSource,
 } from "../../lib/peopleTransfer";
 import { personMenuItems, personMenuLabel } from "../../lib/personMenu";
+import { formatDateOnly } from "../../lib/format";
+import { everyWords } from "../../lib/inTouch";
 import type { SectionId } from "../../lib/personRecord";
 import type { PlaceKeys } from "../../lib/showPlace";
 import { editEntryDraft, kindNoun, newEntryDraft } from "../../lib/timeline";
 import type {
+  InteractionKind,
   LabelChangePreview,
   LabelGoogleAccount,
   MergeDone,
   OwedMeeting,
   PeopleFilter,
+  PeopleNetwork,
   PeopleSort,
+  MergedIn,
   Person,
   PersonLabel,
   PersonRow,
   PersonSource,
+  ReachOut,
   TimelineEntry,
+  TouchEvery,
 } from "../../lib/types";
 import { CONNECTOR_ANCHORS } from "../settings/registry";
 import { Button, Callout, ConfirmDialog, Input, Popover, Select, Skeleton } from "../ui";
@@ -115,13 +125,17 @@ import { ChangesToCheck } from "./ChangesToCheck";
 import { DuplicatePeoplePanel } from "./DuplicatePeoplePanel";
 import { DeleteThereTick } from "./DeleteThereTick";
 import { EntryDialog } from "./EntryDialog";
+import { KeepInTouchOfMany } from "./KeepInTouch";
 import { OwedList } from "./OwedList";
+import { ReachOutList } from "./ReachOutList";
 import { ThisIsMe } from "./ThisIsMe";
 import { PersonTimeline } from "./PersonTimeline";
 import { ExportMenu } from "./ExportMenu";
 import { ExportPeopleDialog } from "./ExportPeopleDialog";
 import { ImportVcardDialog } from "./ImportVcardDialog";
+import { NetworkDialog } from "../imports/NetworkDialog";
 import { SnapchatDialog } from "./SnapchatDialog";
+import { WrittenToDialog } from "./WrittenToDialog";
 import { LabelChipName } from "./LabelChipName";
 import { focusLabelRow, labelsDrawnAfter } from "./labelFocus";
 import { LabelNameDialog, LabelPicker } from "./LabelPicker";
@@ -179,12 +193,16 @@ interface Props {
   onAddTaken?: () => void;
   /** Open a project (a record's project chips). Without it the chips are plain text. */
   onOpenProject?: (project: string) => void;
+  /** Open a mail in the Mail tab, from a person's timeline. Without it a mail there is only a line. */
+  onOpenMail?: (id: number) => void;
   /** Open the map on one of somebody's places. Without it a record has no "Show on map". */
   onShowPlace?: (place: PlaceKeys) => void;
   /** The meetings waiting for an answer: listed at the top of the All view. */
   owed?: readonly OwedMeeting[];
   /** Open the meeting dialog on these meetings (App owns it). */
   onReviewMeetings?: (meetings: OwedMeeting[]) => void;
+  /** Who it is time to be in touch with: listed under the meetings. */
+  toReach?: readonly ReachOut[];
   /** The user's IANA zone, so a new entry's "today" is theirs. */
   zone?: string | null;
   /** Open Settings at Connectors, on the anchor named (`CONNECTOR_ANCHORS`), with its group unfolded:
@@ -207,9 +225,11 @@ export function PeopleView({
   add,
   onAddTaken,
   onOpenProject,
+  onOpenMail,
   onShowPlace,
   owed = [],
   onReviewMeetings,
+  toReach = [],
   zone,
   onOpenContactsSettings,
 }: Props) {
@@ -293,15 +313,18 @@ export function PeopleView({
   // The import dialog (it opens the file picker itself) and the export dialog (the choices of who
   // it covers, fixed when it opens so a list that moves underneath can't change what it writes).
   const [importing, setImporting] = useState(false);
-  const [snapchat, setSnapchat] = useState(false);
+  const [fromExport, setFromExport] = useState<PeopleNetwork | "snapchat" | null>(null);
+  const [writtenTo, setWrittenTo] = useState(false);
   const importButton = useRef<HTMLButtonElement>(null);
   const [exporting, setExporting] = useState<ExportChoice[] | null>(null);
   // Whether Google and Microsoft sign-in are set up: the reads started as Import… opens (`readSetUp`).
   const setUp = useRef<Record<"google" | "microsoft", Promise<boolean>> | null>(null);
   // The entry dialog (a new one, or an edit of `entry`) and the question before one is deleted.
-  const [logging, setLogging] = useState<{ person: PersonRow; entry: TimelineEntry | null } | null>(
-    null,
-  );
+  const [logging, setLogging] = useState<{
+    person: Pick<PersonRow, "id" | "display_name">;
+    entry: TimelineEntry | null;
+    kind?: InteractionKind;
+  } | null>(null);
   const [deletingEntry, setDeletingEntry] = useState<{
     person: PersonRow;
     entry: TimelineEntry;
@@ -381,9 +404,14 @@ export function PeopleView({
       setImporting(true);
       return;
     }
-    if (source.opens === "snapchat") {
+    if (source.opens === "mail") {
       importButton.current?.focus();
-      setSnapchat(true);
+      setWrittenTo(true);
+      return;
+    }
+    if (source.opens !== "settings") {
+      importButton.current?.focus();
+      setFromExport(source.opens);
       return;
     }
     // Apple has no client to set up first: its Contacts block always offers a link.
@@ -522,6 +550,44 @@ export function PeopleView({
         starred,
       ),
     );
+
+  const keepUp = (ids: number[], every: TouchEvery | null) => run(() => keepInTouch(ids, every));
+
+  async function keepUpWithMany(targets: readonly PersonRow[], every: TouchEvery | null) {
+    // You are not among them: nobody keeps in touch with themselves.
+    const ids = targets.filter((r) => !r.is_me).map((r) => r.id);
+    if (!(await keepUp(ids, every))) return;
+    const n = ids.length;
+    setNote(
+      every === null
+        ? sayCount(
+            n,
+            "PM won't ask you to be in touch with 1 person.",
+            "PM won't ask you to be in touch with {n} people.",
+          )
+        : sayCount(
+            n,
+            "Keep in touch with 1 person: {often}.",
+            "Keep in touch with {n} people: {often}.",
+            { often: everyWords(every) },
+          ),
+    );
+  }
+
+  /** Later: off the list until the day the backend answers with. */
+  async function notNow(person: ReachOut, wait: TouchEvery) {
+    let until = "";
+    const ok = await run(async () => {
+      until = await putOffReaching(person.id, wait);
+    });
+    if (ok)
+      setNote(
+        say("PM asks again about {displayName} on {date}.", {
+          displayName: person.display_name,
+          date: formatDateOnly(until),
+        }),
+      );
+  }
 
   const setMe = (id: number | null) => void run(() => choosePeopleMe(id));
 
@@ -862,6 +928,32 @@ export function PeopleView({
     return id;
   }
 
+  /** Two merged people are two again. No merge's Undo is offered any more: the backend would refuse it. */
+  async function separate(person: Person, merge: MergedIn) {
+    setProblem(null);
+    try {
+      await separatePeople(person.id, merge.id);
+      for (const id of [...mergeNotices.current.keys()]) dismissNotice(id);
+      // The button that was pressed is gone.
+      pendingFocus.current = { id: person.id, gone: [] };
+      setNote(
+        merge.name === person.display_name
+          ? say("{name} is two people again.", { name: merge.name })
+          : say("{displayName} and {name} are two people again.", {
+              displayName: person.display_name,
+              name: merge.name,
+            }),
+      );
+    } catch (err) {
+      setProblem(errorWords(err));
+    } finally {
+      reload();
+      dupes.reload();
+      setBump((n) => n + 1);
+      setTimelineRev((n) => n + 1);
+    }
+  }
+
   /** A dismissed merge notice is a merge nobody wants to undo: it is not offered again. */
   function dismissNotice(id: number) {
     const token = mergeNotices.current.get(id);
@@ -913,7 +1005,7 @@ export function PeopleView({
    *  with, which the dialog says in words and stays open for; the list and the record read again
    *  whether it worked or not, so neither shows a guess. */
   async function saveEntry(
-    person: PersonRow,
+    person: Pick<PersonRow, "id">,
     entry: TimelineEntry | null,
     v: Parameters<typeof newEntryDraft>[1],
   ) {
@@ -1133,6 +1225,15 @@ export function PeopleView({
       )}
     </>
   );
+
+  const exportProps = {
+    sendsTo: CONTACT_PROVIDERS.filter((p) => sendingAddresses(contacts, p).length > 0),
+    onClose: () => setFromExport(null),
+    onReview: () => {
+      dupes.reload();
+      setDupesOpen(true);
+    },
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
@@ -1480,6 +1581,9 @@ export function PeopleView({
                       }
                     />
                   )}
+                  {selected.some((r) => !r.is_me) && (
+                    <KeepInTouchOfMany onChoose={(every) => void keepUpWithMany(selected, every)} />
+                  )}
                   {selected.length === 2 && (
                     <Button
                       variant="secondary"
@@ -1538,6 +1642,15 @@ export function PeopleView({
                 {filter === "All" && !searching && onReviewMeetings && (
                   <OwedList meetings={owed} onReview={onReviewMeetings} />
                 )}
+                {filter === "All" && !searching && (
+                  <ReachOutList
+                    people={toReach}
+                    today={new Date()}
+                    onOpen={(p) => openRelated(p.id)}
+                    onLog={(p) => setLogging({ person: p, entry: null, kind: "message" })}
+                    onLater={(p, wait) => void notNow(p, wait)}
+                  />
+                )}
                 <BirthdayStrip
                   birthdays={birthdays}
                   onOpen={(row) => {
@@ -1580,6 +1693,7 @@ export function PeopleView({
               onOpenPerson={openRelated}
               onLogMeeting={() => setLogging({ person: active, entry: null })}
               onSetMe={(on) => setMe(on ? active.id : null)}
+              onSeparate={separate}
               contacts={contacts}
               timeline={(person, today) => (
                 <PersonTimeline
@@ -1590,6 +1704,8 @@ export function PeopleView({
                   onLog={() => setLogging({ person: active, entry: null })}
                   onEdit={(entry) => setLogging({ person: active, entry })}
                   onDelete={(entry) => setDeletingEntry({ person: active, entry })}
+                  onKeepInTouch={(every) => void keepUp([active.id], every)}
+                  onOpenMail={onOpenMail}
                 />
               )}
             />
@@ -1702,10 +1818,17 @@ export function PeopleView({
           }}
         />
       )}
-      {snapchat && (
-        <SnapchatDialog
+      {fromExport === "snapchat" && <SnapchatDialog {...exportProps} />}
+      {(fromExport === "linkedin" || fromExport === "instagram") && (
+        <NetworkDialog network={fromExport} {...exportProps} />
+      )}
+      {writtenTo && (
+        <WrittenToDialog
           sendsTo={CONTACT_PROVIDERS.filter((p) => sendingAddresses(contacts, p).length > 0)}
-          onClose={() => setSnapchat(false)}
+          onLink={
+            onOpenContactsSettings && (() => onOpenContactsSettings(CONNECTOR_ANCHORS.googleMail))
+          }
+          onClose={() => setWrittenTo(false)}
           onReview={() => {
             dupes.reload();
             setDupesOpen(true);
@@ -1731,6 +1854,7 @@ export function PeopleView({
                 }
               : undefined
           }
+          defaultKind={logging.kind}
           zone={zone}
           save={(v) => saveEntry(logging.person, logging.entry, v)}
           onClose={() => setLogging(null)}

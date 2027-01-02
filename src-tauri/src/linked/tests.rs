@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use super::talk::Talk;
 use super::*;
-use crate::marks::KINDS;
+use crate::marks::{KINDS, MEMORY};
 use crate::tasks::{self, TaskFields};
 
 const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
@@ -120,7 +120,7 @@ impl Side {
     /// Everything that is the same on both, in words that mean the same on both.
     fn all(&self) -> Value {
         let mut out = serde_json::Map::new();
-        for kind in &KINDS {
+        for kind in KINDS.iter().filter(|k| k.name != MEMORY) {
             for uid in self.list(&format!(
                 "SELECT uid FROM sync_ids WHERE kind = '{}' AND there ORDER BY uid",
                 kind.name
@@ -734,6 +734,29 @@ fn a_third_device_hears_it_from_the_one_in_the_middle() {
     a.pair("one");
     sync(&mut a, &mut b);
     assert_eq!(b.titles(), ["Water the fern"]);
+}
+
+/// What PM remembers about the person stays on this device (INVARIANTS.md I-61), and isn't taken from another either.
+#[test]
+fn what_pm_remembers_goes_nowhere() {
+    let (mut a, mut b) = two();
+    a.run(
+        "INSERT INTO preferences(scope, value, source, user_confirmed) \
+         VALUES ('global', 'strong tea', 'user', 1)",
+    );
+    assert_eq!(
+        a.count("SELECT count(*) FROM sync_ids WHERE kind = 'memory'"),
+        1
+    );
+    a.task("Water the ferns", None);
+    sync(&mut a, &mut b);
+    assert_eq!(b.titles(), ["Water the ferns"]);
+    assert_eq!(b.count("SELECT count(*) FROM preferences"), 0);
+    assert_eq!(
+        b.count("SELECT count(*) FROM sync_ids WHERE kind = 'memory'"),
+        0
+    );
+    assert!(!super::tell::kinds().any(|k| k == MEMORY));
 }
 
 #[test]

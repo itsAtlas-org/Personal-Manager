@@ -163,6 +163,13 @@ impl Step {
         step
     }
 
+    /// `people:batchGet` of the photos alone.
+    pub fn photos(answer: Answer) -> Step {
+        let mut step = Step::on("people:batchGet", answer);
+        step.has = vec![("personFields".into(), "photos".into())];
+        step
+    }
+
     /// `people.get` of one contact, with the masks every read carries.
     pub fn get(resource: &str, answer: Answer) -> Step {
         let mut step = Step::on(resource, answer);

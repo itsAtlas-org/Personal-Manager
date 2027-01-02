@@ -62,7 +62,7 @@ describe("nothing about people gets to a model", () => {
   const naming = (word: string) =>
     code
       .filter(([, text]) => text.includes(word))
-      .map(([path]) => path.replace("../", ""))
+      .map(([path]) => path.replace(/^\.\.\//, ""))
       .sort();
 
   it("one file asks, one place uses it, and neither knows a set or a person", () => {

@@ -44,6 +44,8 @@ fn refuse(message: &str) -> Error {
 }
 
 const ALREADY_ANSWERED: &str = "That question has already been answered.";
+/// Any provider's link: the words name none.
+const NO_LINK: &str = "That link isn't in PM any more.";
 const NOT_OFFERED: &str = "That answer isn't offered for this one.";
 
 /// How the user answers a question about a field both sides changed.
@@ -92,11 +94,20 @@ type HeldRow = (
 );
 
 fn held(tx: &Connection, source_id: i64) -> Result<Held> {
+    let held = held_any(tx, source_id)?;
+    if held.provider == PROVIDER_VCARD {
+        return Err(refuse(NO_LINK));
+    }
+    Ok(held)
+}
+
+/// [`held`], or a contact file's card ([`super::from_file`]), which can have a question too.
+fn held_any(tx: &Connection, source_id: i64) -> Result<Held> {
     let row: Option<HeldRow> = tx
         .query_row(
             "SELECT person_id, provider, account, state, snapshot, conflicts FROM person_sources \
-              WHERE id = ?1 AND provider <> ?2",
-            params![source_id, PROVIDER_VCARD],
+              WHERE id = ?1",
+            params![source_id],
             |r| {
                 Ok((
                     r.get(0)?,
@@ -118,8 +129,7 @@ fn held(tx: &Connection, source_id: i64) -> Result<Held> {
             snapshot,
             conflicts,
         }),
-        // Any provider's link: the words name none.
-        _ => Err(refuse("That link isn't in PM any more.")),
+        _ => Err(refuse(NO_LINK)),
     }
 }
 
@@ -214,7 +224,7 @@ pub fn answer_conflict(
             _ => Err(refuse(NOT_OFFERED)),
         };
     }
-    let src = held(tx, source_id)?;
+    let src = held_any(tx, source_id)?;
     let mut open: Vec<Conflict> = src
         .conflicts
         .as_deref()
@@ -226,7 +236,18 @@ pub fn answer_conflict(
         return Err(refuse(ALREADY_ANSWERED));
     };
     let entry = open.remove(at);
-    let snap = src.snapshot.as_deref().and_then(Snap::parse);
+    let file = src.provider == PROVIDER_VCARD;
+    let snap = src.snapshot.as_deref().and_then(|text| {
+        if !file {
+            return Snap::parse(text);
+        }
+        // A file's card is kept as it is, and says nothing of the star.
+        let card = serde_json::from_str(text).ok()?;
+        Some(Snap {
+            card,
+            ..Snap::default()
+        })
+    });
     let about = Asked {
         person: src.person_id,
         link: source_id,
@@ -238,12 +259,16 @@ pub fn answer_conflict(
                 outbox::keep_in_pm(tx, source_id, &entry)?;
             }
             keep_pm(tx, about, &entry, snap.as_ref())?;
-            mark_dirty(tx, source_id)?;
+            if !file {
+                mark_dirty(tx, source_id)?;
+            }
         }
         ConflictAnswer::UseGoogle => use_google(tx, about, &entry, snap.as_ref())?,
         ConflictAnswer::KeepBoth => {
             keep_both(tx, about, &entry, snap.as_ref())?;
-            mark_dirty(tx, source_id)?;
+            if !file {
+                mark_dirty(tx, source_id)?;
+            }
         }
     }
     if answer != ConflictAnswer::KeepPm {
@@ -354,8 +379,8 @@ fn with_own_dates(
         params![about.link],
         |r| r.get(0),
     )?;
-    // iCloud and Outlook have no dates for a job at all.
-    let dateless = provider == PROVIDER_ICLOUD || provider == PROVIDER_MICROSOFT;
+    // iCloud and Outlook have no dates for a job at all, and a file may have left them out.
+    let dateless = [PROVIDER_ICLOUD, PROVIDER_MICROSOFT, PROVIDER_VCARD].contains(&&*provider);
     let own = |attr: &str| dateless || date_google_lacks(mine, attr);
     let mut to = theirs.clone();
     // Nor have they a word for a job that has ended: each reads as a current one.

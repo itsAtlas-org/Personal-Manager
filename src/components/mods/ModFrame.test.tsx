@@ -24,6 +24,7 @@ import {
   readMapArea,
   readMapCountry,
   readNotice,
+  readPlacesOffered,
   readPerson,
   type ModPageHooks,
 } from "./modPageHooks";
@@ -31,6 +32,7 @@ import { PROMPT_GUARD_MS } from "./ModPermissionPrompt";
 import {
   FLOOD_BURST,
   INTERNAL_MESSAGE,
+  FOCUS_HEIGHT,
   MAX_FRAME_HEIGHT,
   MAX_IN_FLIGHT,
   MIN_FRAME_HEIGHT,
@@ -491,6 +493,30 @@ describe("ModFrame", () => {
     expect(openReaderById).toHaveBeenCalledWith(12);
   });
 
+  it("opens PM's list of the places a mod offers, and says nothing of what comes of it", async () => {
+    const offerPlaces = vi.fn(() => true);
+    const places = [
+      { name: "Home", kind: "home", at: [-12.01, 48.02], exact: "spot" },
+      { name: "The office", kind: "work", at: [-12.02, 48], exact: "town", days: 190 },
+    ];
+    modCall.mockResolvedValue({ kind: "page", action: "places.offer", args: { places } });
+    render(
+      <ModPageHooksContext.Provider value={{ offerPlaces }}>
+        <ModFrame modId="atlas.travel" name="Travel" tier="first" />
+      </ModPageHooksContext.Provider>,
+    );
+    const { port } = connect(await theFrame());
+    const offer = { id: 1, method: "places.offer", args: { places } };
+    expect(await ask(port, offer)).toEqual({ id: 1, ok: true, result: { opened: true } });
+    const travel = { modId: "atlas.travel", name: "Travel", tier: "first" };
+    expect(offerPlaces).toHaveBeenCalledWith(travel, expect.any(String), places);
+    offerPlaces.mockReturnValue(false);
+    expect(await ask(port, { ...offer, id: 2 })).toMatchObject({ id: 2, ok: false });
+    expect(() => readPlacesOffered({ places: [{ ...places[0], at: [200, 48.02] }] })).toThrow(
+      /^places\.offer: not places$/,
+    );
+  });
+
   it("opens PM's list for one document's text, and the one of people for an event", async () => {
     const pickDocumentText = vi.fn(() => true);
     const pickPeople = vi.fn(() => true);
@@ -532,6 +558,33 @@ describe("ModFrame", () => {
     expect(await where()).toEqual({ id: 1, ok: true, result: { on: "focus", line: "ada" } });
     // The panel around it says whose it is.
     expect(screen.queryByText("Remember")).toBeNull();
+  });
+
+  it("is as tall on Focus as its page says it needs, within bounds, and is seen whole when it has grown", async () => {
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = shown;
+    render(
+      <ModFrame modId="atlas.remember" name="Remember" tier="first" onFocus={{ line: "ada" }} />,
+    );
+    const frame = await theFrame();
+    expect(frame.style.height).toBe(`${FOCUS_HEIGHT.start}px`);
+    const { port } = connect(frame);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    port.postMessage({ resize: 80 });
+    await waitFor(() => expect(frame.style.height).toBe("80px"));
+    port.postMessage({ resize: 212 });
+    await waitFor(() => expect(frame.style.height).toBe("212px"));
+    expect(shown).toHaveBeenCalledTimes(2);
+    // The person is somewhere else on Focus by now: nothing moves under them.
+    clock.mockReturnValue(1_060_000);
+    port.postMessage({ resize: 99_999 });
+    await waitFor(() => expect(frame.style.height).toBe(`${FOCUS_HEIGHT.most}px`));
+    expect(shown).toHaveBeenCalledTimes(2);
+    frame.focus();
+    port.postMessage({ resize: 240 });
+    await waitFor(() => expect(shown).toHaveBeenCalledTimes(3));
+    clock.mockRestore();
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   });
 
   it("saves a mod's picture through the system's own window, one at a time, and says only whether it was", async () => {

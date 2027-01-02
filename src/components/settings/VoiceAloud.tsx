@@ -9,8 +9,9 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useTalkOn, useVoiceInputOn } from "../../lib/dictation/on";
 import { formatBytes } from "../../lib/format";
-import { setVoiceAloud, voiceOnlineVoices } from "../../lib/ipc";
-import { useSample } from "../../lib/talk/sample";
+import { setVoiceAloud, voiceOnlineVoices, voiceStatus } from "../../lib/ipc";
+import { useSample, type Sample } from "../../lib/talk/sample";
+import { chosenOf, ownLanguage, speaks } from "../../lib/talk/voices";
 import type {
   VoiceAloud as Aloud,
   VoiceAloudChange,
@@ -33,8 +34,9 @@ import {
   Toggle,
 } from "../ui";
 import { ListFailed, OnlineModels, useOnlineList } from "./OnlineModels";
+import { ElevenLabsPicker, VoicePicker } from "./VoicePicker";
 import { WeightsRow } from "./VoiceParts";
-import { appLanguage, say, sayWith } from "../../kit/lib/words";
+import { say, sayWith } from "../../kit/lib/words";
 
 type Company = "openrouter" | "elevenlabs";
 type Who = "here" | Company;
@@ -49,7 +51,7 @@ const CHOICES: { value: Who; label: string; detail: string }[] = [
   {
     value: "elevenlabs",
     label: "ElevenLabs",
-    detail: say("PM’s answers leave this computer. The voices of your account there."),
+    detail: say("PM’s answers leave this computer. Thousands of voices, which speak with feeling."),
   },
 ];
 
@@ -69,16 +71,9 @@ const COMPANIES: Record<Company, { name: string; asks: string }> = {
   },
 };
 
-const SAMPLE = say(
-  "Hello, this is how I sound. You have two meetings today, and the first one begins at ten.",
-);
-
 /** About so many letters are read in an hour, in thousands. */
 const THOUSANDS_AN_HOUR = 54;
 const SPEEDS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5];
-
-const language = () => appLanguage().slice(0, 2);
-const speaks = (voice: { languages: string[] }) => voice.languages.includes(language());
 
 const priceOf = (m: VoiceOnlineModel) =>
   m.usdPerThousand === null
@@ -86,20 +81,6 @@ const priceOf = (m: VoiceOnlineModel) =>
     : say("about {price} for an hour of speech", {
         price: fmtUsd(m.usdPerThousand * THOUSANDS_AN_HOUR),
       });
-
-/** `model` in `voice`, or in the first of its voices that is at home in the app's language. */
-function chosenOf(model: VoiceOnlineModel, voice?: string): VoiceOnlineChoice | null {
-  const has =
-    model.voices.find((v) => v.id === voice) ?? model.voices.find(speaks) ?? model.voices[0];
-  if (!has) return null;
-  return {
-    model: model.id,
-    voice: has.id,
-    name: has.name,
-    usdPerThousand: model.usdPerThousand,
-    speeds: model.speeds,
-  };
-}
 
 const fromOpenRouter = () => voiceOnlineVoices("openrouter");
 const fromElevenLabs = () => voiceOnlineVoices("elevenlabs");
@@ -141,7 +122,16 @@ export function VoiceAloud({
   const [asked, setAsked] = useState<Company | null>(null);
   /** ElevenLabs was pressed and has no key. */
   const [waits, setWaits] = useState(false);
+  /** The user has said yes to ElevenLabs, and their account has no voice: it begins with the first they add. */
+  const [bare, setBare] = useState(false);
+  const begins = bare && by !== "elevenlabs";
+  /** Still so when that voice has come? */
+  const beginsNow = useRef(begins);
+  useEffect(() => {
+    beginsNow.current = begins;
+  }, [begins]);
   const [choosing, setChoosing] = useState<Who | null>(null);
+  const sample = useSample();
   const change = (what: VoiceAloudChange) => run(() => setVoiceAloud(what));
 
   const saved = waits && hasKey && !waiting && by !== "elevenlabs";
@@ -154,6 +144,7 @@ export function VoiceAloud({
   const press = (who: Who) => {
     const missing = who === "elevenlabs" && !hasKey;
     setWaits(missing);
+    setBare(false);
     onKeyWanted(missing);
     if (who === by) return;
     if (who === "here") change({ by: "here" });
@@ -168,6 +159,10 @@ export function VoiceAloud({
         if (before) return setVoiceAloud({ by: company });
         const models = await voiceOnlineVoices(company);
         const first = models.map((m) => chosenOf(m)).find((c) => c !== null);
+        if (!first && company === "elevenlabs") {
+          setBare(true);
+          return voiceStatus();
+        }
         if (!first)
           throw say("{company} offers no voice right now.", { company: COMPANIES[company].name });
         return setVoiceAloud({ by: company, [company]: first });
@@ -191,14 +186,18 @@ export function VoiceAloud({
       <OpenRouterVoices
         chosen={aloud.openrouter}
         onChoose={(openrouter) => change({ openrouter })}
+        sample={sample}
       />
     ),
-    elevenlabs: (by === "elevenlabs" || waits) && (
+    elevenlabs: (by === "elevenlabs" || waits || begins) && (
       <>
-        {by === "elevenlabs" && hasKey && (
+        {(by === "elevenlabs" || begins) && hasKey && (
           <ElevenLabsVoices
             chosen={aloud.elevenlabs}
-            onChoose={(elevenlabs) => change({ elevenlabs })}
+            onChoose={(elevenlabs) =>
+              change(beginsNow.current ? { by: "elevenlabs", elevenlabs } : { elevenlabs })
+            }
+            sample={sample}
           />
         )}
         {!hasKey && keyForm}
@@ -217,11 +216,11 @@ export function VoiceAloud({
       <p className="max-w-prose text-sm text-ink3">
         {canTalk
           ? say(
-              "Press Talk beside the box on Focus and speak with the assistant. It answers in this voice.",
+              "Press the live talk icon beside the box on Focus and speak with the assistant. It answers in this voice.",
             )
           : voiceOn
             ? say(
-                "For talking with the assistant, which is off. Turn it on in Settings under Assistant, and Focus has a Talk button.",
+                "For talking with the assistant, which is off. Turn it on in Settings under Assistant, and Focus has an icon for a live talk.",
               )
             : say(
                 "For talking with the assistant, which needs the Voice mod. You find it in the Mods tab.",
@@ -234,7 +233,7 @@ export function VoiceAloud({
               name="voice-aloud-by"
               value={value}
               // What was pressed, also while its question or its key is open.
-              current={choosing ?? asking ?? (waits ? "elevenlabs" : by)}
+              current={choosing ?? asking ?? (waits || begins ? "elevenlabs" : by)}
               onSelect={press}
               label={label}
               detail={detail}
@@ -249,7 +248,7 @@ export function VoiceAloud({
           {trouble}
         </Callout>
       )}
-      <Hear key={JSON.stringify(aloud)} status={status} />
+      <Hear status={status} sample={sample} />
       <Speed aloud={aloud} onChange={(speed) => change({ speed })} />
       <SettingRow
         label={say("How long PM waits when you pause")}
@@ -318,6 +317,11 @@ export function VoiceAloud({
           {sayWith(
             "<b>ElevenLabs:</b> each sentence goes out as text, with your own key. ElevenLabs keeps it as your account there says, and may train its models on it unless you turn that off.",
             { b: (c) => <b>{c}</b> },
+          )}
+        </p>
+        <p>
+          {say(
+            "ElevenLabs’ v4 Turbo can say a sentence warmly, calmly or cheerfully. The assistant chooses that for what it says, and you neither see nor hear the words for it. Other voices aren’t told.",
           )}
         </p>
         <p>
@@ -427,9 +431,11 @@ function Here({
 function OpenRouterVoices({
   chosen,
   onChoose,
+  sample,
 }: {
   chosen: VoiceOnlineChoice | null;
   onChoose: (voice: VoiceOnlineChoice) => void;
+  sample: Sample;
 }) {
   const from = useOnlineList(fromOpenRouter);
   const model = from.list?.find((m) => m.id === chosen?.model);
@@ -478,13 +484,26 @@ function OpenRouterVoices({
         }}
         price={priceOf}
         about={(m) =>
-          m.languages.length > 0 && !m.languages.some((l) => l.slice(0, 2) === language())
+          m.languages.length > 0 && !m.languages.some((l) => l.slice(0, 2) === ownLanguage())
             ? say("Not made for your language.")
             : undefined
         }
         none={say("OpenRouter offers no voice with zero data retention right now.")}
       />
-      {model && chosen && <VoiceSelect model={model} chosen={chosen} onChoose={onChoose} />}
+      {model && chosen && (
+        <VoicePicker
+          key={model.id}
+          model={model}
+          chosen={chosen}
+          onChoose={onChoose}
+          sample={sample}
+          preview={(voice) => ({ voice: { openrouter: chosenOf(model, voice.id) } })}
+        >
+          <p className="px-2 pt-1 text-xs text-ink4">
+            {say("A preview is charged to your key like an answer: a fraction of a cent.")}
+          </p>
+        </VoicePicker>
+      )}
     </>
   );
 }
@@ -493,9 +512,11 @@ function OpenRouterVoices({
 function ElevenLabsVoices({
   chosen,
   onChoose,
+  sample,
 }: {
   chosen: VoiceOnlineChoice | null;
   onChoose: (voice: VoiceOnlineChoice) => void;
+  sample: Sample;
 }) {
   const { list, failed, again } = useOnlineList(fromElevenLabs);
   const model = list?.[0];
@@ -507,74 +528,56 @@ function ElevenLabsVoices({
         </p>
       )}
       {failed && <ListFailed why={failed} onAgain={again} />}
-      {model && chosen && (
-        <>
-          <VoiceSelect model={model} chosen={chosen} onChoose={onChoose} />
+      {model && (
+        <ElevenLabsPicker
+          model={model}
+          chosen={chosen}
+          onChoose={onChoose}
+          onAdded={again}
+          sample={sample}
+          // Its own recording is free. Only one of the account's own can be had say something.
+          preview={(voice) =>
+            voice.recording
+              ? { recording: voice.recording }
+              : voice.owner === null
+                ? { voice: { elevenlabs: chosenOf(model, voice.id) } }
+                : null
+          }
+        >
           <p className="px-2 pt-1 text-xs text-ink4">
             {[
-              say("These are the voices in your account at ElevenLabs."),
-              priceOf(model) && say("It costs {price}.", { price: priceOf(model)! }),
+              say("A preview is ElevenLabs’ own recording of the voice, and free."),
+              model.voices.some((v) => !v.recording) &&
+                say("A voice without one says PM’s sample, which is charged to your key."),
+              priceOf(model) && say("In a talk it costs {price}.", { price: priceOf(model)! }),
             ]
               .filter(Boolean)
               .join(" ")}
           </p>
-        </>
+        </ElevenLabsPicker>
       )}
     </>
   );
 }
 
-/** The voices of one model, those at home in the app's language first. */
-function VoiceSelect({
-  model,
-  chosen,
-  onChoose,
-}: {
-  model: VoiceOnlineModel;
-  chosen: VoiceOnlineChoice;
-  onChoose: (voice: VoiceOnlineChoice) => void;
-}) {
-  const home = model.voices.filter(speaks);
-  const others = model.voices.filter((v) => !speaks(v));
-  const options = (voices: VoiceOnlineModel["voices"]) =>
-    voices.map((v) => (
-      <option key={v.id} value={v.id}>
-        {v.name}
-      </option>
-    ));
-  return (
-    <label className="mt-1 flex items-center gap-2 px-2 text-xs text-ink3">
-      {say("Voice")}
-      <Select
-        compact
-        value={chosen.voice}
-        onChange={(e) => {
-          const voice = chosenOf(model, e.target.value);
-          if (voice) onChoose(voice);
-        }}
-      >
-        {/* It stays in use when the company no longer lists it. */}
-        {!model.voices.some((v) => v.id === chosen.voice) && (
-          <option value={chosen.voice}>{chosen.name}</option>
-        )}
-        {home.length > 0 && others.length > 0 ? (
-          <>
-            <optgroup label={say("At home in your language")}>{options(home)}</optgroup>
-            <optgroup label={say("The others")}>{options(others)}</optgroup>
-          </>
-        ) : (
-          options(model.voices)
-        )}
-      </Select>
-    </label>
-  );
-}
+/** The name of the sample in the voice that is chosen. No voice has it. */
+const CHOSEN = " chosen";
 
 /** Some words in the voice that is chosen. */
-function Hear({ status }: { status: VoiceStatus }) {
-  const { state, why, play, stop } = useSample();
-  const { by } = status.aloud;
-  const silent = by === "here" && !status.voices.some((v) => v.whole && speaks(v));
+function Hear({ status, sample }: { status: VoiceStatus; sample: Sample }) {
+  const { aloud } = status;
+  const { on, heard, failed, play, stop, forget } = sample;
+  const silent = aloud.by === "here" && !status.voices.some((v) => v.whole && speaks(v));
+  // Another voice, or another speed: what is being said isn't it any more.
+  const now = JSON.stringify(aloud);
+  const said = useRef(now);
+  useEffect(() => {
+    if (said.current !== now) {
+      stop(CHOSEN);
+      forget(CHOSEN);
+    }
+    said.current = now;
+  }, [now, stop, forget]);
   return (
     <>
       <SettingRow
@@ -582,7 +585,7 @@ function Hear({ status }: { status: VoiceStatus }) {
         description={
           silent
             ? say("Download the voice for your language first. Until then you read the answers.")
-            : say("PM says two sentences in this voice, at this speed.")
+            : say("PM says a few sentences in this voice, at this speed.")
         }
       >
         {(a11y) => (
@@ -591,15 +594,15 @@ function Hear({ status }: { status: VoiceStatus }) {
             variant="secondary"
             size="sm"
             disabled={silent}
-            onClick={() => (state === "quiet" ? play(SAMPLE) : stop())}
+            onClick={() => (on === CHOSEN ? stop() : play(CHOSEN, { voice: {} }))}
           >
-            {state === "quiet" ? say("Hear it") : state === "coming" ? say("Coming…") : say("Stop")}
+            {on !== CHOSEN ? say("Hear it") : heard ? say("Stop") : say("Coming…")}
           </Button>
         )}
       </SettingRow>
-      {why && (
+      {failed?.name === CHOSEN && (
         <Callout tone="warning" size="sm" role="alert">
-          {why}
+          {failed.why}
         </Callout>
       )}
     </>

@@ -34,6 +34,7 @@ use super::cite::{self, Cited, Target};
 use super::help_search;
 use super::pm_troubles::Troubles;
 use super::question::Question;
+use super::sources::{self, Place};
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::Result;
 use crate::openrouter::{background_user_message, clip_prompt_line, ChatMessage};
@@ -545,10 +546,11 @@ impl Asked<'_> {
     fn request(
         &self,
         system: &str,
-        mut sections: Vec<Gathered>,
+        sections: Vec<Gathered>,
         reply: &str,
         ceiling: Option<i64>,
     ) -> Request {
+        let mut sections = sources::only(Place::Focus, sections);
         cite::number(&mut sections);
         let written = |found: &str, before: &[Before]| {
             let mut all = vec![ChatMessage {

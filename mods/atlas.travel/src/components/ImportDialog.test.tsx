@@ -8,7 +8,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BRITISH, setRegionLocale } from "../../../../src/kit/lib/region";
 import { connectPm } from "../lib/pm";
-import { memoryPm, type MemoryPm } from "../testing";
+import { townSpot } from "../places/towns";
+import { memoryPm, refuse, type MemoryPm } from "../testing";
 import { createTravelStore } from "../trips/store";
 import type { TravelStore } from "../trips/types";
 import { TravelView } from "./TravelView";
@@ -52,6 +53,7 @@ const visit = (from: string, to: string, latLng: string) => ({
   visit: { topCandidate: { placeLocation: { latLng } } },
 });
 const HOME = "51.5000°, -0.1200°";
+const LONDON = { town: "London", country: "GB" };
 const timeline = {
   semanticSegments: [
     ...Array.from({ length: 12 }, (_, i) => {
@@ -153,6 +155,28 @@ describe("the homes", () => {
       await store.idle();
     });
     expect(store.get().homes).toHaveLength(1);
+  });
+
+  it("are offered for PM's own list, with the towns and no more", async () => {
+    press("Bring in trips");
+    await choose(timeline);
+    press("Show the trips");
+    await keep();
+    press("Map");
+    await act(async () => {
+      press("Tell PM your places");
+      await pm.quiet();
+    });
+    const [{ args }] = pm.of("places.offer");
+    expect(args).toEqual({
+      places: [{ name: "Home", kind: "home", at: townSpot(LONDON), exact: "town" }],
+    });
+    pm.answer("places.offer", refuse("MOD-3001", "Something else is open."));
+    await act(async () => {
+      press("Tell PM your places");
+      await pm.quiet();
+    });
+    expect(screen.getByText("Something else is open.")).toBeTruthy();
   });
 
   it("have to be towns that Travel can find, and none of them means no trips", async () => {

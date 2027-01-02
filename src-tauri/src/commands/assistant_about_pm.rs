@@ -26,9 +26,11 @@ use crate::assistant::pm_troubles::{self, Troubles};
 use crate::assistant::Switches;
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
+use crate::kept_text::Choices;
 use crate::llm_gateway::{self, LlmOutcome, Plan, Provider, Role};
 use crate::location::commands::this_device;
 use crate::openrouter::ChatMessage;
+use crate::readers::Describing;
 use crate::reply_shape::ReplyShape;
 use crate::retrieval_config::RetrievalConfig;
 use crate::sidecar::SidecarStatus;
@@ -98,6 +100,7 @@ async fn answer(app: &AppHandle, typed: &str, guide: &Guide, idea: bool) -> Resu
                 about_pm: Some(&offer),
                 web: None,
                 health: false,
+                typed: false,
             },
             Utc::now(),
         )
@@ -228,6 +231,7 @@ fn read(app: &AppHandle, typed: &str) -> Result<Read> {
     let version = this_pm(app);
     let state = app.state::<AppState>();
     let photos = state.sidecar.optional_ocr_ready();
+    let describer = state.sidecar.describer_ready();
     let why = pm_troubles::asks_about(typed);
     let mut now_running = Vec::new();
     if why {
@@ -292,6 +296,11 @@ fn read(app: &AppHandle, typed: &str) -> Result<Read> {
     here.push(format!(
         "Reading the text in photos is {}",
         if photos { "installed" } else { "not installed" }
+    ));
+    let describes = Choices::read(&conn)?.describe != Describing::Off;
+    here.push(format!(
+        "Describing what photos show is {}",
+        on(describer && describes)
     ));
     if why {
         here.push(format!(

@@ -18,10 +18,15 @@
 //! look like people you have", and the duplicate review handles it afterwards. A match on someone
 //! in Trash brings them back.
 //!
-//! **A match updates additively** and never overwrites: blank fields fill, new values join, and
-//! where a single value differs PM keeps its own and the result lists it. Details are compared with
-//! the merge's own rule ([`merge::plan_details`]), so "the same email" means the same thing here
-//! and there.
+//! **Somebody found again by the card's id** is merged with it ([`from_file`]): what changed in the file
+//! since the last time changes in PM, what the user changed stays, and where both did it is asked about.
+//! What a linked address book has no place for (where you met, how often to be in touch) follows the next
+//! rule.
+//!
+//! **Any other match updates additively** and never overwrites ([`commit_in`], which the imports from other
+//! services use): blank fields fill, new values join, and where a single value differs PM keeps its own and
+//! the result lists it. Details are compared with the merge's own rule ([`merge::plan_details`]), so "the
+//! same email" means the same thing here and there.
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -39,14 +44,17 @@ use super::dupes::{phone_group, phone_keys, phones_match, DupeInput, Reason};
 use super::fold::{digits_key, email_key, value_key};
 use super::merge::{plan_details, DetailFacts, Fate};
 use super::partial_date;
+use super::photos::{self, FilePhoto};
 use super::sources::{merged_ident_owners, person_for_own_ident, person_for_source};
-use super::vcard::{network_of_url, VcfParse, Warning, FILE_CAP};
+use super::vcard::{network_of_url, parse_vcf, text_of, VcfParse, Warning, FILE_CAP};
 use super::{
-    create_person_in, ensure_label_in, get_person_core, in_tx, labels, new_ident, now, refuse,
-    require_transaction, restore_people_in, update_person_in, DetailDraft, PersonDraft,
-    DETAILS_MAX, LABELS_PER_PERSON_MAX, PROVIDER_VCARD, STATE_LINKED,
+    create_person_in, ensure_label_in, get_person_core, in_touch, in_tx, labels, new_ident,
+    note_blocks, now, refuse, require_transaction, restore_people_in, update_person_in,
+    DetailDraft, PersonDraft, DETAILS_MAX, LABELS_PER_PERSON_MAX, PROVIDER_VCARD, STATE_LINKED,
 };
+use crate::contacts_sync::from_file;
 use crate::error::Result;
+use crate::people_google::map::MAPPED_KINDS;
 
 /// How long a held preview stays good.
 pub const PREVIEW_HOLD: Duration = Duration::from_secs(10 * 60);
@@ -92,6 +100,7 @@ pub struct HeldCard {
     /// The person the user said this card is (`from_snapchat`), when no id says so. A vCard file never
     /// sets it.
     pub onto: Option<i64>,
+    pub photo: Option<FilePhoto>,
 }
 
 /// A parse, ready to preview and hold.
@@ -102,6 +111,21 @@ pub struct ParsedFile {
     pub ignored: BTreeMap<String, usize>,
     /// How many cards repeated an earlier card's id.
     pub repeated: usize,
+    /// How many cards have a photo PM leaves out.
+    pub photos_left: usize,
+}
+
+/// Read a contact file: its people and their photos.
+pub fn read(bytes: &[u8]) -> ParsedFile {
+    let parse = parse_vcf(bytes);
+    let places = parse.photos.clone();
+    let photos = photos::of_file(&text_of(bytes), &places);
+    let mut file = prepare(parse);
+    for ((held, photo), place) in file.cards.iter_mut().zip(photos).zip(places) {
+        file.photos_left += usize::from(place.is_some() && photo.is_none());
+        held.photo = photo;
+    }
+    file
 }
 
 /// Mark the repeated ids of a parse.
@@ -123,6 +147,7 @@ pub fn prepare(parse: VcfParse) -> ParsedFile {
                 card,
                 repeated: again,
                 onto: None,
+                photo: None,
             }
         })
         .collect();
@@ -132,6 +157,7 @@ pub fn prepare(parse: VcfParse) -> ParsedFile {
         warnings: parse.warnings,
         ignored: parse.ignored,
         repeated,
+        photos_left: 0,
     }
 }
 
@@ -401,7 +427,10 @@ pub struct ImportPreview {
     pub no_name: usize,
     /// Cards that repeated an earlier card's id.
     pub repeated: usize,
-    pub photos_skipped: bool,
+    /// People whose photo comes along.
+    pub photos: usize,
+    /// People whose photo doesn't: it is only an address, which PM never follows, or nothing it can draw.
+    pub photos_left: usize,
     /// False when the file was cut short or hit a limit.
     pub complete: bool,
     pub warnings: Vec<WarningCount>,
@@ -433,7 +462,8 @@ impl ImportPreview {
             look_alike: counts.look_alike,
             no_name: parsed.warnings.get(&Warning::NoName).copied().unwrap_or(0),
             repeated: parsed.repeated,
-            photos_skipped: parsed.ignored.contains_key("PHOTO"),
+            photos: parsed.cards.iter().filter(|c| c.photo.is_some()).count(),
+            photos_left: parsed.photos_left,
             complete: parsed.complete,
             warnings: parsed
                 .warnings
@@ -475,7 +505,7 @@ impl std::fmt::Debug for ImportOptions {
 #[derive(Clone, Serialize)]
 pub struct KeptNote {
     pub name: String,
-    /// "name", "birthday", "where you met", "notes" or "some details (over the limit)".
+    /// "name", "birthday", "where you met", "how often to be in touch", "notes" or "some details (over the limit)".
     pub fields: Vec<String>,
 }
 
@@ -491,6 +521,8 @@ pub struct ImportResult {
     /// The names of people who came back from Trash.
     pub restored: Vec<String>,
     pub kept: Vec<KeptNote>,
+    /// Questions now open, where the file and the user changed the same thing ("Changes to check").
+    pub asked: usize,
     /// People in this import who now have a possible duplicate ("Review possible duplicates").
     pub review: usize,
     /// Everyone created or matched, for the review count. Never sent.
@@ -554,9 +586,57 @@ pub fn google_candidates(paired: Option<&HashSet<i64>>, created: &[i64]) -> (Vec
 // --- the additive update of someone already in PM --------------------------------------------------------------
 
 /// What applying a card to a person did.
-struct Applied {
-    changed: bool,
+#[derive(Default)]
+pub(super) struct Applied {
+    pub(super) changed: bool,
     kept: Vec<&'static str>,
+    asked: usize,
+}
+
+/// Whether a person already in PM who is in the file again is merged with the card, or only filled in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Match {
+    Merge,
+    Fill,
+}
+
+/// The note on details that had no room.
+const OVER_THE_LIMIT: &str = "some details (over the limit)";
+
+/// Merge a card with the person its id found ([`from_file`]), and fill in what that leaves alone.
+fn merge_card(tx: &Connection, id: i64, ident: &str, card: &Card) -> Result<Applied> {
+    let again = from_file::bring_in_again(tx, id, ident, card)?;
+    let born_on = get_person_core(tx, id)?.born_on;
+    let same_day = |theirs: &String| {
+        let day = born_on.as_deref();
+        day.is_some_and(|mine| partial_date::same_day(mine, theirs))
+    };
+    let rest = Card {
+        met_where: card.met_where.clone(),
+        met_on: card.met_on.clone(),
+        keep_in_touch: card.keep_in_touch,
+        note_blocks: card.note_blocks.clone(),
+        // The answer for a 29 February goes by the day it is for.
+        born_on: card.born_on.clone().filter(same_day),
+        leap_day: card.leap_day,
+        details: card
+            .details
+            .iter()
+            .filter(|d| !MAPPED_KINDS.contains(&d.kind.as_str()))
+            .cloned()
+            .collect(),
+        ..Card::default()
+    };
+    let mut applied = apply_card(tx, id, &rest)?;
+    applied.changed |= again.changed;
+    applied.asked = again.asked;
+    if again.other_name {
+        applied.kept.insert(0, "name");
+    }
+    if again.no_room && !applied.kept.contains(&OVER_THE_LIMIT) {
+        applied.kept.push(OVER_THE_LIMIT);
+    }
+    Ok(applied)
 }
 
 /// A detail as the match sees it. A street-only address has no parts here, on either side, because
@@ -592,16 +672,10 @@ fn fill_text(have: &mut String, card: &str, changed: &mut bool, differs: &mut bo
     }
 }
 
-/// Whether two birthdays are the same one: equal, or the card's has no year and the same month and
-/// day (it knows less, it doesn't disagree).
-fn same_born_on(have: &str, card: &str) -> bool {
-    have == card || (card.starts_with("--") && have.ends_with(&card[1..]))
-}
-
 /// Apply a card to a person already in PM, additively (spec 5.2): blank fields fill, new values
 /// join, a differing single value keeps PM's and is noted. The person is saved only if something
 /// changed, so re-importing a file that matches changes nothing.
-fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
+pub(super) fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
     let person = get_person_core(tx, id)?;
     let mut draft = PersonDraft {
         display_name: person.display_name.clone(),
@@ -615,6 +689,7 @@ fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
         met_where: person.met_where.clone(),
         met_on: person.met_on.clone(),
         notes: person.notes.clone(),
+        note_blocks: person.note_blocks.clone(),
         starred: person.starred,
         details: person
             .details
@@ -656,7 +731,9 @@ fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
             draft.leap_day = card.leap_day;
             changed = true;
         }
-        (Some(have), Some(theirs)) if !same_born_on(have, theirs) => kept.push("birthday"),
+        (Some(have), Some(theirs)) if !partial_date::same_day(have, theirs) => {
+            kept.push("birthday")
+        }
         // The same birthday: an answer PM doesn't hold yet fills in (the save drops it again
         // unless the birthday is 29 February).
         (Some(_), Some(_)) if draft.leap_day.is_none() && card.leap_day.is_some() => {
@@ -700,6 +777,10 @@ fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
     if notes_differs {
         kept.push("notes");
     }
+    if draft.note_blocks.is_empty() {
+        draft.note_blocks = note_blocks::fit(&card.note_blocks, draft.notes.trim());
+        changed |= !draft.note_blocks.is_empty();
+    }
 
     // Details: the ones PM already has stay (taking only what fills a blank), the rest join.
     let existing: Vec<DetailFacts> = person
@@ -738,10 +819,10 @@ fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
                     new.id = None;
                     draft.details.push(new);
                     changed = true;
-                } else if !kept.contains(&"some details (over the limit)") {
+                } else if !kept.contains(&OVER_THE_LIMIT) {
                     // A person holds so many details; the rest of the file's are left out, and the
                     // result says so rather than dropping them without a word.
-                    kept.push("some details (over the limit)");
+                    kept.push(OVER_THE_LIMIT);
                 }
             }
             Fate::Drop(at, fill) => {
@@ -775,7 +856,17 @@ fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
     if changed {
         update_person_in(tx, id, &draft, &person.updated_at)?;
     }
-    Ok(Applied { changed, kept })
+    // Not part of the draft, so an open editor never holds (or loses) it.
+    match (person.in_touch.map(|t| t.every), card.keep_in_touch) {
+        (None, Some(theirs)) => changed |= in_touch::keep_in(tx, &[id], Some(theirs))? > 0,
+        (Some(have), Some(theirs)) if have != theirs => kept.push("how often to be in touch"),
+        _ => {}
+    }
+    Ok(Applied {
+        changed,
+        kept,
+        asked: 0,
+    })
 }
 
 /// Whether a person can carry one more label.
@@ -844,6 +935,24 @@ pub fn commit_in(
     cards: &[HeldCard],
     options: &ImportOptions,
 ) -> Result<ImportResult> {
+    commit_as(tx, cards, options, Match::Fill)
+}
+
+/// [`commit_in`] for a contact file, whose people found again are merged with their cards.
+pub fn commit_file_in(
+    tx: &Connection,
+    cards: &[HeldCard],
+    options: &ImportOptions,
+) -> Result<ImportResult> {
+    commit_as(tx, cards, options, Match::Merge)
+}
+
+fn commit_as(
+    tx: &Connection,
+    cards: &[HeldCard],
+    options: &ImportOptions,
+    way: Match,
+) -> Result<ImportResult> {
     require_transaction(tx)?;
     let newest = tx.query_row("SELECT COALESCE(MAX(id), 0) FROM contact_labels", [], |r| {
         r.get(0)
@@ -889,7 +998,15 @@ pub fn commit_in(
                         .restored
                         .push(get_person_core(tx, m.id)?.display_name);
                 }
-                let applied = apply_card(tx, m.id, &card)?;
+                let again = card
+                    .ident
+                    .as_deref()
+                    .filter(|_| way == Match::Merge && onto.is_none());
+                let applied = match again {
+                    Some(ident) => merge_card(tx, m.id, ident, &card)?,
+                    None => apply_card(tx, m.id, &card)?,
+                };
+                result.asked += applied.asked;
                 if applied.changed {
                     result.updated += 1;
                 } else {
@@ -902,7 +1019,9 @@ pub fn commit_in(
                         fields: applied.kept.iter().map(|s| (*s).to_string()).collect(),
                     });
                 }
-                if onto.is_some() {
+                if again.is_some() {
+                    // The merge keeps the copy itself.
+                } else if onto.is_some() {
                     link_source(tx, m.id, &card, &stamp)?;
                 } else if m.by_source {
                     if let Some(ident) = &card.ident {
@@ -917,6 +1036,9 @@ pub fn commit_in(
             }
             None => {
                 let id = create_person_in(tx, &card.to_draft())?;
+                if card.keep_in_touch.is_some() {
+                    in_touch::keep_in(tx, &[id], card.keep_in_touch)?;
+                }
                 link_source(tx, id, &card, &stamp)?;
                 result.added += 1;
                 result.created.push(id);
@@ -939,7 +1061,11 @@ pub fn commit_in(
                 labelled.push((id, label));
             }
         }
-        if labelled.len() > had && counted_unchanged {
+        let seen = match &held.photo {
+            Some(photo) => photos::keep_from_file(tx, id, card.ident.as_deref(), photo)?,
+            None => false,
+        };
+        if (seen || labelled.len() > had) && counted_unchanged {
             result.unchanged -= 1;
             result.updated += 1;
         }
@@ -964,7 +1090,8 @@ fn link_source(tx: &Connection, person_id: i64, card: &Card, stamp: &str) -> Res
             stamp
         ],
     )?;
-    Ok(())
+    // Each detail is that item of the card's from now on, whatever the user makes of it.
+    super::pairs::agree(tx, person_id, tx.last_insert_rowid(), &[])
 }
 
 /// The card as a source row keeps it. A failure says nothing of the card.
@@ -987,7 +1114,7 @@ pub fn commit_held(
         .lock()
         .map_err(|_| refuse(STALE))?
         .get(preview_id, epoch, at)?;
-    let result = in_tx(conn, |tx| commit_in(tx, &cards, options))?;
+    let result = in_tx(conn, |tx| commit_file_in(tx, &cards, options))?;
     if let Ok(mut h) = hold.lock() {
         h.finish(preview_id);
     }

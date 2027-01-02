@@ -902,6 +902,7 @@ pub async fn dev_apply_change_event(
                         source_modified_at: Some(now.clone()),
                         source_content_hash: Some(new_hash),
                         body,
+                        read_by: None,
                         // Dev affordance (pasted body) — no source folder to tag with, and no
                         // provider to ask about author/created/size either.
                         source_parent_folder_id: None,
@@ -932,6 +933,7 @@ pub async fn dev_apply_change_event(
                         source_modified_at: Some(now.clone()),
                         source_content_hash: Some(new_hash),
                         body,
+                        read_by: None,
                         // Dev affordance (pasted body) — no source folder to tag with, and no
                         // provider to ask about author/created/size either.
                         source_parent_folder_id: None,
@@ -1114,6 +1116,7 @@ pub async fn save_document_text(
             // What the last check said about this document it said about the old text.
             crate::duplicates::forget_document(&app, doc_id);
             check_for_duplicates(&app, doc_id);
+            super::linked_documents::written(&app, doc_id);
         }
         Ok(done)
     })

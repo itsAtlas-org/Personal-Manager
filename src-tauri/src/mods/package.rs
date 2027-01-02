@@ -66,8 +66,8 @@ pub const LICENCE: &str = "AGPL-3.0-or-later";
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
 /// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, 1.12's `map.share` and
 /// `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
-/// 1.15's `pictures.save`, 1.17's `files.save`, 1.18's `health.read` and 1.20's `people.pick` and
-/// `documents.words` (first party's too).
+/// 1.15's `pictures.save`, 1.17's `files.save`, 1.18's `health.read`, 1.20's `people.pick` and `documents.words`,
+/// 1.22's `trips.share` and `trips.read`, 1.25's `places.read` and 1.26's `places.offer` (first party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
@@ -101,6 +101,10 @@ pub const PERMISSIONS: &[&str] = &[
     "health.read",
     "people.pick",
     "documents.words",
+    "trips.share",
+    "trips.read",
+    "places.read",
+    "places.offer",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -134,6 +138,10 @@ pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
     "health.read",
     "people.pick",
     "documents.words",
+    "trips.share",
+    "trips.read",
+    "places.read",
+    "places.offer",
 ];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
@@ -150,24 +158,42 @@ pub const HEALTH_READ: &str = "health.read";
 /// hand, one thing at a time, and still no way to pass it on.
 pub const PEOPLE_PICK: &str = "people.pick";
 
+/// Where the person's own places are: home, work and what else they gave a name (#1707, INVARIANTS.md I-60). The same
+/// holds: no way to pass it on.
+pub const PLACES_READ: &str = "places.read";
+
+/// To say which places of the person's may be worth keeping in PM's own list. They tick them in PM's window, and the
+/// mod isn't told which, so it may stand beside what says where people live: it takes nothing out of PM.
+pub const PLACES_OFFER: &str = "places.offer";
+
 /// To leave places of the person's for the map of another mod of Atlas's, and to read what was left.
 pub const MAP_SHARE: &str = "map.share";
 pub const MAP_LAYERS: &str = "map.layers";
+
+/// To leave the person's trips, by day and town, for another mod of Atlas's.
+pub const TRIPS_SHARE: &str = "trips.share";
 
 /// The repeating events of a calendar that the person hands it.
 pub const CALENDAR_PICK: &str = "calendar.pick";
 
 /// All a manifest that asks for [`PEOPLE_PLACES`] may ask for beside it. A list of what may, not of
 /// what may not: a permission added later is shut out until someone puts it here on purpose.
-pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles", "map.layers"];
+pub const BESIDE_PEOPLE_PLACES: &[&str] = &[
+    "storage",
+    "ui.tab",
+    "map.tiles",
+    "map.layers",
+    "places.read",
+    "places.offer",
+];
 
 /// The same for [`PEOPLE_RELATIONS`]: what a mod needs to be a tab, and nothing else. Neither list names the
 /// other permission, so no one mod knows both where people live and who they are to each other.
 pub const BESIDE_PEOPLE_RELATIONS: &[&str] = &["storage", "ui.tab"];
 
 /// The same for [`HEALTH_READ`]. No list names it, so no one mod knows both somebody's health and the people around
-/// them.
-pub const BESIDE_HEALTH_READ: &[&str] = &["storage", "ui.tab"];
+/// them. `trips.read` is the one thing that comes to it: when the person was away, which takes nothing out.
+pub const BESIDE_HEALTH_READ: &[&str] = &["storage", "ui.tab", "trips.read"];
 
 /// The same for [`PEOPLE_PICK`], with more in it: the mod knows only what the person ticked for it, and it is for
 /// getting ready for a meeting. So it may read the calendar, take the text of a document they pick and ask the
@@ -178,6 +204,17 @@ pub const BESIDE_PEOPLE_PICK: &[&str] = &[
     "calendar.read",
     "ai",
     "documents.words",
+];
+
+/// The same for [`PLACES_READ`]: what a map needs, and nothing that takes it further. Of the two that bring more places
+/// to it, neither leaves any.
+pub const BESIDE_PLACES_READ: &[&str] = &[
+    "storage",
+    "ui.tab",
+    "map.tiles",
+    "map.layers",
+    "people.places",
+    "places.offer",
 ];
 
 /// The permissions that say something about people, those in the address book or the person's own body, each with
@@ -199,6 +236,7 @@ pub const ABOUT_PEOPLE: &[AboutPeople] = &[
         BESIDE_PEOPLE_PICK,
         CONTRIBUTIONS_BESIDE_PEOPLE_PICK,
     ),
+    (PLACES_READ, BESIDE_PLACES_READ, CONTRIBUTIONS_BESIDE_PEOPLE),
 ];
 /// The permission, what may be asked for beside it, and the contributions that may stand beside it.
 pub type AboutPeople = (
@@ -210,14 +248,17 @@ pub type AboutPeople = (
 /// The contributions a manifest that asks for one of them may have, by the same rule: a tab and help pages, whose words are
 /// fixed in its package. `calendar.overlay` isn't one. It puts words the mod writes while it runs into
 /// PM's own Calendar, under `storage` alone (`calendar.overlay.set`), so no permission would give it
-/// away. Nor is `focus.panel`, for the same reason: its lines stand on Focus, and one may open an address.
+/// away. Nor is `focus.panel`, for the same reason: its lines stand on Focus, and one may open an address. Nor
+/// is `assistant.things`: what it lists is read by a model, which may be one on the internet.
 /// `voice.input` and `voice.meetings` give the mod nothing at all; they have no business beside people's
 /// homes, so they aren't either.
 pub const CONTRIBUTIONS_BESIDE_PEOPLE: &[&str] = &["nav.tab", "help"];
 
 /// The same for [`PEOPLE_PICK`], and lines on Focus: they stand in PM's own window, and without the permission
-/// `links` none of them can open an address.
-pub const CONTRIBUTIONS_BESIDE_PEOPLE_PICK: &[&str] = &["nav.tab", "help", "focus.panel"];
+/// `links` none of them can open an address. Its things for PM's assistant go where `ai.complete` goes, to the
+/// model the person chose, and a mod that must not say who somebody is there has to hold to that itself.
+pub const CONTRIBUTIONS_BESIDE_PEOPLE_PICK: &[&str] =
+    &["nav.tab", "help", "focus.panel", "assistant.things"];
 
 /// The contribution that makes a mod the switch for PM's voice input. Only a first-party manifest may have
 /// it: what it turns on is PM's microphone.
@@ -479,6 +520,8 @@ pub struct Contributions {
     pub calendar_overlay: Option<String>,
     /// The heading of the panel PM draws for it on Focus.
     pub focus_panel: Option<String>,
+    /// What it calls the things it hands to PM's assistant ([`super::things`]).
+    pub assistant_things: Option<String>,
     /// The mod is the switch for PM's own voice input (#1268). It is given nothing for it: no sound and no
     /// words. An Atlas mod only.
     pub voice_input: bool,
@@ -496,6 +539,7 @@ impl Contributions {
             nav_tab,
             calendar_overlay,
             focus_panel,
+            assistant_things,
             voice_input,
             voice_meetings,
             help,
@@ -504,6 +548,7 @@ impl Contributions {
             ("nav.tab", nav_tab.is_some()),
             ("calendar.overlay", calendar_overlay.is_some()),
             ("focus.panel", focus_panel.is_some()),
+            (super::things::CONTRIBUTION, assistant_things.is_some()),
             (VOICE_INPUT, *voice_input),
             (VOICE_MEETINGS, *voice_meetings),
             ("help", !help.is_empty()),
@@ -640,6 +685,8 @@ struct RawContributions {
     calendar_overlay: Option<RawLabel>,
     #[serde(rename = "focus.panel", default, deserialize_with = "present")]
     focus_panel: Option<RawFocusPanel>,
+    #[serde(rename = "assistant.things", default, deserialize_with = "present")]
+    assistant_things: Option<RawLabel>,
     #[serde(rename = "voice.input", default, deserialize_with = "present")]
     voice_input: Option<RawVoiceInput>,
     #[serde(rename = "voice.meetings", default, deserialize_with = "present")]
@@ -1900,6 +1947,9 @@ fn parse_contributions(
     if let Some(panel) = &raw.focus_panel {
         plain_text("focus.panel's label", &panel.label, 40, false, false)?;
     }
+    if let Some(things) = &raw.assistant_things {
+        plain_text("assistant.things' label", &things.label, 40, false, false)?;
+    }
     if raw.help.len() > 64 {
         return Err(manifest_error("too many help entries"));
     }
@@ -1916,6 +1966,7 @@ fn parse_contributions(
         nav_tab: raw.nav_tab.map(|t| t.label),
         calendar_overlay: raw.calendar_overlay.map(|o| o.label),
         focus_panel: raw.focus_panel.map(|p| p.label),
+        assistant_things: raw.assistant_things.map(|t| t.label),
         voice_input: raw.voice_input.is_some(),
         voice_meetings: raw.voice_meetings.is_some(),
         help: raw.help,
@@ -3499,6 +3550,7 @@ pub(crate) mod tests {
             BESIDE_PEOPLE_RELATIONS
         );
         assert_eq!(list(&table["besideHealthRead"]), BESIDE_HEALTH_READ);
+        assert_eq!(list(&table["besidePlacesRead"]), BESIDE_PLACES_READ);
         assert_eq!(list(&table["besidePeoplePick"]), BESIDE_PEOPLE_PICK);
         assert_eq!(
             list(&table["contributionsBesidePeoplePick"]),
@@ -3572,7 +3624,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// `people.places`, `people.relations`, `health.read`, then `people.pick`, beside every other permission PM has, one at a time: the
+    /// `people.places`, `people.relations`, `health.read`, `places.read`, then `people.pick`, beside every other permission PM has, one at a time: the
     /// few that may stay, and a refusal for each of the rest. Then beside one PM doesn't have yet, asked of the rule itself
     /// (`parse_manifest` turns an unknown id away before it): what may stand there is a list, so a
     /// permission added later is shut out until someone adds it on purpose.
@@ -3583,9 +3635,10 @@ pub(crate) mod tests {
         let later = table["aLaterPermission"].as_str().unwrap();
         assert!(!PERMISSIONS.contains(&later), "PM has it now: name another");
         for (about, few) in [
-            (PEOPLE_PLACES, 4),
+            (PEOPLE_PLACES, 6),
             (PEOPLE_RELATIONS, 2),
-            (HEALTH_READ, 2),
+            (HEALTH_READ, 3),
+            (PLACES_READ, 6),
             (PEOPLE_PICK, 5),
         ] {
             let mut stay = Vec::new();
@@ -3626,6 +3679,7 @@ pub(crate) mod tests {
             nav_tab: Some("Map".into()),
             calendar_overlay: Some("Dates".into()),
             focus_panel: Some("Lines".into()),
+            assistant_things: Some("Cards".into()),
             voice_input: true,
             voice_meetings: true,
             help: vec![HelpEntry {
@@ -3640,6 +3694,7 @@ pub(crate) mod tests {
                 "nav.tab",
                 "calendar.overlay",
                 "focus.panel",
+                "assistant.things",
                 "voice.input",
                 "voice.meetings",
                 "help"

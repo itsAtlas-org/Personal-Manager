@@ -5,9 +5,10 @@
 //!
 //! This does **not** gate the database key. The encrypted store still unlocks at
 //! launch (see `lib.rs` → `secrets::get_or_create_db_key` → `db::open`); this only
-//! withholds the *window* until the OS verifies the user: Windows Hello, or on Linux the
-//! desktop's own password window, with a fingerprint or a face where the system uses one
-//! (`applock/linux.rs`). A Mac can't yet.
+//! withholds the *window* until the OS verifies the user: Windows Hello, on a Mac Touch ID or
+//! the password (`applock/macos.rs`), or on Linux the desktop's own password window, with a
+//! fingerprint or a face where the system uses one (`applock/linux.rs`). While PM runs it locks
+//! again by itself, see [`crate::autolock`].
 //! It's a convenience lock against a walk-up, not a second crypto layer — the data
 //! is already decrypted in memory by the time the lock screen shows. Hard key-gating
 //! (withhold the DB key until verification succeeds) is documented as deferred to v4
@@ -16,7 +17,9 @@
 use serde::Serialize;
 
 #[cfg(not(target_os = "linux"))]
-use crate::error::{Error, Result};
+use crate::error::Error;
+use crate::error::Result;
+use crate::identity::What;
 
 /// What the person is asked to show that it's them for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +28,8 @@ pub enum Reason {
     Unlock,
     /// Before PM removes its data (`wipe::confirm_wipe_identity`).
     RemoveData,
+    /// Before something that needs the person themselves while PM is open (`crate::identity`).
+    Allow(What),
 }
 
 /// Why this computer can't verify anybody, where PM can say more than that.
@@ -83,6 +88,7 @@ pub fn should_lock(enabled: bool, available: bool, verified_this_session: bool) 
 #[cfg(target_os = "windows")]
 mod platform {
     use super::{Error, Reason, Result};
+    use crate::app_language::say;
 
     /// Run `f` on a fresh thread initialised into the COM **multi-threaded** apartment.
     ///
@@ -156,8 +162,9 @@ mod platform {
         use windows_future::IAsyncOperation;
 
         let message = match reason {
-            Reason::Unlock => "Unlock PM",
-            Reason::RemoveData => "Confirm you want to remove PM data",
+            Reason::Unlock => say("Unlock PM"),
+            Reason::RemoveData => say("Confirm you want to remove PM data"),
+            Reason::Allow(_) => say("Confirm that it's you"),
         };
         on_mta_thread(move || {
             // Availability first, so an unenrolled device gives a clear error instead of
@@ -182,7 +189,7 @@ mod platform {
                 interop
                     .RequestVerificationForWindowAsync(
                         HWND(window_handle as *mut core::ffi::c_void),
-                        &HSTRING::from(message),
+                        &HSTRING::from(message.as_str()),
                     )
                     .map_err(win_err)?
             };
@@ -202,37 +209,20 @@ mod platform {
 #[path = "applock/linux.rs"]
 mod platform;
 
-// --- macOS / other: stub, flagged for implementation on a Mac ------------------------
+// --- macOS: Touch ID or the password, through LocalAuthentication --------------------
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-mod platform {
-    use super::{Reason, Result};
-
-    /// macOS Touch ID is not wired yet (untestable from the Windows dev box). Report
-    /// unavailable so the Settings toggle stays disabled and the lock can't be enabled
-    /// — no risk of stranding a Mac user behind a gate that can't open.
-    ///
-    /// TODO(mac, deferred): implement via `LAContext.evaluatePolicy(
-    /// .deviceOwnerAuthenticationWithBiometrics, ...)` (objc2 / the security framework)
-    /// and return real availability + verification. Flagged for the user to add+test.
-    pub fn available() -> bool {
-        false
-    }
-
-    pub fn verify(_window_handle: isize, _reason: Reason) -> Result<bool> {
-        Err(super::Error::Other(
-            "biometric app-lock isn't implemented on macOS yet".into(),
-        ))
-    }
-}
+#[cfg(target_os = "macos")]
+#[path = "applock/macos.rs"]
+mod platform;
 
 pub use platform::{available, verify};
 #[cfg(target_os = "linux")]
 pub use platform::{methods, set_up, why_not};
 
 /// Turning the lock on needs a successful check first. On Linux nobody can say beforehand whether the
-/// desktop has a window to ask in, so the lock is only turned on once it has opened for this person.
-pub const PROVE_FIRST: bool = cfg!(target_os = "linux");
+/// desktop has a window to ask in, and a Mac's answer is as new to PM, so the lock is only turned on once it
+/// has opened for this person.
+pub const PROVE_FIRST: bool = cfg!(any(target_os = "linux", target_os = "macos"));
 
 /// Why this computer can't verify anybody, or `None` when it can, or when PM can't say more.
 #[cfg(not(target_os = "linux"))]
@@ -255,6 +245,23 @@ pub fn set_up() -> Result<bool> {
     ))
 }
 
+/// Have the system ask the person, in front of `window`. `Ok(false)` when they closed its window or it wasn't
+/// them, `Err` when nobody could be asked.
+pub async fn ask(window: &tauri::WebviewWindow, reason: Reason) -> Result<bool> {
+    // Read here: the handle is `!Send`. The wait for the person is on a thread of its own.
+    #[cfg(target_os = "windows")]
+    let raw_handle = window
+        .hwnd()
+        .map_err(|e| Error::Other(format!("no window handle for verification: {e}")))?
+        .0 as isize;
+    #[cfg(not(target_os = "windows"))]
+    let raw_handle = {
+        let _ = window;
+        0isize
+    };
+    crate::blocking::spawn_blocking_result("verification", move || verify(raw_handle, reason)).await
+}
+
 /// Set once the OS has said it can verify, and never cleared.
 static EVER_AVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -263,7 +270,7 @@ static EVER_AVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// round trip, and a probe that fails transiently reads as "can't verify", which would read as
 /// "not locked". Once the OS has said it can verify, a later failure of the probe can't open the
 /// lock. Linux' probe costs a few file lookups while PM's question isn't installed, and a call to the
-/// system bus once it is. (macOS never answers yes, and its stub is free.)
+/// system bus once it is.
 pub fn available_remembered() -> bool {
     remember(&EVER_AVAILABLE, available)
 }

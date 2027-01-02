@@ -4,8 +4,14 @@
 // Invented figures for the tests: the week of Monday 2 March 2026, looked at on its Thursday, and a little of the one
 // before. Ships nowhere.
 
-import type { HealthAnswer, HealthDay, SleepSession } from "../../../../src/kit/healthData";
-import { addDays } from "./days";
+import type {
+  HealthAnswer,
+  HealthDay,
+  MoodEntry,
+  SleepSession,
+} from "../../../../src/kit/healthData";
+import type { TripsOfMod } from "../../../../src/kit/tripData";
+import { addDays, dateOf } from "./days";
 
 export const TODAY = "2026-03-05";
 
@@ -80,6 +86,8 @@ export const ANSWER: HealthAnswer = {
       activity: "box_fitness",
     },
   ],
+  moods: [],
+  moodNames: [],
 };
 
 /** Four months up to TODAY, as even as no watch ever measures: what is usual and what changed can be told by eye. The
@@ -120,5 +128,68 @@ export const MONTHS: HealthAnswer = (() => {
         light: (end - from) / 60 - 200,
       };
     }),
+    moods: [],
+    moodNames: [],
+  };
+})();
+
+/** Beside those: a week in Lisbon and Porto that ended three days before TODAY, and a weekend with no trip for it. */
+export const TRIPS: TripsOfMod[] = [
+  {
+    mod: "atlas.travel",
+    trips: [{ name: "Portugal", from: "2026-02-24", to: "2026-03-02" }],
+    towns: [
+      { town: "Leeds", country: "GB", from: "2026-01-10", to: "2026-01-11" },
+      { town: "Lisbon", country: "PT", from: "2026-02-24", to: "2026-02-27" },
+      { town: "Porto", country: "PT", from: "2026-02-28", to: "2026-03-02" },
+    ],
+  },
+];
+
+/** MONTHS with what a holiday does: twice the steps on the trip's days, and bed an hour later. */
+export const HOLIDAY: HealthAnswer = (() => {
+  const [{ from, to }] = TRIPS[0].trips;
+  const away = (d: string) => d >= from && d <= to;
+  return {
+    ...MONTHS,
+    days: MONTHS.days.map((d) => (away(d.day) ? day(d.day, { ...d.figures, steps: 16000 }) : d)),
+    sessions: MONTHS.sessions.map((s) =>
+      s.kind === "sleep" && s.light !== undefined && s.day > from && away(s.day)
+        ? { ...s, start: s.start + 3600, light: s.light - 60 }
+        : s,
+    ),
+  };
+})();
+
+/** The same months with moods: a good one on every day but Mondays, which are meh, and TODAY with two entries. */
+export const MOODS: HealthAnswer = (() => {
+  const entry = (day: string, name: string, step: MoodEntry["step"]): MoodEntry => ({
+    day,
+    time: "21:30",
+    name,
+    step,
+    activities: [],
+    from: "daylio",
+  });
+  const moods = MONTHS.days
+    .filter(({ day }) => day !== TODAY)
+    .map(({ day }) =>
+      dateOf(day).getDay() === 1 ? entry(day, "meh", 3) : entry(day, "pretty good", 4),
+    )
+    .reverse();
+  const today: MoodEntry[] = [
+    { ...entry(TODAY, "splendid", 5), time: "20:05", activities: ["reading", "garden"] },
+    { ...entry(TODAY, "low", 1), time: undefined, title: "Rain", note: "It rained.\nAll day." },
+  ];
+  return {
+    ...MONTHS,
+    sources: [...MONTHS.sources, "daylio"],
+    moods: [...today, ...moods],
+    moodNames: [
+      { step: 4, name: "pretty good" },
+      { step: 3, name: "meh" },
+      { step: 1, name: "low" },
+      { step: 5, name: "splendid" },
+    ],
   };
 })();
