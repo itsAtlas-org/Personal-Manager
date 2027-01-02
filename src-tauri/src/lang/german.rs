@@ -217,6 +217,9 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("weight", "gewicht"),
     ("calories", "kalorien"),
     ("my health", "meine gesundheit"),
+    ("mood", "stimmung|laune"),
+    ("moods", "stimmungen"),
+    ("did i feel", "habe ich mich gefühlt|hab ich mich gefühlt|ging es mir"),
     // The calendar.
     ("calendar", "kalender"),
     ("calendars", "kalendern"),
@@ -373,6 +376,8 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("add", "hinzufügen|hinzu|füge|füg|ergänze"),
     ("cross", "streiche|streich"),
     ("undo", "rückgängig"),
+    ("pause", "pausieren|pausiere|pausier"),
+    ("resume", "fortsetzen|wieder aufnehmen"),
     ("reopen", "wieder öffnen|wieder aufmachen"),
     ("cancel", "absagen|abgesagt|storniere"),
     ("open", "öffne|öffnen"),

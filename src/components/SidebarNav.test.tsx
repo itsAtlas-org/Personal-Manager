@@ -94,6 +94,7 @@ describe("SidebarNav", () => {
       "mail",
       "people",
       "documents",
+      "moods",
       "teach",
       "mods",
     ]);
@@ -192,13 +193,14 @@ describe("SidebarNav", () => {
     rightClick(screen.getByRole("button", { name: "Documents" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }));
     // Back in its own place, after People and before Teach.
-    expect(tabs().slice(0, 7)).toEqual([
+    expect(tabs().slice(0, 8)).toEqual([
       "focus",
       "chat",
       "calendar",
       "mail",
       "people",
       "documents",
+      "moods",
       "teach",
     ]);
   });
@@ -313,7 +315,17 @@ describe("SidebarNav", () => {
 // The mod tabs: installed mods' own entries, appended after PM's (spec §1.17) from the rows
 // `lib/modRows` shares, reachable from the same right-click menu as every other tab.
 describe("SidebarNav: mod tabs", () => {
-  const CORE = ["focus", "chat", "calendar", "mail", "people", "documents", "teach", "mods"];
+  const CORE = [
+    "focus",
+    "chat",
+    "calendar",
+    "mail",
+    "people",
+    "documents",
+    "moods",
+    "teach",
+    "mods",
+  ];
   const row = (id: string, navTab: string | null, name = "Acme Tool"): ModInfo =>
     ({ id, name, navTab }) as ModInfo;
 
@@ -470,7 +482,17 @@ describe("SidebarNav: hold and drag to reorder", () => {
   const dropLine = () => document.querySelector<HTMLElement>("[data-nav-drop-line]");
   const pinLine = () => document.querySelector<HTMLElement>("[data-nav-pin-line]");
   const stored = () => localStorage.getItem(NAV_PLACEMENT_KEY);
-  const CANON = ["focus", "chat", "calendar", "mail", "people", "documents", "teach", "mods"];
+  const CANON = [
+    "focus",
+    "chat",
+    "calendar",
+    "mail",
+    "people",
+    "documents",
+    "moods",
+    "teach",
+    "mods",
+  ];
 
   it("lets a press go before the second as the click it always was", () => {
     const { onNavigate } = renderDrag();
@@ -577,10 +599,11 @@ describe("SidebarNav: hold and drag to reorder", () => {
       "calendar",
       "mail",
       "people",
+      "moods",
       "teach",
       "mods",
     ]);
-    expect(said()).toBe("Documents moved to position 2 of 8.");
+    expect(said()).toBe("Documents moved to position 2 of 9.");
     expect(dropLine()).toBeNull();
     expect(JSON.parse(stored()!).order.slice(0, 3)).toEqual(["focus", "documents", "chat"]);
     // The click that follows the release is the drop's, not a navigation.
@@ -836,7 +859,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
     release(mid(2) - 8);
     expect(JSON.parse(stored()!).pinned).toEqual(["documents"]);
     expect(tabs().slice(0, 3)).toEqual(["documents", "calendar", "focus"]);
-    expect(said()).toBe("Calendar moved to position 2 of 8, unpinned.");
+    expect(said()).toBe("Calendar moved to position 2 of 9, unpinned.");
   });
 
   it("says a drop into the pinned group pinned the tab", () => {
@@ -846,7 +869,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
     wait(NAV_HOLD_MS);
     moveTo(mid(0) + 12);
     release(mid(0) + 12);
-    expect(said()).toBe("Documents moved to position 2 of 8, pinned.");
+    expect(said()).toBe("Documents moved to position 2 of 9, pinned.");
   });
 
   it("swallows only the drop's own click, not the one after it", () => {

@@ -15,6 +15,7 @@ import { canOpenLink } from "./links";
 import { withoutFile } from "./connectedPage";
 import { hasLongTables, parseMarkdown } from "./parse";
 import { oneLine, pastedBlocks } from "./pastedHtml";
+import { isPicture } from "./picture";
 import { onlySayable } from "./sayable";
 import { docSchema as S } from "./schema";
 import { serializeMarkdown } from "./serialize";
@@ -29,7 +30,9 @@ function oneBlock(slice: Slice): PMNode | null {
 /** What a copy says to other apps: a few words as they read, anything longer as Markdown, so its lists
  *  and tables arrive as something. */
 export function copiedText(slice: Slice): string {
-  const words = slice.content.textBetween(0, slice.content.size, "\n\n", "\n");
+  const words = slice.content.textBetween(0, slice.content.size, "\n\n", (leaf) =>
+    isPicture(leaf) ? leaf.textContent : "\n",
+  );
   if (oneBlock(slice) && slice.openStart > 0) return words;
   try {
     const content = withoutFile(slice.content);
@@ -103,6 +106,15 @@ export interface PasteInto {
   lines?: boolean;
 }
 
+/** A person's notes hold no pictures: what a document has of them stays there. */
+function withoutPictures(content: Fragment): Fragment {
+  const kept: PMNode[] = [];
+  content.forEach((n) => {
+    if (!isPicture(n)) kept.push(n.isLeaf ? n : n.copy(withoutPictures(n.content)));
+  });
+  return Fragment.from(kept);
+}
+
 /** What a paste puts in the document. */
 export function pastedSlice(raw: string, into: PasteInto): Slice {
   // Neither a byte-order mark nor a null can be seen, and Markdown drops the one and replaces the other.
@@ -111,11 +123,10 @@ export function pastedSlice(raw: string, into: PasteInto): Slice {
     // Words selected from the middle of one cell to the middle of another are not cells to put in:
     // prosemirror-tables can't make a rectangle of them, and throws.
     const { openStart, openEnd } = last.slice;
-    const slice =
-      last.from === (into.to ?? null)
-        ? last.slice
-        : new Slice(withoutFile(last.slice.content), openStart, openEnd);
-    const { content } = slice;
+    const own = last.from === (into.to ?? null);
+    const kept = own ? last.slice.content : withoutFile(last.slice.content);
+    const content = into.lines ? withoutPictures(kept) : kept;
+    const slice = own && !into.lines ? last.slice : new Slice(content, openStart, openEnd);
     const cells = content.firstChild?.type === S.nodes.table && openStart < 2 && openEnd < 2;
     return into.cell && !cells ? inOneLine(content) : slice;
   }

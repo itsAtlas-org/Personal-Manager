@@ -62,6 +62,7 @@ export function NotesEditor({ notes, blocks, autoFocus, onChange }: Props) {
         <EditorToolbar
           ref={toolbar}
           set="note"
+          pictures={false}
           now={now}
           linking={link != null}
           finding={false}

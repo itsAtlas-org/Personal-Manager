@@ -297,7 +297,7 @@ fn a_line_goes_on_from_the_last_change() {
             zone: Tz::UTC,
         };
         let origin = Origin::of(From::Focus);
-        let proposed = propose(&conn, origin, typed, drafts, choice, &now).unwrap();
+        let proposed = propose(&conn, origin, typed, drafts, choice, &now, None).unwrap();
         (line, proposed)
     };
     let add = json!([{"kind": "add", "title": "Call the bank"}]);
@@ -436,4 +436,104 @@ fn a_line_after_a_health_answer_goes_without_its_figures() {
     assert!(text(false).contains("7 h 3 min"));
     assert!(text(true).contains("how did I sleep?"));
     assert!(!text(true).contains("7 h 3 min"));
+}
+
+/// A mod with two things to learn, one of them on hold, and a day nobody but the mod moves.
+fn with_things(conn: &Connection) {
+    crate::mods::api::test_support::install_as(
+        conn,
+        &crate::mods::api::test_support::ModRow::signed("acme.cards", "second", &["storage"]),
+        json!({"assistant.things": {"label": "Things to remember"}}),
+    );
+    conn.execute("UPDATE mods SET name = 'Cards' WHERE id = 'acme.cards'", [])
+        .unwrap();
+    let item = |thing: &str, title: &str, next, fixed, paused| things::Item {
+        thing: thing.into(),
+        title: title.into(),
+        day: Some(things::Day {
+            date: "2026-12-29".into(),
+            next,
+        }),
+        fixed,
+        paused,
+    };
+    let all = [
+        item("a", "Knots and hitches", true, false, Some(false)),
+        item("b", "Draft beer", true, false, Some(true)),
+        item("c", "Harbour day", false, true, None),
+    ];
+    things::put(conn, "acme.cards", &all).unwrap();
+}
+
+#[test]
+fn a_mods_thing_gets_another_day_or_a_pause() {
+    let (_d, conn) = store();
+    with_things(&conn);
+    let line = asked(&conn, "move the knots to Friday", None);
+    assert!(line
+        .text
+        .contains("Cards: Knots and hitches (Things to remember, comes up next on 2026-12-29)"));
+    assert!(!line.text.contains("Draft beer") && !line.text.contains("Call the plumber"));
+    let knots = id(&line, "Knots and hitches");
+    assert_eq!(knots, "R1");
+    assert!(line.messages()[0].content.contains("starts with R"));
+    let kinds = line.shape().schema.to_string();
+    assert!(kinds.contains("\"pause\"") && kinds.contains("\"resume\""));
+    let write = |kind: &str, day: &str| {
+        let written = json!([{"kind": kind, "about": [knots], "sure": true, "day": day}]);
+        changes(&line, written)
+    };
+    assert_eq!(
+        write("edit", "2027-01-01"),
+        [json!({"kind": "move_thing", "id": 1, "day": "2027-01-01"})]
+    );
+    for (kind, paused) in [("pause", true), ("resume", false)] {
+        assert_eq!(
+            write(kind, ""),
+            [json!({"kind": "pause_thing", "id": 1, "paused": paused})]
+        );
+    }
+    // It can't be ticked off or deleted from here.
+    for kind in ["done", "delete", "reopen"] {
+        assert!(write(kind, "").is_empty(), "{kind}");
+    }
+    assert_eq!(line.refs[0].target.href(), "#pm-open/thing/1/acme%2Ecards");
+}
+
+#[test]
+fn a_line_about_tasks_hears_nothing_of_the_mods() {
+    let (_d, conn) = store();
+    with_things(&conn);
+    for typed in [
+        "move everything from today to tomorrow",
+        "push that chore to Friday",
+        "the plumber is sorted",
+    ] {
+        let line = asked(&conn, typed, None);
+        assert!(!line.text.contains("Cards:"), "{typed}");
+        assert!(!line.messages()[0].content.contains("starts with R"));
+        assert!(!line.shape().schema.to_string().contains("pause"));
+    }
+    // What nobody can change from here isn't offered.
+    let fixed = asked(&conn, "move the harbour day to Friday", None);
+    assert!(!fixed.text.contains("Harbour day"));
+    // The mod by its name, and nothing of PM's own in the line: all that can be changed.
+    let all = asked(&conn, "pause all my cards", None);
+    assert!(all.text.contains("Knots") && all.text.contains("Draft beer"));
+}
+
+#[test]
+fn a_line_that_fits_a_task_and_a_mods_thing_asks_which() {
+    let (_d, conn) = store();
+    with_things(&conn);
+    conn.execute("DELETE FROM tasks WHERE id = 1", []).unwrap();
+    let line = asked(&conn, "move the draft to Friday", None);
+    for label in ["Send the draft", "Draft beer"] {
+        let written = json!([{"kind": "edit", "about": [id(&line, label)], "sure": true,
+                              "day": "2027-01-01"}]);
+        let Some(Outcome::Which(options)) = line.outcome(&reply(written)) else {
+            panic!("{label}: doesn't ask");
+        };
+        assert_eq!(options.len(), 2, "{label}");
+    }
 }

@@ -13,7 +13,7 @@ import type { Spot } from "../lib/people";
 import { palette } from "../map/colors";
 import type { MapEngine, StartEngine } from "../map/engine";
 import { Pins, type Pin } from "../map/pins";
-import { drawSaved } from "../map/saved";
+import { drawOwn, drawSaved } from "../map/saved";
 import { streetPalette } from "../map/streetColors";
 import type { Scene } from "../map/style";
 import { drawTravels } from "../map/travels";
@@ -59,18 +59,29 @@ export interface SavedPins {
   chosenSaved: number | null;
   /** The person pressed on one, or beside them all. */
   onPickedSaved: (n: number | null) => void;
+  /** The same for their own places. */
+  chosenOwn: number | null;
+  onPickedOwn: (n: number | null) => void;
 }
 
 export function useMapEngine(
   store: MapStore,
   theme: FrameThemeStore,
   startEngine: StartEngine,
-  { spots, chosen, onPicked, chosenSaved, onPickedSaved }: People & SavedPins,
+  {
+    spots,
+    chosen,
+    onPicked,
+    chosenSaved,
+    onPickedSaved,
+    chosenOwn,
+    onPickedOwn,
+  }: People & SavedPins,
 ) {
   const state = useMapState(store);
   const { isReady, status, showAreas, look: drawnAs, round } = state;
   const { travels: known, showRoutes, showSpots, year } = state;
-  const { saved: places, showSaved, savedList } = state;
+  const { saved: places, showSaved, savedList, own: ownPlaces } = state;
   const look = useSyncExternalStore(theme.subscribe, theme.snapshot);
   const isSystemCalm = useSyncExternalStore(systemCalm.subscribe, systemCalm.get);
   // PM's setting from PM's theme, not from the mark the kit leaves on the page (`prefersReducedMotion`): the
@@ -89,10 +100,10 @@ export function useMapEngine(
   /** The keyboard was on the map that was taken down: the next one gets it. */
   const hadKeyboard = useRef(false);
 
-  const picked = useRef({ onPicked, onPickedSaved });
+  const picked = useRef({ onPicked, onPickedSaved, onPickedOwn });
   useEffect(() => {
-    picked.current = { onPicked, onPickedSaved };
-  }, [onPicked, onPickedSaved]);
+    picked.current = { onPicked, onPickedSaved, onPickedOwn };
+  }, [onPicked, onPickedSaved, onPickedOwn]);
 
   /** How many whole steps in the map is, which is what the pins are grouped by. */
   const [step, setStep] = useState(0);
@@ -117,6 +128,10 @@ export function useMapEngine(
     () => (showSaved && places.length > 0 ? drawSaved(places, savedList, chosenSaved) : null),
     [showSaved, places, savedList, chosenSaved],
   );
+  const own = useMemo(
+    () => (ownPlaces && ownPlaces.length > 0 ? drawOwn(ownPlaces, chosenOwn) : null),
+    [ownPlaces, chosenOwn],
+  );
   const scene = useMemo<Scene>(
     () => ({
       ...colors,
@@ -125,10 +140,11 @@ export function useMapEngine(
       areas: status && showAreas ? downloaded(status) : [],
       travels,
       saved,
+      own,
       pins: pins.at(step),
       chosen,
     }),
-    [colors, textScale, status, showAreas, travels, saved, pins, step, chosen],
+    [colors, textScale, status, showAreas, travels, saved, own, pins, step, chosen],
   );
   const latest = useRef(scene);
 
@@ -163,6 +179,7 @@ export function useMapEngine(
             picked.current.onPicked(pin?.members ?? null);
           },
           pickedSaved: (n) => picked.current.onPickedSaved(n),
+          pickedOwn: (n) => picked.current.onPickedOwn(n),
           settled: (zoom) => store.settled(started.bounds(), zoom),
           lost: () => setPicture("lost"),
           back: () => setPicture("drawn"),

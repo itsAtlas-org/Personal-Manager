@@ -135,7 +135,7 @@ pub fn numbered(was: &[Value], mut now: Vec<Value>) -> Vec<Value> {
 
 // --- what a block says ---------------------------------------------------------------------------
 
-const MARKS: [&str; 9] = ["b", "i", "u", "s", "v", "c", "h", "href", "code"];
+pub(crate) const MARKS: [&str; 9] = ["b", "i", "u", "s", "v", "c", "h", "href", "code"];
 
 fn kind(block: &Value) -> &str {
     block["t"].as_str().unwrap_or_default()
@@ -192,7 +192,7 @@ fn all_words(blocks: &[Value], between: &str) -> String {
 
 /// A block without what is only its place in the file, and without the looks the editor can't change: what
 /// has to differ for it to count as changed.
-fn plain(block: &Value) -> Value {
+pub(crate) fn plain(block: &Value) -> Value {
     let mut out = Map::new();
     out.insert("t".into(), block["t"].clone());
     match kind(block) {
@@ -262,7 +262,7 @@ const MAX_PAIRS: usize = 1_000_000;
 const ALIKE: f64 = 0.35;
 
 /// For each block of `old`, the one in `new` it is now, and whether it didn't change.
-fn aligned(old: &[Value], new: &[Value]) -> Vec<Option<(usize, bool)>> {
+pub(crate) fn aligned(old: &[Value], new: &[Value]) -> Vec<Option<(usize, bool)>> {
     let key = |block: &Value| plain(block).to_string();
     let a: Vec<String> = old.iter().map(key).collect();
     let b: Vec<String> = new.iter().map(key).collect();
@@ -285,7 +285,13 @@ fn aligned(old: &[Value], new: &[Value]) -> Vec<Option<(usize, bool)>> {
 }
 
 /// The longest run of equal entries in both, in order.
-fn common(a: &[String], b: &[String], i: usize, j: usize, out: &mut Vec<(usize, usize)>) {
+pub(crate) fn common(
+    a: &[String],
+    b: &[String],
+    i: usize,
+    j: usize,
+    out: &mut Vec<(usize, usize)>,
+) {
     let head = a.iter().zip(b).take_while(|(a, b)| a == b).count();
     out.extend((0..head).map(|n| (i + n, j + n)));
     let (a, b, i, j) = (&a[head..], &b[head..], i + head, j + head);

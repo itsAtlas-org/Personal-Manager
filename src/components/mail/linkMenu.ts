@@ -13,22 +13,35 @@ import {
   wantsAppMenu,
   type MenuItem,
 } from "../../lib/contextMenu";
-import { mailAddressOf, misleads } from "../../lib/mailPage";
+import { mailAddressOf, misleads, siteOf } from "../../lib/mailPage";
 import { shownMailAddress } from "../../kit/lib/linkAddress";
 import { say } from "../../kit/lib/words";
+import type { Lookalikes } from "./useLookalikes";
 
-export function openLinkMenu(e: MouseEvent): void {
+/** What to say before a link's address, if anything: that it is made to look like another's, or that its
+ *  own words name another. */
+export function linkWarning(words: string, to: string, found: Lookalikes): string | undefined {
+  const site = siteOf(to);
+  const real = site && found[site];
+  if (real) return say("Looks like {real}, but isn’t:", { real });
+  return misleads(words, to) ? say("Not where it says:") : undefined;
+}
+
+export function openLinkMenu(e: MouseEvent, found: Lookalikes): void {
   if (!wantsAppMenu(e)) return;
   // The Menu key asks at the element with focus, which from outside is the page's box: the link is in it.
   const focused = (e.target as Element).shadowRoot?.activeElement;
   const at = focused ?? (e.target as Element);
   const a = at.closest?.("a[href]");
   const address = mailAddressOf(a?.getAttribute("href"));
+  const warning = a
+    ? linkWarning(a.textContent ?? "", a.getAttribute("href") ?? "", found)
+    : undefined;
   const own: MenuItem[] = address
     ? [
         {
           label: say("Copy email address"),
-          goes: { host: shownMailAddress(address), rest: "" },
+          goes: { host: shownMailAddress(address), rest: "", warning },
           onSelect: () => copyViaHost(address, say("Email address copied")),
         },
       ]
@@ -42,10 +55,7 @@ export function openLinkMenu(e: MouseEvent): void {
     own,
     {
       withFallback: true,
-      linkWarning:
-        a && misleads(a.textContent ?? "", a.getAttribute("href") ?? "")
-          ? say("Not where it says:")
-          : undefined,
+      linkWarning: warning,
     },
   );
 }

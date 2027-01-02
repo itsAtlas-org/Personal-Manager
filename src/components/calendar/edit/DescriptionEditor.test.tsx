@@ -933,3 +933,72 @@ it("a plain description has no formatting buttons, and its keys format nothing",
   expect(fireEvent.keyDown(box, { key: "b", code: "KeyB", ctrlKey: true })).toBe(false);
   expect(exec).not.toHaveBeenCalled();
 });
+
+// --- the link at the cursor (#1493) ---
+
+describe("DescriptionEditor: the caret in a link", () => {
+  const SITE = 'one <a href="https://example.com/a">the site</a> two';
+  const here = () => screen.queryByRole("group", { name: "Link here" });
+  const inHere = (name: string) => within(here() as HTMLElement).getByRole("button", { name });
+
+  it("shows its address beside it, opens it, and goes with the caret", () => {
+    openUrl.mockResolvedValue(undefined);
+    const { box } = editor(SITE);
+    expect(here()).toBeNull();
+    const link = box.querySelector("a") as HTMLAnchorElement;
+    select(link.firstChild as Node, true);
+    fireEvent.click(inHere("Open https://example.com/a"));
+    expect(openUrl).toHaveBeenCalledWith("https://example.com/a");
+    // A stretch selected is being worked on, not read.
+    select(link.firstChild as Node);
+    expect(here()).toBeNull();
+    select(box.firstChild as Node, true);
+    expect(here()).toBeNull();
+  });
+
+  it("changes it in the same place, and removes it", () => {
+    const { box } = editor(SITE);
+    const link = box.querySelector("a") as HTMLAnchorElement;
+    select(link.firstChild as Node, true);
+    fireEvent.click(inHere("Change"));
+    expect(textField().value).toBe("the site");
+    expect(linkField().value).toBe("https://example.com/a");
+    expect(here()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    select(link.firstChild as Node, true);
+    exec.mockReturnValue(true);
+    fireEvent.click(inHere("Remove link"));
+    expect(commands()).toEqual(["unlink"]);
+    expect(here()).toBeNull();
+  });
+
+  it("Escape closes it and nothing else; leaving the box closes it", () => {
+    const { box } = editor(SITE);
+    const link = box.querySelector("a") as HTMLAnchorElement;
+    const outer = vi.fn();
+    window.addEventListener("keydown", outer);
+    try {
+      select(link.firstChild as Node, true);
+      fireEvent.keyDown(box, { key: "Escape" });
+      expect(here()).toBeNull();
+      expect(outer).not.toHaveBeenCalled();
+      fireEvent.keyDown(box, { key: "Escape" });
+      expect(outer).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("keydown", outer);
+    }
+    select(link.firstChild as Node, true);
+    // To its own buttons it stays.
+    fireEvent.blur(box, { relatedTarget: inHere("Change") });
+    expect(here()).toBeTruthy();
+    fireEvent.blur(box, { relatedTarget: document.body });
+    expect(here()).toBeNull();
+  });
+
+  it("an address PM doesn't open is shown, not offered", () => {
+    const { box } = editor('<a href="tel:+441234567890">call</a>');
+    select((box.querySelector("a") as HTMLAnchorElement).firstChild as Node, true);
+    expect(here()?.textContent).toContain("tel:+441234567890");
+    expect(within(here() as HTMLElement).queryByRole("button", { name: /^Open/ })).toBeNull();
+  });
+});

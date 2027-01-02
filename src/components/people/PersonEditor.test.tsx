@@ -487,6 +487,7 @@ describe("rows", () => {
       "Snapchat",
       "Spotify",
       "Discord",
+      "WeChat",
       "Other",
     ]);
     fireEvent.click(within(menu).getByRole("button", { name: "Instagram" }));

@@ -64,7 +64,9 @@ const NOTICE_WAIT: Duration = Duration::from_secs(5);
 impl Reason {
     fn action(self) -> &'static str {
         match self {
-            Reason::Unlock => "org.itsatlas.pm.unlock",
+            // One question for both. PM's own window says what it is about, and a question of its own would be
+            // unknown to every system whose file is from before it.
+            Reason::Unlock | Reason::Allow(_) => "org.itsatlas.pm.unlock",
             Reason::RemoveData => "org.itsatlas.pm.remove-data",
         }
     }

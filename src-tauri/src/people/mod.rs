@@ -36,7 +36,9 @@
 //! search with a contact's name in it ([`name_check`], by `web_decide.rs` alone).
 
 pub mod address_format;
+pub mod address_text;
 pub mod at_meeting;
+pub mod birthdays;
 pub mod card;
 pub mod deletes;
 pub mod dupes;
@@ -45,6 +47,10 @@ pub mod export;
 pub mod fold;
 pub mod for_assistant;
 pub mod for_mods;
+pub mod for_remembering;
+pub mod for_reminders;
+pub mod from_chat;
+pub mod from_network;
 pub mod from_snapchat;
 pub mod guest_matches;
 pub mod import;
@@ -77,6 +83,10 @@ pub mod zone_hint;
 mod address_format_tests;
 #[cfg(test)]
 mod expected_tests;
+#[cfg(test)]
+mod from_chat_tests;
+#[cfg(test)]
+mod from_network_tests;
 #[cfg(test)]
 mod from_snapchat_tests;
 #[cfg(test)]

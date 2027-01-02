@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Everything PM can do with a Gmail or Outlook mailbox, allowed with one page: file (Gmail), send, and make
+// Everything PM can do with a Gmail or Outlook mailbox, allowed with one page: file, send, and make
 // rules that run there. The other way is one page for each, as the person first wants it.
 
 import { linkGoogleMail, linkOutlookMail } from "../../lib/ipc";
@@ -17,19 +17,17 @@ export const asksForEach = (a: MailAccount): boolean =>
 export const notAllowedYet = (a: MailAccount): string =>
   asksForEach(a)
     ? listed(
-        [
-          a.provider === "gmail" && !a.can_file && "filing",
-          !a.can_send && "sending",
-          !a.can_rule && "rules",
-        ].filter((w): w is string => w !== false),
+        [!a.can_file && "filing", !a.can_send && "sending", !a.can_rule && "rules"].filter(
+          (w): w is string => w !== false,
+        ),
       )
     : "";
 
 /** Whether one page would save the person another: more than one thing is left. */
 export const manyLeft = (a: MailAccount): boolean => / and /.test(notAllowedYet(a));
 
+const ALL = { filing: true, sending: true, rules: true };
+
 /** Ask for all of it, for an account PM has. */
 export const allowWholeMail = (a: MailAccount): Promise<string> =>
-  a.provider === "gmail"
-    ? linkGoogleMail({ reconnect: a.owner, filing: true, sending: true, rules: true })
-    : linkOutlookMail(a.owner, true, true);
+  (a.provider === "gmail" ? linkGoogleMail : linkOutlookMail)({ reconnect: a.owner, ...ALL });
