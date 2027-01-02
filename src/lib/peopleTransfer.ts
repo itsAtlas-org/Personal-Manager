@@ -201,8 +201,8 @@ export function previewLines(p: PeopleImportPreview): PreviewLine[] {
       "already",
       sayCount(
         p.already,
-        "{n} is already in PM. PM fills in what's missing and keeps what you have.",
-        "{n} are already in PM. PM fills in what's missing and keeps what you have.",
+        "{n} is already in PM. PM takes what is new in the file, and asks where you changed the same thing.",
+        "{n} are already in PM. PM takes what is new in the file, and asks where you changed the same thing.",
       ),
     );
   }
@@ -280,7 +280,7 @@ export function importedLine(r: PeopleImportResult): string {
   const already = r.updated + r.unchanged;
   if (already === 0) return head;
   const parts = [say("{added} new", { added: r.added })];
-  if (r.updated > 0) parts.push(say("{updated} filled in", { updated: r.updated }));
+  if (r.updated > 0) parts.push(say("{updated} updated", { updated: r.updated }));
   if (r.unchanged > 0) parts.push(say("{unchanged} already complete", { unchanged: r.unchanged }));
   return `${head} ${sayCommas(parts)}.`;
 }

@@ -189,7 +189,7 @@ describe("the import dialog's preview", () => {
     );
     await importDialog();
     for (const words of [
-      "4 are already in PM. PM fills in what's missing and keeps what you have.",
+      "4 are already in PM. PM takes what is new in the file, and asks where you changed the same thing.",
       "2 look like people you have. You can merge them after the import.",
       "12 cards had no name, email or phone and were skipped.",
       "1 card repeated an earlier card's id, so it was added as a new person.",
@@ -432,6 +432,20 @@ describe("commit and its result", () => {
     expect(screen.getByText("Kept PM's details where they differed:")).toBeTruthy();
     expect(screen.getByText("Ada Example: birthday, notes")).toBeTruthy();
     expect(screen.getByText("Ben Sample: name")).toBeTruthy();
+  });
+
+  it("says how many questions wait, and where", async () => {
+    await imported(result({ added: 0, updated: 2, asked: 2 }));
+    expect(
+      screen.getByText(
+        "2 things differ from what you changed in PM. They wait under “Changes to check”, at the top of People.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says nothing of questions when there are none", async () => {
+    await imported(result({ added: 1, asked: 0 }));
+    expect(screen.queryByText(/Changes to check/)).toBeNull();
   });
 
   it("names anyone who came back from Trash", async () => {

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.524.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Import the same contact file again: PM takes what changed in it, and asks where you changed the same thing.",
+    ],
+  },
+  {
     version: "3.523.0-alpha",
     date: "2027-01-01",
     highlights: ["Merged the wrong two people? Separate them again on their page, for 30 days."],
