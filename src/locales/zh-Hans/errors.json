@@ -1427,6 +1427,8 @@
   "There is no Snapchat data in that file that PM can read. In Snapchat, ask for My Data again and switch on Export JSON Files.": "该文件中没有 PM 能读取的 Snapchat 数据。请在 Snapchat 中重新申请“我的数据”（My Data），并打开 Export JSON Files（导出 JSON 文件）。",
   "There is no board to save.": "没有可保存的图钉板。",
   "There is no link in that. It should begin with https://.": "其中没有链接。链接应以 https:// 开头。",
+  "There is no list of connections in that file. On LinkedIn, ask for your data again and choose Connections.": "该文件中没有人脉列表。请在 LinkedIn 中重新申请你的数据，并选择“人脉”（Connections）。",
+  "There is no list of followers in that file. On Instagram, export your information again and choose Followers and following.": "该文件中没有粉丝列表。请在 Instagram 中重新导出你的信息，并选择“粉丝和关注”（Followers and following）。",
   "There is no recording.": "没有录音。",
   "There is no report to save. Make one first.": "没有可保存的报告。请先生成一份。",
   "There is no room left there.": "那里已没有空间。",

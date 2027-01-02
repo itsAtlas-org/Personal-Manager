@@ -361,7 +361,9 @@ import type {
   PeopleImportOptions,
   PeopleImportPreview,
   PeopleImportResult,
-  SnapchatPick,
+  PeopleNetwork,
+  NetworkPreview,
+  ExportPick,
   SnapchatPreview,
   ImportedChat,
   WhatsappOrder,
@@ -2198,7 +2200,7 @@ export const pickSnapchatExport = () => invoke<SnapchatPreview | null>("pick_sna
 /** Bring in the ticked friends, all of them or none. */
 export const addSnapchatFriends = (
   previewId: string,
-  picks: SnapchatPick[],
+  picks: ExportPick[],
   options: PeopleImportOptions,
 ) => invoke<PeopleImportResult>("add_snapchat_friends", { previewId, picks, options });
 
@@ -2209,6 +2211,22 @@ export const addSnapchatChat = (previewId: string, n: number) =>
 /** Forget the export: its window is closed. */
 export const discardSnapchatExport = (previewId: string) =>
   invoke<void>("discard_snapchat_export", { previewId });
+
+/** Choose the files of a LinkedIn or Instagram export and read who is in them, writing nothing. PM opens the
+ *  picker. Resolves to `null` when it was closed without a choice. */
+export const pickNetworkExport = (network: PeopleNetwork) =>
+  invoke<NetworkPreview | null>("pick_network_export", { network });
+
+/** Bring in the ticked ones, all of them or none. */
+export const addNetworkPeople = (
+  previewId: string,
+  picks: ExportPick[],
+  options: PeopleImportOptions,
+) => invoke<PeopleImportResult>("add_network_people", { previewId, picks, options });
+
+/** Forget the export: its window is closed. */
+export const discardNetworkExport = (previewId: string) =>
+  invoke<void>("discard_network_export", { previewId });
 
 /** Choose chats exported from WhatsApp and read what is in them, writing nothing. PM opens the picker.
  *  Resolves to `null` when it was closed without a choice. */

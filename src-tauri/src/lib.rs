@@ -212,6 +212,7 @@ mod mods;
 mod mood_reminder;
 // The public-internet screen: calendar feeds now, a mod's `net.fetch` later.
 mod net_screen;
+mod network_export;
 mod notes;
 mod oauth_loopback;
 // "Not working, use something else": the card a failed chat reply shows, and the one-click offers on it.
@@ -873,6 +874,8 @@ pub struct AppState {
     pub snapchat: Mutex<held_export::Held<snapchat::Export>>,
     /// The same for chats exported from WhatsApp.
     pub whatsapp: Mutex<held_export::Held<whatsapp::Export>>,
+    /// The same for somebody's connections on LinkedIn, or followers on Instagram.
+    pub network_export: Mutex<held_export::Held<network_export::Export>>,
     /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
     /// for its search twice. In memory only, for minutes, bound to the store epoch.
     pub web_unanswered: websearch::Unanswered,
@@ -1294,6 +1297,7 @@ impl AppState {
             people_import: Mutex::new(people::import::ImportHold::default()),
             snapchat: Mutex::default(),
             whatsapp: Mutex::default(),
+            network_export: Mutex::default(),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
             links: linked::run::Links::default(),
@@ -1830,6 +1834,9 @@ impl AppState {
             held.clear();
         }
         if let Ok(mut held) = self.whatsapp.lock() {
+            held.clear();
+        }
+        if let Ok(mut held) = self.network_export.lock() {
             held.clear();
         }
         // So is a search kept for a message in one of its chats, and the links under its answers.
@@ -3145,6 +3152,9 @@ pub fn run() {
             commands::add_snapchat_friends,
             commands::add_snapchat_chat,
             commands::discard_snapchat_export,
+            commands::pick_network_export,
+            commands::add_network_people,
+            commands::discard_network_export,
             commands::pick_whatsapp_chats,
             commands::add_whatsapp_chat,
             commands::discard_whatsapp_chats,

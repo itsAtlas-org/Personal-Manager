@@ -584,6 +584,9 @@
     "mods/tab/kit.rs": ["the web engine has not been set up yet"],
     "mods/tab/words.rs": ["Running."],
     "mods/watchdog.rs": ["the page stopped responding"],
+    "network_export.rs": [
+      "There is no list of connections in that file. On LinkedIn, ask for your data again and choose Connections."
+    ],
     "notes.rs": ["this note is empty — nothing to ingest"],
     "offers.rs": [
       "this computer",

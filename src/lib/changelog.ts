@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.518.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "People can take contacts from a file you downloaded from LinkedIn or Instagram. PM shows who is in it and who you already have, and adds only what you tick.",
+    ],
+  },
+  {
     version: "3.517.0-alpha",
     date: "2027-01-01",
     highlights: [

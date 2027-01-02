@@ -50,6 +50,7 @@ pub mod for_mods;
 pub mod for_remembering;
 pub mod for_reminders;
 pub mod from_chat;
+pub mod from_network;
 pub mod from_snapchat;
 pub mod guest_matches;
 pub mod import;
@@ -82,6 +83,8 @@ mod address_format_tests;
 mod expected_tests;
 #[cfg(test)]
 mod from_chat_tests;
+#[cfg(test)]
+mod from_network_tests;
 #[cfg(test)]
 mod from_snapchat_tests;
 #[cfg(test)]

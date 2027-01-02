@@ -107,6 +107,7 @@ import type {
   MergeDone,
   OwedMeeting,
   PeopleFilter,
+  PeopleNetwork,
   PeopleSort,
   Person,
   PersonLabel,
@@ -130,6 +131,7 @@ import { PersonTimeline } from "./PersonTimeline";
 import { ExportMenu } from "./ExportMenu";
 import { ExportPeopleDialog } from "./ExportPeopleDialog";
 import { ImportVcardDialog } from "./ImportVcardDialog";
+import { NetworkDialog } from "../imports/NetworkDialog";
 import { SnapchatDialog } from "./SnapchatDialog";
 import { LabelChipName } from "./LabelChipName";
 import { focusLabelRow, labelsDrawnAfter } from "./labelFocus";
@@ -308,7 +310,7 @@ export function PeopleView({
   // The import dialog (it opens the file picker itself) and the export dialog (the choices of who
   // it covers, fixed when it opens so a list that moves underneath can't change what it writes).
   const [importing, setImporting] = useState(false);
-  const [snapchat, setSnapchat] = useState(false);
+  const [fromExport, setFromExport] = useState<PeopleNetwork | "snapchat" | null>(null);
   const importButton = useRef<HTMLButtonElement>(null);
   const [exporting, setExporting] = useState<ExportChoice[] | null>(null);
   // Whether Google and Microsoft sign-in are set up: the reads started as Import… opens (`readSetUp`).
@@ -398,9 +400,9 @@ export function PeopleView({
       setImporting(true);
       return;
     }
-    if (source.opens === "snapchat") {
+    if (source.opens !== "settings") {
       importButton.current?.focus();
-      setSnapchat(true);
+      setFromExport(source.opens);
       return;
     }
     // Apple has no client to set up first: its Contacts block always offers a link.
@@ -1189,6 +1191,15 @@ export function PeopleView({
     </>
   );
 
+  const exportProps = {
+    sendsTo: CONTACT_PROVIDERS.filter((p) => sendingAddresses(contacts, p).length > 0),
+    onClose: () => setFromExport(null),
+    onReview: () => {
+      dupes.reload();
+      setDupesOpen(true);
+    },
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <header className="pm-people-head flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3">
@@ -1771,15 +1782,9 @@ export function PeopleView({
           }}
         />
       )}
-      {snapchat && (
-        <SnapchatDialog
-          sendsTo={CONTACT_PROVIDERS.filter((p) => sendingAddresses(contacts, p).length > 0)}
-          onClose={() => setSnapchat(false)}
-          onReview={() => {
-            dupes.reload();
-            setDupesOpen(true);
-          }}
-        />
+      {fromExport === "snapchat" && <SnapchatDialog {...exportProps} />}
+      {(fromExport === "linkedin" || fromExport === "instagram") && (
+        <NetworkDialog network={fromExport} {...exportProps} />
       )}
       {exporting && <ExportPeopleDialog choices={exporting} onClose={() => setExporting(null)} />}
       {logging && (

@@ -97,6 +97,8 @@ function fixture(extra = {}) {
     "src-tauri/src/commands/task_people.rs": `use crate::people::on_tasks;`,
     "src-tauri/src/commands/adds_up.rs": `use crate::people::for_reminders;`,
     "src-tauri/src/commands/adds_up_tests.rs": `use crate::people::create_person;`,
+    "src-tauri/src/commands/network_export.rs": `use crate::people::from_network;`,
+    "src-tauri/src/network_export.rs": `use crate::people::social;`,
     "src-tauri/src/commands/snapchat.rs": `use crate::people::from_snapchat;`,
     "src-tauri/src/commands/whatsapp.rs": `use crate::people::from_chat;`,
     "src-tauri/src/commands/whatsapp_tests.rs": `use crate::people::create_person;`,

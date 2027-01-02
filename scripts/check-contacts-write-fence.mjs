@@ -412,6 +412,14 @@ export const MAY_NAME_ADDRESS_BOOK = [
   ],
   ["src-tauri/src/commands/adds_up_tests.rs", "its tests, which save invented people"],
   [
+    "src-tauri/src/commands/network_export.rs",
+    "the LinkedIn and Instagram import: who PM knows already, and the ones the person chose, for the user's own eyes",
+  ],
+  [
+    "src-tauri/src/network_export.rs",
+    "reads LinkedIn's and Instagram's export: borrows the address book's rule for a profile's link, no contact value",
+  ],
+  [
     "src-tauri/src/commands/snapchat.rs",
     "the Snapchat import: which friends PM knows already, and the ones the person ticked, for the user's own eyes",
   ],
