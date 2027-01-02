@@ -56,7 +56,7 @@ pub const SOURCE_CHAT: &str = "chat";
 pub const SOURCE_IMPORTED: &str = "imported";
 
 /// The sources there are, named here one by one: one PM doesn't know is refused when it is written
-/// ([`known_source`]) and left out when it is read ([`trusted`]).
+/// ([`known_source`]) and left out when it is read ([`usable`]).
 pub const SOURCES: [&str; 4] = [SOURCE_USER, SOURCE_CHAT, SOURCE_IMPORTED, SOURCE_INFERRED];
 
 /// What sort of thing is remembered (the `kind` CHECK domain).
@@ -294,7 +294,7 @@ pub fn list_preferences(conn: &Connection) -> Result<Vec<Preference>> {
 
 /// The rows that may be used: what the person wrote themselves, and of every other source PM knows what they said
 /// yes to.
-fn trusted() -> String {
+fn usable() -> String {
     let found: Vec<_> = SOURCES.into_iter().filter(|s| *s != SOURCE_USER).collect();
     format!(
         "(p.source = '{SOURCE_USER}' OR (p.source IN ('{}') AND p.user_confirmed = 1))",
@@ -321,7 +321,7 @@ pub fn held_now(conn: &Connection) -> Result<Vec<Preference>> {
 /// `ctx.entity_id` is `None` the project clause's `= NULL` matches nothing, so project preferences
 /// drop out automatically. Ordered user-stated-first, then by confidence.
 ///
-/// A record is used only from a source this query names ([`trusted`]): what the person wrote, and with their yes
+/// A record is used only from a source this query names ([`usable`]): what the person wrote, and with their yes
 /// (`user_confirmed = 1`) what PM found. One nobody said yes to must not steer the model, and one of a source PM
 /// doesn't know is nobody's word.
 ///
@@ -344,7 +344,7 @@ fn relevant_preferences_at(
            AND (p.starts_on IS NULL OR p.starts_on <= ?2) \
            AND (p.ends_on IS NULL OR p.ends_on >= ?2) \
          ORDER BY (p.source = 'user') DESC, p.confidence DESC, p.id",
-        trusted()
+        usable()
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt
