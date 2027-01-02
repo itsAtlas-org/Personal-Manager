@@ -16,6 +16,7 @@ import { ExportDataDialog } from "../ExportDataDialog";
 import { RemovePmData } from "../RemovePmData";
 import { VaultCard } from "../VaultCard";
 import { AppLockSettings } from "./AppLockSettings";
+import { CleanUp } from "./CleanUp";
 import { RecordSettings } from "./RecordSettings";
 import { SafetyCheck } from "./SafetyCheck";
 import type { SettingsTab } from "./registry";
@@ -240,6 +241,8 @@ export function DataSecuritySettings({
               )}
             </p>
           </SectionInfo>
+          {/* Nobody who is setting PM up has anything to clean up yet. */}
+          {onGo && <CleanUp onBackUp={() => onGo("backup")} />}
         </div>
       </div>
 

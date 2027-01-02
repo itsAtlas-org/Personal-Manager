@@ -715,9 +715,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-data-data",
             label: say("Your data"),
-            hint: say("Where it is kept, export and wipe"),
+            hint: say("Where it is kept, export, wipe and clean up"),
             keywords: sayToFind(
-              "data vault passphrase encryption export wipe delete folder move share privacy recovery",
+              "data vault passphrase encryption export wipe delete clean up new key folder move share privacy recovery",
             ),
           },
           {

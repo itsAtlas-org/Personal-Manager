@@ -39,6 +39,8 @@ pub enum What {
     OpenVault,
     /// Teach PM another voice, or have it stop telling voices apart.
     Voice,
+    /// Give the vault a new key, which leaves no way back to what was deleted.
+    CleanUp,
 }
 
 /// In [`AppState`].
@@ -185,6 +187,7 @@ mod tests {
                     "set_files_encrypted",
                     "move_vault",
                     "link_vault_account",
+                    "clean_up_vault",
                 ],
             ),
             (

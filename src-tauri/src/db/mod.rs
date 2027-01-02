@@ -702,6 +702,39 @@ pub(crate) fn empty_wal(conn: &Connection, quitting: bool) -> Result<()> {
     Ok(())
 }
 
+/// Take every deleted word out of both indexes of words now, whole, whatever "Wipe deleted data" says and
+/// however lately that was done.
+pub(crate) fn merge_deleted_words_away(conn: &Connection) -> Result<()> {
+    sweep_again(conn)?;
+    set_setting(conn, WORDS_DUE_KEY, "new")?;
+    while merge_step(conn, false, false)? {}
+    Ok(())
+}
+
+/// Write the store at `from` over the open one, page by page, both under `key`. `conn` stays open and has its
+/// contents from then on, and the file is as long as that one. In one transaction: if it fails, or PM stops,
+/// there is the old one.
+pub(crate) fn put_in_place(conn: &mut Connection, from: &Path, key: &str) -> Result<()> {
+    use rusqlite::backup::{Backup, StepResult};
+    let from = open_to_look(from, key)?;
+    {
+        let copy = Backup::new(&from, conn)?;
+        loop {
+            match copy.step(4096)? {
+                StepResult::Done => break,
+                StepResult::More => {}
+                _ => {
+                    return Err(Error::Other(
+                        "the database is in use by another program".into(),
+                    ))
+                }
+            }
+        }
+    }
+    // Until then the old pages are still in the file.
+    empty_wal(conn, true)
+}
+
 /// Test-only: a keyed store with NO migrations run, at whatever `user_version` the file carries, for
 /// tests outside this module that must build or inspect an old (or newer) store without migrating it.
 #[cfg(test)]
@@ -724,10 +757,18 @@ pub(crate) fn open_at_version(path: &Path, key: &str, n: usize) -> Result<Connec
 #[cfg(test)]
 pub(crate) fn plant_a_word_a_merge_keeps(conn: &Connection) -> String {
     let word = "qzvxwkjhgfdsmnbp";
+    // Out of the way of what is there, and of what comes next.
+    let last: i64 = conn
+        .query_row(
+            "SELECT coalesce(max(rowid) + 1000, 0) FROM chunks_fts",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     let add = |rowid: i64, text: &str| {
         conn.execute(
             "INSERT INTO chunks_fts(rowid, content) VALUES (?1, ?2)",
-            rusqlite::params![rowid, text],
+            rusqlite::params![last + rowid, text],
         )
         .unwrap();
     };
@@ -746,7 +787,7 @@ pub(crate) fn plant_a_word_a_merge_keeps(conn: &Connection) -> String {
     add(3, "one");
     conn.execute(merge, []).unwrap();
     add(4, &words(100..300));
-    conn.execute("DELETE FROM chunks_fts WHERE rowid = 1", [])
+    conn.execute("DELETE FROM chunks_fts WHERE rowid = ?1", [last + 1])
         .unwrap();
     word.to_string()
 }

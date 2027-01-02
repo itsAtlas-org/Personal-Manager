@@ -2866,7 +2866,19 @@ mod tests {
                     let prod = production(&text);
                     // The page copy is made in one place, and only the strip asks for it.
                     let copies = prod.contains("Backup::new(");
-                    assert_eq!(copies, rel == "vault/copy.rs", "{rel} copies the store");
+                    // `db::put_in_place` goes the other way: into the open store, for a clean-up.
+                    let may = ["vault/copy.rs", "db/mod.rs"].contains(&rel.as_str());
+                    assert_eq!(copies, may, "{rel} copies the store");
+                    if rel == "db/mod.rs" {
+                        assert_eq!(prod.matches("Backup::new(").count(), 1);
+                        assert!(prod.contains("Backup::new(&from, conn)"));
+                    }
+                    let puts = text.contains(concat!("db::put_", "in_place("));
+                    assert_eq!(
+                        puts,
+                        rel == "vault/migrate.rs",
+                        "{rel} writes over the store"
+                    );
                     let asks = prod.contains(".copy_into(");
                     assert_eq!(asks, rel == "backup/strip.rs", "{rel} copies the store");
                     if allowed.contains(&rel.as_str()) {

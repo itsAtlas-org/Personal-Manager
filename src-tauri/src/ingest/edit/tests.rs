@@ -1670,6 +1670,7 @@ fn change_key(
         None,
         (&before, &old.into()),
         (&after, &new.into()),
+        false,
     )
     .map(drop)
 }

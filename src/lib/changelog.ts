@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.521.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings › Data & Security has a new button, Clean up now: PM writes its database again with only what you still have and gives it a new key, so pieces of deleted things can't be read any more.",
+    ],
+  },
+  {
     version: "3.520.0-alpha",
     date: "2027-01-01",
     highlights: [
