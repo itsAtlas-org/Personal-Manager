@@ -198,7 +198,7 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
             Kind::Notes | Kind::PutAway => None,
             // Not in this picture. Whoever puts one on the list for the plan reads it here.
             Kind::Plan | Kind::Passages | Kind::Watched | Kind::Health | Kind::Mood => None,
-            Kind::Guide | Kind::Here | Kind::Public | Kind::Maker => None,
+            Kind::Guide | Kind::Here | Kind::Troubles | Kind::Public | Kind::Maker => None,
         });
     }
     cite::number(&mut sections);
