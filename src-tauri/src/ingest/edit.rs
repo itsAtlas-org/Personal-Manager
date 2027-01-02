@@ -273,7 +273,7 @@ fn as_the_file_reads(canonical: &str) -> String {
 /// The header is edited, not rebuilt as a filing write rebuilds it (INVARIANTS.md I-03), because a save
 /// has nothing to say about any other line: whatever is in there, a line PM doesn't know included, is
 /// there afterwards.
-fn with_new_text(raw: &str, set: &[(&str, &str)], canonical: &str) -> Option<String> {
+pub(super) fn with_new_text(raw: &str, set: &[(&str, &str)], canonical: &str) -> Option<String> {
     let rest = raw.strip_prefix("---\n")?;
     let mut lines: Vec<String> = rest[..rest.find("\n---")?]
         .split('\n')
@@ -385,6 +385,16 @@ pub enum DocumentWrite {
 pub(super) enum Stop {
     Refused(RefusedBecause, &'static str),
     Failed(Error),
+}
+
+impl Stop {
+    /// For whoever has nobody to ask again.
+    pub(super) fn into_error(self) -> Error {
+        match self {
+            Stop::Refused(_, message) => Error::Other(message.into()),
+            Stop::Failed(e) => e,
+        }
+    }
 }
 
 impl From<RefusedBecause> for Stop {
@@ -686,7 +696,7 @@ fn engine(state: &AppState) -> Step<ModelGateway<'_>> {
 }
 
 /// Chunk and embed a canonical body. No guard is held.
-fn chunk_and_embed(
+pub(super) fn chunk_and_embed(
     engine: &impl IndexEngine,
     canonical: &str,
     title: &str,

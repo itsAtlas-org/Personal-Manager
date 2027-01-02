@@ -7,6 +7,8 @@ import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   fileChoices,
   installOptionalOcr,
+  installPhotoDescriber,
+  onDescriberInstall,
   onOcrInstall,
   onReadingAgain,
   setFileChoices,
@@ -25,14 +27,41 @@ function foundWith(state: FileChoices, choices: FileReadingChoices): number {
   ];
 }
 
+/** What a choice still needs, with the button that downloads it. `done` is how far that is, 0 to 1. */
+function Needs({
+  what,
+  done,
+  onDownload,
+}: {
+  what: string;
+  done: number | null;
+  onDownload: () => void;
+}) {
+  return (
+    <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+      <p className="text-xs text-ink3">{what}</p>
+      <Button
+        variant="secondary"
+        aria-disabled={done !== null ? true : undefined}
+        onClick={() => {
+          if (done === null) onDownload();
+        }}
+      >
+        {done === null ? say("Download") : say("Downloading, {n}%", { n: Math.round(done * 100) })}
+      </Button>
+    </div>
+  );
+}
+
 /** Settings > Search > Your files: which files PM reads in full, and what it keeps of connected ones.
  *  Each choice says how well PM is estimated to find things with it, the others staying as they are. */
 export function FileChoicesSettings() {
   const [state, setState] = useState<FileChoices | null>(useLastRead("search.files", null));
   useKeepRead("search.files", state);
   const [error, setError] = useState<string | null>(null);
-  // How far the download of the text recognition is, 0 to 1, while it runs.
+  // How far each download is, 0 to 1, while it runs: the text recognition, and the model that describes.
   const [installing, setInstalling] = useState<number | null>(null);
+  const [fetching, setFetching] = useState<number | null>(null);
   // The newest change, so an older answer doesn't put back what it replaced.
   const newest = useRef(0);
 
@@ -52,9 +81,13 @@ export function FileChoicesSettings() {
       setState((s) => (s ? { ...s, reading_again } : s)),
     );
     const install = onOcrInstall((e) => setInstalling((was) => (was === null ? was : e.fraction)));
+    const fetch = onDescriberInstall((e) =>
+      setFetching((was) => (was === null ? was : e.fraction)),
+    );
     return () => {
       void again.then((stop) => stop());
       void install.then((stop) => stop());
+      void fetch.then((stop) => stop());
     };
   }, [load]);
 
@@ -72,15 +105,15 @@ export function FileChoicesSettings() {
     await load();
   }
 
-  async function install() {
+  async function install(download: () => Promise<void>, show: (done: number | null) => void) {
     setError(null);
-    setInstalling(0);
+    show(0);
     try {
-      await installOptionalOcr();
+      await download();
     } catch (e) {
       setError(String(e));
     } finally {
-      setInstalling(null);
+      show(null);
       await load();
     }
   }
@@ -166,21 +199,63 @@ export function FileChoicesSettings() {
         )}
       </SettingRow>
       {(choices.scans || choices.photos) && !state.can_read_scans && (
+        <Needs
+          what={say("For this PM needs its text recognition, a download of about 40 MB.")}
+          done={installing}
+          onDownload={() => void install(installOptionalOcr, setInstalling)}
+        />
+      )}
+      <SettingRow
+        label={say("Describe what photos show")}
+        emphasis="strong"
+        explain={
+          <Explain title={say("What does a description do?")}>
+            <p>
+              {say(
+                "A small AI model on this computer writes a few sentences about each photo, so you can find it by what is on it: “the beach with the dog”. No photo leaves this computer. It takes some seconds for each photo, and the sentences are in English.",
+              )}
+            </p>
+            <p>
+              {say(
+                "It describes the photos you add to PM, and the ones in your connected accounts and linked folders while “Read text in photos” is on. Those show up in PM even with no words in them. It can be wrong, so a description always says that AI wrote it.",
+              )}
+            </p>
+            <p>{say("If you turn this off, the descriptions PM has already written stay.")}</p>
+          </Explain>
+        }
+        aside={
+          choices.describe !== unset.describe && (
+            <ResetLink onReset={() => void change({ describe: unset.describe })} />
+          )
+        }
+      >
+        {(a11y) => (
+          <Toggle
+            {...a11y}
+            checked={choices.describe !== "off"}
+            onChange={(on) => void change({ describe: on ? "new" : "off" })}
+          />
+        )}
+      </SettingRow>
+      {choices.describe !== "off" && !state.can_describe && (
+        <Needs
+          what={say("For this PM needs a model that describes photos, a download of about 280 MB.")}
+          done={fetching}
+          onDownload={() => void install(installPhotoDescriber, setFetching)}
+        />
+      )}
+      {choices.describe !== "off" && state.can_describe && (
         <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-ink3">
-            {say("For this PM needs its text recognition, a download of about 40 MB.")}
+            {choices.describe === "all"
+              ? say("PM describes new photos, and goes through the older ones in the background.")
+              : say("PM describes new photos. The ones it already has stay as they are.")}
           </p>
-          <Button
-            variant="secondary"
-            aria-disabled={installing !== null ? true : undefined}
-            onClick={() => {
-              if (installing === null) void install();
-            }}
-          >
-            {installing === null
-              ? say("Download")
-              : say("Downloading, {n}%", { n: Math.round(installing * 100) })}
-          </Button>
+          {choices.describe === "new" && (
+            <Button variant="secondary" onClick={() => void change({ describe: "all" })}>
+              {say("Describe older photos too")}
+            </Button>
+          )}
         </div>
       )}
 
@@ -284,7 +359,7 @@ export function FileChoicesSettings() {
 
       {again.running && again.total > 0 && (
         <p className="mt-2 text-xs text-ink3">
-          {say("Reading your connected files again: {done} of {total}. You can go on working.", {
+          {say("Reading files and photos again: {done} of {total}. You can go on working.", {
             done: again.done,
             total: again.total,
           })}

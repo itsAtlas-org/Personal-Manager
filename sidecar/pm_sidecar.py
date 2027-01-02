@@ -14,7 +14,7 @@ converts, embeds, scores, and analyses images, nothing else.
 Chunking, hashing, prefixes, the vault, and the database all live in Rust.
 
 Protocol: newline-delimited JSON over stdio. One request per line, where method is one of
-ping, convert, embed, count_tokens, rerank, analyze_image, analyze_spreadsheet:
+ping, convert, embed, count_tokens, rerank, analyze_image, describe_image, analyze_spreadsheet:
 
     {"id": <int>, "method": <name>, "params": {...}}
 
@@ -43,6 +43,7 @@ import math
 import mimetypes
 import os
 import sys
+import threading
 import traceback
 
 # Network posture (issue #286: sidecar OS sandbox). The long-lived WORKER parses untrusted
@@ -249,6 +250,7 @@ _TRIM_AFTER = frozenset(
         "rerank",
         "convert",
         "analyze_image",
+        "describe_image",
         "read_page",
         "analyze_spreadsheet",
         "view",
@@ -1213,31 +1215,38 @@ def _hindi_ocr_is_here():
     return whole and os.path.isfile(os.path.join(folder, HINDI_OCR_KEYS))
 
 
+def _fetch_pinned(repo, revision, files, folder):
+    """Download `files` of a model (name: size and SHA-256) into `folder`, and fail on one that
+    isn't the pinned one. Only with the network allowed (`fetch_main`)."""
+    import hashlib
+
+    from huggingface_hub import hf_hub_download
+
+    for name, (size, sha256) in files.items():
+        path = hf_hub_download(repo, name, revision=revision, local_dir=folder)
+        whole = hashlib.sha256()
+        with open(path, "rb") as f:
+            while piece := f.read(1 << 20):
+                whole.update(piece)
+        if os.path.getsize(path) != size or whole.hexdigest() != sha256:
+            raise ValueError(f"{name} is not the file PM knows")
+
+
 def fetch_hindi_ocr():
-    """Download the model, with the network allowed (`fetch_main`). Nothing of a file that isn't the
-    pinned one stays."""
+    """Download the model, with the network allowed (`fetch_main`)."""
     folder = _hindi_ocr_dir()
     if folder is None:
         raise ValueError("no folder for models")
     if _hindi_ocr_is_here():
         return
-    import hashlib
     import shutil
     import tempfile
 
     import yaml
-    from huggingface_hub import hf_hub_download
 
     os.makedirs(folder, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".part-", dir=folder) as part:
-        for name, (size, sha256) in HINDI_OCR_FILES.items():
-            path = hf_hub_download(
-                HINDI_OCR_REPO, name, revision=HINDI_OCR_REVISION, local_dir=part
-            )
-            with open(path, "rb") as f:
-                data = f.read(size + 1)
-            if len(data) != size or hashlib.sha256(data).hexdigest() != sha256:
-                raise ValueError(f"{name} is not the file PM knows")
+        _fetch_pinned(HINDI_OCR_REPO, HINDI_OCR_REVISION, HINDI_OCR_FILES, part)
         with open(os.path.join(part, "inference.yml"), encoding="utf-8") as f:
             keys = yaml.safe_load(f)["PostProcess"]["character_dict"]
         written = os.path.join(part, HINDI_OCR_KEYS)
@@ -1284,6 +1293,114 @@ _PHOTO_FORMATS = {
     ".heic": ("HEIF",),
 }
 _ANY_PHOTO_FORMAT = tuple(dict.fromkeys(f for own in _PHOTO_FORMATS.values() for f in own))
+
+
+# ---- what a photo shows (only when the person switched it on) ----------------
+#
+# Microsoft's Florence-2, base, MIT licence, in the form onnxruntime runs (`pm_describe.py`). Rust
+# has it fetched when the person switches describing on, and takes it away when they switch it off.
+DESCRIBER_REPO = "onnx-community/Florence-2-base-ft"
+DESCRIBER_REVISION = "e88a44eaf3791a35eae0c5a47b3dbcd36e67eb6f"
+DESCRIBER_FILES = {
+    "tokenizer.json": (
+        2297961,
+        "d69dcdb2323e124ac4f800cb9863ddccea0d7bb11e16125e8df3bd60f2f8aeac",
+    ),
+    "onnx/embed_tokens_int8.onnx": (
+        39390433,
+        "6b2258db1c8ee9b160576ccde3cd3814d83a2edaed0dd1c6ca9ff3c38fa62214",
+    ),
+    "onnx/encoder_model_int8.onnx": (
+        43651493,
+        "f4ad7a68f1fb875d3bcf735ea14a7021b7ba7e83baf7cf10289881b4ed6d9b85",
+    ),
+    "onnx/vision_encoder_int8.onnx": (
+        93746478,
+        "d7876c1ab0f7ec11998942ca189e99a775c5a4a912b813c7745d0f6fa9343487",
+    ),
+    "onnx/decoder_model_merged_int8.onnx": (
+        98177697,
+        "f22f52f980c33df0efa15932c2f3db6d9d3595ce6387eca938b8cfe23dc4c641",
+    ),
+}
+
+# The model takes 300 MB of memory and a second to load: it stays for the next photo, not for good.
+_DESCRIBER_STAYS = 60
+_describer = None
+_describer_lock = threading.Lock()
+_describer_timer = None
+
+
+def _let_go_of_describer():
+    global _describer
+    with _describer_lock:
+        _describer = None
+    _release_free_memory()
+
+
+def _describer_dir():
+    return os.path.join(_MODELS_DIR, "describer") if _MODELS_DIR else None
+
+
+def _describer_is_here():
+    folder = _describer_dir()
+
+    def is_whole(name, size):
+        try:
+            return os.path.getsize(os.path.join(folder, os.path.basename(name))) == size
+        except OSError:
+            return False
+
+    return folder is not None and all(
+        is_whole(name, size) for name, (size, _) in DESCRIBER_FILES.items()
+    )
+
+
+def fetch_describer():
+    """Download the model, with the network allowed (`fetch_main`)."""
+    folder = _describer_dir()
+    if folder is None:
+        raise ValueError("no folder for models")
+    if _describer_is_here():
+        return
+    import shutil
+    import tempfile
+
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".part-", dir=folder) as part:
+        _fetch_pinned(DESCRIBER_REPO, DESCRIBER_REVISION, DESCRIBER_FILES, part)
+        for name in DESCRIBER_FILES:
+            shutil.move(os.path.join(part, name), os.path.join(folder, os.path.basename(name)))
+
+
+def do_describe_image(params):
+    """What a photo shows, in English (`pm_describe.py`). `opened` is false for a file that is no
+    photo PM can open. The model sees the picture and nothing else, so words in it can't give it
+    another task; what it says is untrusted all the same."""
+    global _describer, _describer_timer
+    path = params["path"]
+    _guard_file_size(path)
+    if not _describer_is_here():
+        raise ValueError("the model that describes photos isn't here")
+    try:
+        with _open_image(path) as img:
+            pixels = _decode_pixels(img)
+    except Exception as exc:
+        sys.stderr.write(f"pm_sidecar: could not open a photo to describe it: {exc}\n")
+        return {"opened": False, "description": ""}
+    if _describer_timer is not None:
+        _describer_timer.cancel()
+    with _describer_lock:
+        if _describer is None:
+            import pm_describe
+
+            _quiet_onnxruntime()
+            _describer = pm_describe.Describer(_describer_dir())
+        said = _describer.describe(pixels)
+    _describer_timer = threading.Timer(_DESCRIBER_STAYS, _let_go_of_describer)
+    _describer_timer.daemon = True
+    _describer_timer.start()
+    return {"opened": True, "description": clean_text(said)}
 
 
 def _register_heif():
@@ -2182,6 +2299,7 @@ HANDLERS = {
     "count_tokens": do_count_tokens,
     "rerank": do_rerank,
     "analyze_image": do_analyze_image,
+    "describe_image": do_describe_image,
     "scanned_pages": do_scanned_pages,
     "read_page": do_read_page,
     "analyze_spreadsheet": do_analyze_spreadsheet,
@@ -2342,6 +2460,8 @@ def _ensure_model(method, params):
         get_reranker(params.get("model"), custom)
     elif method == "read_hindi":
         fetch_hindi_ocr()
+    elif method == "describe_image":
+        fetch_describer()
     else:
         raise ValueError(f"nothing to fetch for method {method!r}")
 

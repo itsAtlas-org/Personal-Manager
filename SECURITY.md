@@ -138,6 +138,8 @@ This is the whole list. Nothing else leaves the machine from PM itself.
   use one, fetches model weights itself.)
 - **The model that reads Hindi in pictures**, once, when photo text recognition is installed and a photo needs
   it, from Hugging Face (`huggingface.co`). The photo stays on your computer.
+- **The model that says what a photo shows**, once, when you press its button in Settings → Search, from Hugging
+  Face (`huggingface.co`) too. It runs on your computer, and no photo leaves it.
 
 ### The AI you chose
 

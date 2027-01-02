@@ -21,6 +21,7 @@ Run: `python sidecar/test_pm_sidecar.py` (or `just sidecar-test`).
 
 import builtins
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -744,6 +745,85 @@ def _fake_fastembed(captured, builtins=_FASTEMBED_090_RERANKERS):
         "fastembed.common": common,
         "fastembed.common.model_description": desc,
     }
+
+
+@unittest.skipUnless(
+    all(importlib.util.find_spec(name) for name in ("numpy", "PIL")), "numpy/Pillow not installed"
+)
+class DescribeImageTest(unittest.TestCase):
+    """What a photo shows. The model itself is 280 MB and not here: what is around it is."""
+
+    def setUp(self):
+        # Before the tests stand in for modules: what is imported meanwhile goes with them, and
+        # numpy can't be loaded twice.
+        import numpy  # noqa: F401
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        patch = mock.patch.object(S, "_MODELS_DIR", self.folder)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(S._let_go_of_describer)
+
+    def _photo(self, name="a.png", as_format="PNG"):
+        from PIL import Image
+
+        path = os.path.join(self.folder, name)
+        Image.new("RGB", (8, 6), "red").save(path, as_format)
+        return path
+
+    def test_a_photo_is_described_and_the_model_goes_after_a_while(self):
+        seen = []
+
+        class Describer:
+            def __init__(self, folder):
+                seen.append(folder)
+
+            def describe(self, pixels):
+                seen.append(pixels.shape)
+                return "A red square."
+
+        model = types.SimpleNamespace(Describer=Describer)
+        with (
+            mock.patch.dict(sys.modules, {"pm_describe": model}),
+            mock.patch.object(S, "_describer_is_here", lambda: True),
+            mock.patch.object(S, "_DESCRIBER_STAYS", 0.2),
+        ):
+            for _ in range(2):
+                said = S.do_describe_image({"path": self._photo()})
+                self.assertEqual(said, {"opened": True, "description": "A red square."})
+            # Loaded once for the two.
+            self.assertEqual(seen, [S._describer_dir(), (6, 8, 3), (6, 8, 3)])
+            S._describer_timer.join(5)
+            self.assertIsNone(S._describer)
+            not_a_photo = self._photo("b.png", "TIFF")
+            said = S.do_describe_image({"path": not_a_photo})
+            self.assertEqual(said, {"opened": False, "description": ""})
+
+    def test_without_the_model_it_says_so(self):
+        with self.assertRaisesRegex(ValueError, "isn't here"):
+            S.do_describe_image({"path": self._photo()})
+
+    def test_a_model_that_is_not_the_pinned_one_is_refused(self):
+        def download(repo, name, revision, local_dir):
+            path = os.path.join(local_dir, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(files[name])
+            return path
+
+        files = {name: b"another" for name in S.DESCRIBER_FILES}
+        pins = {name: (len(data), hashlib.sha256(data).hexdigest()) for name, data in files.items()}
+        hub = types.SimpleNamespace(hf_hub_download=download)
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
+            self.assertRaises(ValueError, S.fetch_describer)
+            self.assertEqual(os.listdir(S._describer_dir()), [])
+            with mock.patch.object(S, "DESCRIBER_FILES", pins):
+                S.fetch_describer()
+                self.assertTrue(S._describer_is_here())
+        names = {os.path.basename(name) for name in S.DESCRIBER_FILES}
+        self.assertEqual(set(os.listdir(S._describer_dir())), names)
 
 
 class CustomModelNameTest(unittest.TestCase):

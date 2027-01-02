@@ -23,10 +23,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::db;
 use crate::error::Result;
-use crate::readers::{self, Pictures};
+use crate::readers::{self, Describing, Pictures};
 
 const SCANS_KEY: &str = "read_scans";
 const PHOTOS_KEY: &str = "read_photos";
+const DESCRIBE_KEY: &str = "describe_photos";
 const SHEET_ROWS_KEY: &str = "read_sheet_rows";
 const KEEP_KEY: &str = "keep_of_connected";
 
@@ -62,6 +63,8 @@ pub struct Choices {
     pub scans: bool,
     /// Read the text in photos that are in a connected account or a watched folder.
     pub photos: bool,
+    /// Say what a photo shows, with a model on this computer.
+    pub describe: Describing,
     /// Read the rows of a Google Sheet, and not only the names of its tabs and columns.
     pub sheet_rows: bool,
     pub keep: Keep,
@@ -72,6 +75,7 @@ impl Default for Choices {
         Self {
             scans: true,
             photos: true,
+            describe: Describing::Off,
             sheet_rows: true,
             keep: Keep::Words,
         }
@@ -84,6 +88,11 @@ impl Choices {
         Ok(Self {
             scans: db::get_bool(conn, SCANS_KEY, unset.scans)?,
             photos: db::get_bool(conn, PHOTOS_KEY, unset.photos)?,
+            describe: match db::get_setting(conn, DESCRIBE_KEY)?.as_deref() {
+                Some("new") => Describing::New,
+                Some("all") => Describing::All,
+                _ => unset.describe,
+            },
             sheet_rows: db::get_bool(conn, SHEET_ROWS_KEY, unset.sheet_rows)?,
             keep: db::get_setting(conn, KEEP_KEY)?
                 .and_then(|k| Keep::from_db(&k))
@@ -97,6 +106,12 @@ impl Choices {
         let tx = conn.unchecked_transaction()?;
         db::set_bool(&tx, SCANS_KEY, self.scans)?;
         db::set_bool(&tx, PHOTOS_KEY, self.photos)?;
+        let describe = match self.describe {
+            Describing::Off => "off",
+            Describing::New => "new",
+            Describing::All => "all",
+        };
+        db::set_setting(&tx, DESCRIBE_KEY, describe)?;
         db::set_bool(&tx, SHEET_ROWS_KEY, self.sheet_rows)?;
         db::set_setting(&tx, KEEP_KEY, self.keep.as_str())?;
         keep_no_more_than(&tx, self.keep)?;
@@ -318,6 +333,7 @@ mod tests {
     const ALL: Pictures = Pictures {
         scans: true,
         photos: true,
+        describe: Describing::Off,
     };
 
     struct Fours;
@@ -389,6 +405,7 @@ mod tests {
         let chosen = Choices {
             scans: false,
             photos: false,
+            describe: Describing::New,
             sheet_rows: false,
             keep: Keep::Text,
         };

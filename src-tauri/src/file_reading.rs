@@ -21,9 +21,10 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
+use crate::ingest::photo_description;
 use crate::kept_text::{self, Choices};
 use crate::power_saving::{self, Save};
-use crate::readers::{self, Pictures, ReadText, Reader};
+use crate::readers::{self, Describing, Pictures, ReadText, Reader};
 use crate::sidecar::SidecarManager;
 use crate::{db, drive, onedrive, AppState};
 
@@ -45,6 +46,8 @@ pub enum Scans {
 pub struct How {
     pub scans: Scans,
     pub sheet_rows: bool,
+    /// Say what a photo shows, where the model for it is here.
+    pub describe: bool,
     /// With the headings and tables of a Google Doc, and the rows of an Excel file each with the names of
     /// its columns. Without: bare text, as it is for what follows a document line by line
     /// (`commands::read_at_source`).
@@ -57,8 +60,16 @@ impl How {
         Self {
             scans: if choices.scans { Scans::All } else { Scans::No },
             sheet_rows: choices.sheet_rows,
+            describe: choices.describe != Describing::Off,
             formatted: true,
         }
+    }
+
+    /// As the index has a document PM already has, which `read_by` read. A photo from before they were
+    /// described stays without a description until the person asks for it, and one that has one keeps it.
+    pub(crate) fn keeping_the_photo(mut self, read_by: Option<&str>, choices: Choices) -> Self {
+        self.describe = choices.describe == Describing::All || readers::is_described(read_by);
+        self
     }
 
     /// Bare text, and nothing that takes long.
@@ -66,6 +77,7 @@ impl How {
         Self {
             scans: Scans::No,
             sheet_rows: false,
+            describe: false,
             formatted: false,
         }
     }
@@ -95,7 +107,7 @@ pub(crate) async fn text_of(
         .unwrap_or_default()
         .to_ascii_lowercase();
     if is_photo_ext(&ext) {
-        return Ok((photo_text(sidecar, path)?, String::new()));
+        return Ok((photo_text(sidecar, path, how.describe)?, String::new()));
     }
     if how.formatted && ext == "xlsx" {
         // One it can't read goes on to the conversion, which says why in the words the sync knows.
@@ -150,19 +162,20 @@ fn is_photo_ext(ext: &str) -> bool {
     crate::ingest::PHOTO_EXTS.contains(&ext)
 }
 
-/// What [`photo_text`] fails with when the text recognition is there and doesn't work.
-const NOT_LOOKED_AT: &str = "Text recognition did not run on this photo";
+/// What [`photo_text`] fails with when the text recognition is there and doesn't work, or the model that
+/// describes photos.
+const NOT_LOOKED_AT: &str = "PM's models did not run on this photo";
 
-/// Whether a file wasn't read because the text recognition failed on it. It is left out like one without
+/// Whether a file wasn't read because one of them failed on it. It is left out like one without
 /// text, so that one photo can't hold up its whole account, but it is looked at again.
 pub(crate) fn is_photo_not_looked_at(e: &Error) -> bool {
     e.to_string().contains(NOT_LOOKED_AT)
 }
 
-/// The text in a photo that is in a connected account or a watched folder, or `None` for one without.
-/// Nothing is made up for that one: where somebody keeps thousands of photos, a document for each with no
-/// more in it than a date would bury their documents.
-fn photo_text(sidecar: &SidecarManager, path: &Path) -> Result<Option<ReadText>> {
+/// The text in a photo that is in a connected account or a watched folder, and what it shows when the
+/// person wants that. `None` for one with neither: where somebody keeps thousands of photos, a document for
+/// each with no more in it than a date would bury their documents.
+fn photo_text(sidecar: &SidecarManager, path: &Path, describe: bool) -> Result<Option<ReadText>> {
     if !sidecar.optional_ocr_ready() {
         return Ok(None);
     }
@@ -170,8 +183,25 @@ fn photo_text(sidecar: &SidecarManager, path: &Path) -> Result<Option<ReadText>>
     if photo.width.is_some() && !photo.ocr_ran {
         return Err(Error::Other(NOT_LOOKED_AT.into()));
     }
-    Ok(crate::photos::connected_photo_markdown(&photo)
-        .and_then(|text| ReadText::of(&text, &[Reader::Photo, Reader::Ocr])))
+    let description = match describe && sidecar.describer_ready() {
+        true => match sidecar.describe_image(path) {
+            Ok(said) => Some(said),
+            Err(e) => {
+                eprintln!("file-reading: a photo wasn't described ({e})");
+                None
+            }
+        },
+        false => None,
+    };
+    let text = crate::photos::connected_photo_markdown(&photo, description.as_deref());
+    if text.is_none() && describe && description.is_none() && sidecar.describer_ready() {
+        return Err(Error::Other(NOT_LOOKED_AT.into()));
+    }
+    let by: &[Reader] = match description {
+        Some(_) => &[Reader::Photo, Reader::Ocr, Reader::Describe],
+        None => &[Reader::Photo, Reader::Ocr],
+    };
+    Ok(text.and_then(|text| ReadText::of(&text, by)))
 }
 
 /// [`text_of`] for code that runs on a thread of its own.
@@ -202,6 +232,23 @@ pub struct ReadingAgain {
     failed: HashSet<(u64, i64)>,
 }
 
+/// A document [`read_waiting`] has to look at again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Again {
+    /// At its source, from the start.
+    Connected(i64),
+    /// A photo somebody added to PM, to say what it shows.
+    Photo(i64),
+}
+
+impl Again {
+    fn id(self) -> i64 {
+        match self {
+            Self::Connected(id) | Self::Photo(id) => id,
+        }
+    }
+}
+
 pub(crate) type Slot = Mutex<ReadingAgain>;
 
 const PROGRESS_EVENT: &str = "files-read-again";
@@ -222,29 +269,52 @@ fn show(app: &AppHandle, progress: Progress) {
     let _ = app.emit(PROGRESS_EVENT, progress);
 }
 
-/// In which pictures PM reads the text now.
+/// What PM does with pictures now.
 pub(crate) fn pictures(state: &AppState) -> Result<Pictures> {
     let ready = state.sidecar.optional_ocr_ready();
     let choices = Choices::read(&*state.conn()?)?;
     Ok(Pictures {
         scans: ready && choices.scans,
         photos: ready && choices.photos,
+        describe: match state.sidecar.describer_ready() {
+            true => choices.describe,
+            false => Describing::Off,
+        },
     })
 }
 
-fn waiting(state: &AppState) -> Result<Vec<i64>> {
+fn waiting(state: &AppState) -> Result<Vec<Again>> {
     let epoch = state.store_epoch();
     let seen = pictures(state)?;
-    let ids = kept_text::to_read_again(&*state.conn()?, seen)?;
+    let conn = state.conn()?;
+    let mut all: Vec<Again> = kept_text::to_read_again(&conn, seen)?
+        .into_iter()
+        .map(Again::Connected)
+        .collect();
+    if seen.describe == Describing::All {
+        let photos = photo_description::missing(&conn)?;
+        all.extend(photos.into_iter().map(Again::Photo));
+    }
+    drop(conn);
     Ok(with(state, |again| {
-        ids.into_iter()
-            .filter(|id| !again.failed.contains(&(epoch, *id)))
-            .collect()
+        all.retain(|one| !again.failed.contains(&(epoch, one.id())));
+        all
     }))
 }
 
-/// Read every connected file again that isn't as the choices want it, one after the other, each replacing
-/// what PM had of it. One run at a time. It stops while the index is somebody else's, and the next run
+fn still_waits(state: &AppState, one: Again) -> Result<bool> {
+    let seen = pictures(state)?;
+    let conn = state.conn()?;
+    match one {
+        Again::Connected(id) => kept_text::is_to_be_read_again(&conn, id, seen),
+        Again::Photo(id) => Ok(
+            seen.describe == Describing::All && photo_description::missing(&conn)?.contains(&id)
+        ),
+    }
+}
+
+/// Read every connected file again that isn't as the choices want it, and describe the photos in PM itself
+/// when the person asked for that, one after the other, each replacing what PM had of it. One run at a time. It stops while the index is somebody else's, and the next run
 /// goes on with what is left: what was done is in the store. PM's own runs also stop while power is being
 /// saved; one the person's choices started goes on, file by file with pauses.
 pub(crate) async fn read_again(app: &AppHandle, asked_by: StartedBy) {
@@ -267,12 +337,12 @@ async fn read_waiting(app: &AppHandle, asked_by: StartedBy) -> Result<()> {
     let state = app.state::<AppState>();
     let mut done = 0;
     loop {
-        let ids = waiting(&state)?;
-        if ids.is_empty() {
+        let all = waiting(&state)?;
+        if all.is_empty() {
             return Ok(());
         }
-        let total = done + ids.len();
-        for id in ids {
+        let total = done + all.len();
+        for one in all {
             if waits() || state.index_free_soon().await.is_err() {
                 return Ok(());
             }
@@ -285,13 +355,15 @@ async fn read_waiting(app: &AppHandle, asked_by: StartedBy) -> Result<()> {
                 },
             );
             // Chosen otherwise meanwhile, or read by a sync.
-            let seen = pictures(&state)?;
-            if !kept_text::is_to_be_read_again(&*state.conn()?, id, seen)? {
+            if !still_waits(&state, one)? {
                 continue;
             }
-            let read = crate::commands::read_connected_again(app, id).await;
-            let still = kept_text::is_to_be_read_again(&*state.conn()?, id, seen)?;
-            if read.is_err() || still {
+            let id = one.id();
+            let read = match one {
+                Again::Connected(_) => crate::commands::read_connected_again(app, id).await,
+                Again::Photo(_) => crate::commands::describe_added_photo(app, id).await,
+            };
+            if read.is_err() || still_waits(&state, one)? {
                 // The reason stays out of the log: it can name the file.
                 eprintln!("file-reading: document {id} couldn't be read again");
                 let epoch = state.store_epoch();
@@ -327,14 +399,21 @@ impl NewFile<'_> {
         self.ext.is_some_and(is_photo_ext)
     }
 
-    /// This look at the file, for [`note_without_text`]: a hash, because an address can name an account.
-    /// `None` for a file that is quick to read again, or whose source doesn't say when it changes.
+    /// This look at the file, for [`note_without_text`]. `None` for a file that is quick to read again, or
+    /// whose source doesn't say when it changes.
     fn look(&self, seen: Pictures) -> Option<String> {
-        let by: &[Reader] = match self.ext {
-            _ if self.is_photo() && seen.photos => &[Reader::Photo, Reader::Ocr],
-            Some("pdf") if seen.scans => &[Reader::Convert, Reader::Ocr],
-            _ => return None,
-        };
+        match self.ext {
+            _ if self.is_photo() && seen.photos && seen.describe != Describing::Off => {
+                self.look_by(&[Reader::Photo, Reader::Ocr, Reader::Describe])
+            }
+            _ if self.is_photo() && seen.photos => self.look_by(&[Reader::Photo, Reader::Ocr]),
+            Some("pdf") if seen.scans => self.look_by(&[Reader::Convert, Reader::Ocr]),
+            _ => None,
+        }
+    }
+
+    /// A hash, because an address can name an account.
+    fn look_by(&self, by: &[Reader]) -> Option<String> {
         let look = [self.source_id, self.version?, &readers::line(by)].join("\n");
         Some(crate::ingest::hex_digest(look.as_bytes()))
     }
@@ -350,9 +429,13 @@ pub(crate) fn is_passed_over(conn: &Connection, file: &NewFile, seen: Pictures) 
     let Some(look) = file.look(seen) else {
         return Ok(false);
     };
+    // One that was looked at before photos were described is an older photo, which the person asks for.
+    let before = (file.is_photo() && seen.describe == Describing::New)
+        .then(|| file.look_by(&[Reader::Photo, Reader::Ocr]))
+        .flatten();
     Ok(conn
-        .prepare_cached("SELECT EXISTS(SELECT 1 FROM looks_without_text WHERE look = ?1)")?
-        .query_row(params![look], |r| r.get(0))?)
+        .prepare_cached("SELECT EXISTS(SELECT 1 FROM looks_without_text WHERE look IN (?1, ?2))")?
+        .query_row(params![look, before], |r| r.get(0))?)
 }
 
 /// `file` was read, and had no text.
@@ -384,9 +467,23 @@ pub(crate) fn why_without_text(
     ))
 }
 
-/// `settings` keys: the scans, and the photos, of every account were looked for since PM could read them.
+/// `settings` keys: the scans, and the photos, of every account were looked for since PM could read them,
+/// and the photos once more since the person asked for the older ones to be described.
 const SCANS_LOOKED_FOR_KEY: &str = "scans_looked_for";
 const PHOTOS_LOOKED_FOR_KEY: &str = "photos_looked_for";
+const OLDER_LOOKED_FOR_KEY: &str = "older_photos_looked_for";
+
+/// What there is to look for, and whether PM reads it now.
+fn looked_for(seen: Pictures) -> [(bool, &'static str); 3] {
+    [
+        (seen.scans, SCANS_LOOKED_FOR_KEY),
+        (seen.photos, PHOTOS_LOOKED_FOR_KEY),
+        (
+            seen.photos && seen.describe == Describing::All,
+            OLDER_LOOKED_FOR_KEY,
+        ),
+    ]
+}
 
 /// A file without text was left out of the index, so PM doesn't know it is there, and a provider only says
 /// what has changed. So once PM can read the text in scans or in photos, every account is listed from the
@@ -398,10 +495,7 @@ pub(crate) fn look_for_pictures(state: &AppState) -> Result<()> {
     let seen = pictures(state)?;
     let conn = state.conn()?;
     let mut new = false;
-    for (is_seen, key) in [
-        (seen.scans, SCANS_LOOKED_FOR_KEY),
-        (seen.photos, PHOTOS_LOOKED_FOR_KEY),
-    ] {
+    for (is_seen, key) in looked_for(seen) {
         if is_seen {
             new |= !db::get_bool(&conn, key, false)?;
         } else {
@@ -430,8 +524,9 @@ fn list_from_the_start(conn: &Connection, seen: Pictures) -> Result<()> {
             _ => onedrive::clear_cursor(&tx, email)?,
         }
     }
-    db::set_bool(&tx, SCANS_LOOKED_FOR_KEY, seen.scans)?;
-    db::set_bool(&tx, PHOTOS_LOOKED_FOR_KEY, seen.photos)?;
+    for (is_seen, key) in looked_for(seen) {
+        db::set_bool(&tx, key, is_seen)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -444,10 +539,12 @@ mod tests {
     const SCANS: Pictures = Pictures {
         scans: true,
         photos: false,
+        describe: Describing::Off,
     };
     const ALL: Pictures = Pictures {
         scans: true,
         photos: true,
+        describe: Describing::Off,
     };
 
     #[test]
@@ -517,7 +614,7 @@ mod tests {
         // Without scans a PDF is read the quick way, and what that gives isn't noted.
         let none = Pictures {
             scans: false,
-            photos: false,
+            ..SCANS
         };
         note_without_text(&conn, &file("pdf", Some("v3")), none).unwrap();
         assert!(!passes(&file("pdf", Some("v3")), ALL));
@@ -534,6 +631,27 @@ mod tests {
             .collect::<std::result::Result<_, _>>()
             .unwrap();
         assert!(!kept.is_empty() && kept.iter().all(|k| !k.contains("example")));
+    }
+
+    #[test]
+    fn a_photo_looked_at_before_is_described_only_when_that_was_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = db::open(&dir.path().join("t.sqlite"), KEY).unwrap();
+        let photo = |source_id| NewFile {
+            source_id,
+            ext: Some("jpg"),
+            version: Some("v1"),
+        };
+        let with = |describe| Pictures { describe, ..ALL };
+        let passes = |id, describe| is_passed_over(&conn, &photo(id), with(describe)).unwrap();
+        note_without_text(&conn, &photo("older"), ALL).unwrap();
+        assert!(passes("older", Describing::New) && !passes("older", Describing::All));
+        for describe in [Describing::New, Describing::All] {
+            assert!(!passes("new", describe));
+        }
+        // The model had nothing to say about it.
+        note_without_text(&conn, &photo("older"), with(Describing::All)).unwrap();
+        assert!(passes("older", Describing::All));
     }
 
     #[test]
@@ -592,9 +710,9 @@ mod tests {
             .unwrap();
         }
         let ids = waiting(&state).unwrap();
-        assert_eq!(ids.len(), 1);
+        assert!(matches!(ids[..], [Again::Connected(_)]));
         let epoch = state.store_epoch();
-        with(&state, |again| again.failed.insert((epoch, ids[0])));
+        with(&state, |again| again.failed.insert((epoch, ids[0].id())));
         assert!(waiting(&state).unwrap().is_empty());
         try_all_again(&state);
         assert_eq!(waiting(&state).unwrap(), ids);

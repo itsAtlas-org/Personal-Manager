@@ -706,6 +706,17 @@ const OPTIONAL_OCR_COMPONENT: OptionalComponent = OptionalComponent {
 /// Shared with the Storage tab, which counts it on the OCR row.
 pub(crate) const OCR_WEIGHTS_DIR: &str = "rapidocr";
 
+/// The folder under `runtime/models` of the model that describes photos, and its files as they are when
+/// they are whole (pm_sidecar.py `DESCRIBER_FILES`, which has their hashes too).
+pub(crate) const DESCRIBER_DIR: &str = "describer";
+const DESCRIBER_FILES: [(&str, u64); 5] = [
+    ("tokenizer.json", 2_297_961),
+    ("embed_tokens_int8.onnx", 39_390_433),
+    ("encoder_model_int8.onnx", 43_651_493),
+    ("vision_encoder_int8.onnx", 93_746_478),
+    ("decoder_model_merged_int8.onnx", 98_177_697),
+];
+
 /// Every optional component, so a caller that must treat them all alike can't miss one. `provision`
 /// is the reason this exists: a venv rebuild removes their markers along with the venv, and each new
 /// component would otherwise need remembering there too.
@@ -2146,6 +2157,86 @@ impl SidecarManager {
             width: dim_opt(&result["width"]),
             height: dim_opt(&result["height"]),
         })
+    }
+
+    /// What a photo shows, in a few English sentences by a model on this computer (`pm_describe.py`).
+    /// Some seconds a photo. Untrusted, as the text in a picture is: indexed, never executed.
+    pub fn describe_image(&self, path: &Path) -> Result<String> {
+        guard_input_size(path)?;
+        let result = self.request("describe_image", json!({ "path": path.to_string_lossy() }))?;
+        if result["opened"].as_bool() != Some(true) {
+            return Err(Error::Other("PM can't open this photo".into()));
+        }
+        Ok(result["description"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string())
+    }
+
+    /// The folder of the model [`Self::describe_image`] asks, and what is in it in bytes. A real folder
+    /// only, as [`Self::remove_describer`] requires.
+    pub fn describer_size(&self) -> u64 {
+        let Some(models) = self.paths.models_dir() else {
+            return 0;
+        };
+        let folder = models.join(DESCRIBER_DIR);
+        if real_dir(&models) && real_dir(&folder) {
+            crate::components::dir_size(&folder)
+        } else {
+            0
+        }
+    }
+
+    /// Whether that model is here, whole. Cheap enough to be asked for each photo.
+    pub fn describer_ready(&self) -> bool {
+        self.paths.models_dir().is_some_and(|models| {
+            DESCRIBER_FILES.iter().all(|(name, size)| {
+                std::fs::metadata(models.join(DESCRIBER_DIR).join(name))
+                    .is_ok_and(|m| m.len() == *size)
+            })
+        })
+    }
+
+    /// Empty files of the right sizes in that model's place, which take no room.
+    #[cfg(test)]
+    pub(crate) fn pretend_describer(&self) {
+        let folder = self.paths.models_dir().unwrap().join(DESCRIBER_DIR);
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, size) in DESCRIBER_FILES {
+            let file = std::fs::File::create(folder.join(name)).unwrap();
+            file.set_len(size).unwrap();
+        }
+    }
+
+    /// Fetch that model. The fetcher says nothing until it is done, so how far it is is read off the
+    /// folder it writes to.
+    pub fn install_describer(&self, on_progress: impl Fn(f32) + Send + 'static) -> Result<()> {
+        if self.describer_ready() {
+            return Ok(());
+        }
+        self.ensure_installed()?;
+        let whole: u64 = DESCRIBER_FILES.iter().map(|(_, size)| size).sum();
+        let folder = self.paths.models_dir().map(|m| m.join(DESCRIBER_DIR));
+        let (done, is_done) = std::sync::mpsc::channel::<()>();
+        let watch = std::thread::spawn(move || {
+            let every = std::time::Duration::from_millis(500);
+            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = is_done.recv_timeout(every)
+            {
+                let here = folder.as_deref().map_or(0, crate::components::dir_size);
+                on_progress((here as f32 / whole as f32).min(0.99));
+            }
+        });
+        let fetched = self.fetch_model("describe_image", &Value::Null);
+        drop(done);
+        let _ = watch.join();
+        fetched
+    }
+
+    /// Delete that model. The worker goes first: it may have it open.
+    pub fn remove_describer(&self) -> Result<()> {
+        let _install = self.install.lock().unwrap();
+        self.stop_worker();
+        self.remove_component_weights(DESCRIBER_DIR)
     }
 
     /// A request that recognises text in a picture. Where most of it was hard to read and the model for

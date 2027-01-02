@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.498.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can say what a photo shows, with a model on this computer, so you can search for it. Turn it on in Settings, Search.",
+    ],
+  },
+  {
     version: "3.497.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -525,7 +525,9 @@ release remain the open post-v1 work.
   (OCR) and `analyze_spreadsheet`. Photo OCR is an optional component with its own lock
   (`sidecar.rs` `OptionalComponent`), installed on demand. `pm_ocr.py` reads the text in a picture
   with PaddleOCR's models, out of rapidocr's package: that package's own code never runs, as it needs
-  OpenCV (#1730). `test_pm_ocr.py` measures it on `sidecar/pictures/`. The Document Map mod works out its
+  OpenCV (#1730). `test_pm_ocr.py` measures it on `sidecar/pictures/`. `pm_describe.py` (`describe_image`) says what a
+  photo shows with Florence-2, 280 MB and only where somebody asked for it: off at first, and a photo never
+  leaves the computer for it (#1704). The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
   `sidecar/pm_view.py` (`view`, `view_pages`) reads a file once more with its formatting, for the reader

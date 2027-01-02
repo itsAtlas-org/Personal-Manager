@@ -3759,6 +3759,9 @@ export const destroyMeetingPill = () => invoke<void>("destroy_meeting_pill");
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */
 export const installOptionalOcr = () => invoke<void>("install_optional_ocr");
 
+/** Download the model that says what a photo shows; its progress is `onDescriberInstall`'s. */
+export const installPhotoDescriber = () => invoke<void>("install_photo_describer");
+
 /** Inventory the large on-device components (venv, OCR stack, search model). */
 export const listStorageComponents = () => invoke<StorageReport>("list_storage_components");
 
@@ -3770,7 +3773,7 @@ export const removeStorageComponent = (id: string) =>
  *  channel shape for the optional downloads (OCR, and the macOS Python fetch); the thin
  *  `on*Install` aliases below name each channel for their callers. */
 export const onInstallProgress = (
-  component: "python" | "ocr",
+  component: "python" | "ocr" | "describer",
   handler: (e: InstallProgressEvent) => void,
 ): Promise<UnlistenFn> =>
   listen<InstallProgressEvent>(`${component}://install`, (e) => handler(e.payload));
@@ -3778,6 +3781,11 @@ export const onInstallProgress = (
 /** Subscribe to the optional OCR download's progress (fires from whichever view triggered it). */
 export const onOcrInstall = (handler: (e: InstallProgressEvent) => void): Promise<UnlistenFn> =>
   onInstallProgress("ocr", handler);
+
+/** Subscribe to the download of the model that describes photos. */
+export const onDescriberInstall = (
+  handler: (e: InstallProgressEvent) => void,
+): Promise<UnlistenFn> => onInstallProgress("describer", handler);
 
 /** Subscribe to the macOS interpreter download's progress (fires during first-run setup when PM has
  *  to download Python because none was found on the machine). */

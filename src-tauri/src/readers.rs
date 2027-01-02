@@ -9,6 +9,8 @@
 //! I-03). No line means that PM doesn't know: the document is from before this was noted, or its text didn't
 //! come out of a file, or a person has changed it since.
 
+use serde::{Deserialize, Serialize};
+
 /// One way PM makes text out of a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reader {
@@ -24,16 +26,19 @@ pub(crate) enum Reader {
     Plain,
     /// What a photo says about itself: its date, its place, its size.
     Photo,
+    /// The model that says what a photo shows (`sidecar/pm_describe.py`).
+    Describe,
 }
 
 impl Reader {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Convert,
         Self::Ocr,
         Self::Rows,
         Self::Google,
         Self::Plain,
         Self::Photo,
+        Self::Describe,
     ];
 
     /// What is stored. Never changes.
@@ -45,6 +50,7 @@ impl Reader {
             Self::Google => "google",
             Self::Plain => "plain",
             Self::Photo => "photo",
+            Self::Describe => "describe",
         }
     }
 
@@ -52,7 +58,13 @@ impl Reader {
     /// file it took part in again, once, so not for a newer package that reads the same.
     fn version(self) -> u32 {
         match self {
-            Self::Convert | Self::Ocr | Self::Rows | Self::Google | Self::Plain | Self::Photo => 1,
+            Self::Convert
+            | Self::Ocr
+            | Self::Rows
+            | Self::Google
+            | Self::Plain
+            | Self::Photo
+            | Self::Describe => 1,
         }
     }
 }
@@ -85,16 +97,31 @@ pub(crate) fn line(by: &[Reader]) -> String {
     each.join(", ")
 }
 
-/// In which pictures the text can be read, and is wanted: both are `false` without text recognition.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Pictures {
-    /// The scanned pages of a PDF.
-    pub scans: bool,
-    pub photos: bool,
+/// Which photos PM says what they show of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Describing {
+    #[default]
+    Off,
+    /// The ones PM sees for the first time.
+    New,
+    /// Those it already had too.
+    All,
 }
 
-/// Whether a reader that took part has got better since. A file whose pictures aren't `seen` now is not
-/// "better read" by reading it again, it would lose that text.
+/// What PM can do with pictures now, and is wanted to: nothing without text recognition, and no
+/// description without the model for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Pictures {
+    /// Read the scanned pages of a PDF.
+    pub scans: bool,
+    /// Read the text in photos.
+    pub photos: bool,
+    pub describe: Describing,
+}
+
+/// Whether a reader that took part has got better since, or a photo is to be described that isn't. A file
+/// whose pictures aren't `seen` now is not "better read" by reading it again, it would lose that text.
 pub(crate) fn has_got_better(read_by: Option<&str>, seen: Pictures) -> bool {
     has_got_better_than(read_by, seen, Reader::version)
 }
@@ -102,6 +129,21 @@ pub(crate) fn has_got_better(read_by: Option<&str>, seen: Pictures) -> bool {
 /// Whether text recognition took part.
 pub(crate) fn took_ocr(read_by: Option<&str>) -> bool {
     took_part(&parts(read_by), Reader::Ocr)
+}
+
+/// Whether the photo was described.
+pub(crate) fn is_described(read_by: Option<&str>) -> bool {
+    took_part(&parts(read_by), Reader::Describe)
+}
+
+/// [`line`] with the model that describes photos added to it. It may be the only one, in a photo from
+/// before PM noted who read a file.
+pub(crate) fn with_describe(read_by: Option<&str>) -> String {
+    let new = line(&[Reader::Describe]);
+    match read_by.map(str::trim) {
+        None | Some("") => new,
+        Some(was) => format!("{was}, {new}"),
+    }
 }
 
 fn took_part(parts: &[(Reader, u32)], reader: Reader) -> bool {
@@ -132,8 +174,14 @@ fn has_got_better_than(
     } else {
         seen.scans
     };
-    if took_part(&parts, Reader::Ocr) && !is_seen {
+    let described = took_part(&parts, Reader::Describe);
+    if (took_part(&parts, Reader::Ocr) && !is_seen)
+        || (described && seen.describe == Describing::Off)
+    {
         return false;
+    }
+    if took_part(&parts, Reader::Photo) && !described && seen.describe == Describing::All {
+        return true;
     }
     parts.iter().any(|(reader, was)| *was < version(*reader))
 }
@@ -153,7 +201,11 @@ mod tests {
     #[test]
     fn only_what_a_better_reader_read_is_read_again() {
         let now = |r: Reader| if r == Reader::Ocr { 2 } else { 1 };
-        let seen = |scans, photos| Pictures { scans, photos };
+        let seen = |scans, photos| Pictures {
+            scans,
+            photos,
+            describe: Describing::Off,
+        };
         let better = |by: &str, all| has_got_better_than(Some(by), seen(all, all), now);
         assert!(better("convert 1, ocr 1", true));
         assert!(better("photo 1, ocr 1", true));
@@ -169,6 +221,48 @@ mod tests {
             assert!(!better(other, true), "{other}");
         }
         assert!(!has_got_better_than(None, seen(true, true), now));
+    }
+
+    #[test]
+    fn an_older_photo_is_read_again_to_be_described_only_when_that_was_asked_for() {
+        let again = |by: &str, photos, describe| {
+            let seen = Pictures {
+                scans: true,
+                photos,
+                describe,
+            };
+            has_got_better(Some(by), seen)
+        };
+        let (read, described) = ("photo 1, ocr 1", "photo 1, ocr 1, describe 1");
+        assert!(again(read, true, Describing::All));
+        assert!(!again(read, true, Describing::New));
+        // Without the text recognition it would lose its text.
+        assert!(!again(read, false, Describing::All));
+        assert!(!again(described, true, Describing::All));
+        assert!(!again("convert 1, ocr 1", true, Describing::All));
+        // A better text recognition, while the photo would lose its description.
+        let now = |r: Reader| if r == Reader::Ocr { 2 } else { 1 };
+        for (describe, is_better) in [(Describing::Off, false), (Describing::New, true)] {
+            let seen = Pictures {
+                scans: true,
+                photos: true,
+                describe,
+            };
+            assert_eq!(has_got_better_than(Some(described), seen, now), is_better);
+        }
+    }
+
+    #[test]
+    fn a_description_is_added_to_who_read_the_photo() {
+        assert_eq!(
+            with_describe(Some("photo 1, ocr 1")),
+            "photo 1, ocr 1, describe 1"
+        );
+        for unknown in [None, Some("")] {
+            assert_eq!(with_describe(unknown), "describe 1");
+            assert!(!is_described(unknown));
+        }
+        assert!(is_described(Some("describe 1")));
     }
 
     #[test]

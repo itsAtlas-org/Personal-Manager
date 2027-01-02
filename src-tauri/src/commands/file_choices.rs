@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::connector_sync::StartedBy;
 use crate::error::Result;
 use crate::kept_text::{self, Choices};
+use crate::readers::Describing;
 use crate::{connector_schedule, file_reading, AppState};
 
 #[derive(Serialize)]
@@ -20,6 +21,8 @@ pub struct FileChoices {
     pub found: [[[u8; 3]; 2]; 2],
     /// Scans and photos are read by the photo text recognition, which is downloaded by itself.
     pub can_read_scans: bool,
+    /// The model that says what a photo shows is here.
+    pub can_describe: bool,
     pub connected_files: i64,
     pub reading_again: file_reading::Progress,
 }
@@ -27,6 +30,7 @@ pub struct FileChoices {
 #[tauri::command]
 pub fn file_choices(state: State<'_, AppState>) -> Result<FileChoices> {
     let can_read_scans = state.sidecar.optional_ocr_ready();
+    let can_describe = state.sidecar.describer_ready();
     let reading_again = file_reading::progress(&state);
     let conn = state.conn()?;
     Ok(FileChoices {
@@ -34,6 +38,7 @@ pub fn file_choices(state: State<'_, AppState>) -> Result<FileChoices> {
         unset: Choices::default(),
         found: kept_text::estimates(),
         can_read_scans,
+        can_describe,
         connected_files: conn.query_row(
             "SELECT count(*) FROM documents WHERE source_type = 'index_only'",
             [],
@@ -44,7 +49,8 @@ pub fn file_choices(state: State<'_, AppState>) -> Result<FileChoices> {
 }
 
 /// Store the choices. What is no longer to be kept goes at once; what has to be read again for them is
-/// read in the background, and where scans or photos were switched on PM looks for them too.
+/// read in the background, and where scans or photos were switched on, or the older photos are to be
+/// described, PM looks for them too.
 #[tauri::command]
 pub async fn set_file_choices(app: AppHandle, choices: Choices) -> Result<()> {
     let app2 = app.clone();
@@ -54,7 +60,10 @@ pub async fn set_file_choices(app: AppHandle, choices: Choices) -> Result<()> {
             let conn = state.conn()?;
             let before = Choices::read(&conn)?;
             choices.write(&conn)?;
-            Ok((choices.scans && !before.scans) || (choices.photos && !before.photos))
+            let older = |c: &Choices| c.describe == Describing::All;
+            Ok((choices.scans && !before.scans)
+                || (choices.photos && !before.photos)
+                || (older(&choices) && !older(&before)))
         })
         .await?;
     file_reading::try_all_again(&app.state::<AppState>());

@@ -323,10 +323,15 @@ export interface DirectProvidersState {
 /** What PM keeps of a connected file beside its search index and summary (Rust `kept_text::Keep`). */
 export type KeepOfFiles = "nothing" | "words" | "text";
 
+/** Which photos PM says what they show of: none, the ones it sees for the first time, or those it already
+ *  had too (Rust `readers::Describing`). */
+export type DescribingPhotos = "off" | "new" | "all";
+
 /** How PM reads files, and what it keeps of the connected ones (Rust `kept_text::Choices`). */
 export interface FileReadingChoices {
   scans: boolean;
   photos: boolean;
+  describe: DescribingPhotos;
   sheet_rows: boolean;
   keep: KeepOfFiles;
 }
@@ -345,6 +350,8 @@ export interface FileChoices {
   unset: FileReadingChoices;
   found: number[][][];
   can_read_scans: boolean;
+  /** The model that describes photos is on this computer. */
+  can_describe: boolean;
   connected_files: number;
   reading_again: ReadingAgain;
 }
