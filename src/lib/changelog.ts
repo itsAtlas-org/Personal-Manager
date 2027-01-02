@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.512.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The calendar can colour your days by mood, in Month and Year. Turn it on in Options.",
+    ],
+  },
+  {
     version: "3.511.0-alpha",
     date: "2027-01-01",
     highlights: [

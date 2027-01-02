@@ -271,6 +271,14 @@ pub fn health_files(app: AppHandle) -> Result<Vec<store::Held>> {
     Ok(held.into_iter().filter(|h| h.kind.is_file()).collect())
 }
 
+/// Each day with a mood and the average of them, to colour the days of the calendar. The pop-out calendar asks too.
+#[tauri::command]
+pub fn mood_days(app: AppHandle) -> Result<Vec<moods::DayMood>> {
+    let state = app.state::<AppState>();
+    let days = moods::by_day(&*state.conn()?);
+    days
+}
+
 /// Everything from one service's files out of PM, and the files PM kept of it. The person's own stay where they
 /// are.
 #[tauri::command]

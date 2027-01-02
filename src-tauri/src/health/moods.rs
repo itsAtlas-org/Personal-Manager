@@ -309,6 +309,26 @@ pub fn count(conn: &Connection, source: &str) -> Result<(i64, Option<String>, Op
     )?)
 }
 
+/// A day and the average of its steps.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DayMood {
+    pub day: String,
+    pub average: f64,
+}
+
+/// Every day with a mood, the first one first. For the calendar, which needs nothing else of them.
+pub fn by_day(conn: &Connection) -> Result<Vec<DayMood>> {
+    let mut stmt =
+        conn.prepare("SELECT day, avg(step) FROM mood_entries GROUP BY day ORDER BY day")?;
+    let rows = stmt.query_map([], |r| {
+        Ok(DayMood {
+            day: r.get(0)?,
+            average: r.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
 /// An entry as it is shown.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Felt {

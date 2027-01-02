@@ -2987,7 +2987,9 @@ PM keeps steps, sleep, workouts, a few body figures and the moods of an app that
   no other device does. They are never documents, so no search and no chat finds one. The assistant sees them on a yes
   of their own (`HealthYes::moods`), which only the yes to the figures makes possible and which goes with it. Then
   `assistant/mood_found.rs` tells the same readers the name, the step and the activities, for a question about them in
-  Focus and nothing else, and never what the person wrote. They are in every backup and in the export. PM gives no score for how
+  Focus and nothing else, and never what the person wrote. The Calendar tab colours its
+  days by the average of their moods once that is ticked in it, and gets a day and its average, nothing else
+  (`moods::by_day`). They are in every backup and in the export. PM gives no score for how
   steady somebody's mood is, uses no medical words for it and scolds nobody.
 - **PM only reads Google Health.** `health/google.rs` talks to one host, `health.googleapis.com`: `GET`s, and
   `dailyRollUp`, a question that needs a body. It signs in under a key of its own
