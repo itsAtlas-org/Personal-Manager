@@ -446,7 +446,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-health-files": {
     title: say("Health files"),
     body: say(
-      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, notes and journals. Choose a newer export later to add what is new; nothing counts twice. Tick Keep the files in PM too and PM keeps the export itself, always encrypted, which makes your backups larger; you can save it as a file again or delete it. Remove takes away what PM has from one service's files, and the ones PM keeps; your own files stay where they are.",
+      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures, and your moods from Daylio. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, and notes and journals other than Daylio's. For Daylio it asks once which of five steps each of your moods is. Choose a newer export later to add what is new; nothing counts twice. Tick Keep the files in PM too and PM keeps the export itself, always encrypted, which makes your backups larger; you can save it as a file again or delete it. Remove takes away what PM has from one service's files, and the ones PM keeps; your own files stay where they are.",
     ),
   },
   "settings-outlook-mail": {

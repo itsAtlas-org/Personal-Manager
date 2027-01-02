@@ -371,6 +371,10 @@ const TABLES: &[(Table, &[&str])] = &[
         Left("the files the person's health figures came from, as they were"),
         &["health_files"],
     ),
+    (
+        Left("moods: nobody has said yes to that yet, and it will be a yes of its own (I-51)"),
+        &["mood_entries", "mood_names"],
+    ),
 ];
 
 #[test]

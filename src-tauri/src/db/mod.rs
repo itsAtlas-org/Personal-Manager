@@ -1706,6 +1706,8 @@ mod tests {
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
+             DROP TABLE mood_entries; \
+             DROP TABLE mood_names; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \
              DROP TABLE health_sources; \
@@ -2016,6 +2018,8 @@ mod tests {
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
+             DROP TABLE mood_entries; \
+             DROP TABLE mood_names; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \
              DROP TABLE health_sources; \

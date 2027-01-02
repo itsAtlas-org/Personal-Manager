@@ -521,9 +521,10 @@ back at Google when nothing else in PM uses that account.
 
 ### Health files
 
-An export you downloaded from Strava, Whoop, Google Fit or Fitbit is read on this computer, when
+An export you downloaded from Strava, Whoop, Google Fit, Fitbit or Daylio is read on this computer, when
 you choose it. PM sends nothing anywhere for it and keeps its workouts, sleeps and day figures, encrypted, after you
-press **Add to PM**. Routes, notes and Whoop's journal are left out. Of the file itself PM makes no copy, unless you
+press **Add to PM**. Routes, notes and Whoop's journal are left out. From Daylio PM takes the moods with their
+activities and notes, and nothing in PM hands those on: no AI model, no mod and no search gets them. Of the file itself PM makes no copy, unless you
 tick **Keep the files in PM too**. Such a file is whole, with the routes and notes that are in it. It lies beside the
 store, encrypted with a key of its own that is only in the store, also when your vault isn't encrypted. It is in every
 encrypted backup, because it may be the last one you have, and in no export. You can save it as an ordinary file or

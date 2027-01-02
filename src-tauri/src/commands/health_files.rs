@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Health from files in Settings › Connectors: see what a Strava, Whoop, Google Fit or Fitbit export holds,
+//! Health from files in Settings › Connectors: see what a Strava, Whoop, Google Fit, Fitbit or Daylio export holds,
 //! keep it, take it out again. The reading is [`crate::health::files`]'.
 //!
 //! Choosing files only reads them: the person sees what is in them before anything is kept. PM holds nothing
@@ -19,6 +19,7 @@ use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::health::files::{self, Found, Trouble, Useful};
 use crate::health::kept::{self, KeptFile};
+use crate::health::moods::{self, Named, Step};
 use crate::health::store::{self, Source, SourceKind, Taken};
 use crate::health::{reading, Kind};
 use crate::{paths, AppState};
@@ -33,13 +34,16 @@ pub struct HealthFile {
     pub sleeps: usize,
     pub workouts: usize,
     pub days: usize,
+    pub moods: usize,
+    /// The moods in it, and which of the five steps each is.
+    pub mood_names: Vec<Named>,
     pub first: Option<NaiveDate>,
     pub last: Option<NaiveDate>,
     pub taken: Taken,
     pub unread: usize,
 }
 
-fn about(found: &Found, taken: Taken) -> HealthFile {
+fn about(found: &Found, mood_names: Vec<Named>, taken: Taken) -> HealthFile {
     let count = |kind: Kind| {
         let of_kind = |r: &&crate::health::Record| r.what.kind() == kind;
         found.batch.records.iter().filter(of_kind).count()
@@ -47,13 +51,16 @@ fn about(found: &Found, taken: Taken) -> HealthFile {
     let days: HashSet<NaiveDate> = found.batch.days.iter().map(|d| d.day).collect();
     let all = || {
         let records = found.batch.records.iter().filter_map(|r| r.day());
-        days.iter().copied().chain(records)
+        let moods = found.moods.iter().map(|m| m.day);
+        days.iter().copied().chain(records).chain(moods)
     };
     HealthFile {
         kind: found.kind,
         sleeps: count(Kind::Sleep),
         workouts: count(Kind::Workout),
         days: days.len(),
+        moods: found.moods.len(),
+        mood_names,
         first: all().min(),
         last: all().max(),
         taken,
@@ -87,25 +94,57 @@ pub async fn preview_health_files(
     let conn = state.conn()?;
     found
         .iter()
-        .map(|f| Ok(about(f, would_take(&conn, f)?)))
+        .map(|f| {
+            let names = moods::names(&conn, &Source::only(f.kind), &f.moods)?;
+            Ok(about(f, names, would_take(&conn, f)?))
+        })
         .collect()
 }
 
 /// What keeping it would change: done, counted, and undone again.
 fn would_take(conn: &rusqlite::Connection, found: &Found) -> Result<Taken> {
     let tx = conn.unchecked_transaction()?;
-    let taken = store::take_in(&tx, &Source::only(found.kind), &found.batch, 0)?;
+    let taken = take_one(&tx, found, &unknown(&tx, found)?, 0)?;
     tx.rollback()?;
     Ok(taken)
 }
 
-/// Keep what the files hold, and with `keep_files` the files themselves too.
+/// Any step for the moods nobody has said one of, for a look that keeps nothing.
+fn unknown(conn: &rusqlite::Connection, found: &Found) -> Result<Vec<Step>> {
+    let names = moods::names(conn, &Source::only(found.kind), &found.moods)?;
+    Ok(names
+        .into_iter()
+        .filter(|n| n.step.is_none())
+        .map(|n| Step {
+            name: n.name,
+            step: moods::LOWEST,
+        })
+        .collect())
+}
+
+/// Keep what was found, inside the caller's transaction. `steps` is what the person just said of their moods.
+fn take_one(
+    tx: &rusqlite::Transaction<'_>,
+    found: &Found,
+    steps: &[Step],
+    now: i64,
+) -> Result<Taken> {
+    let source = Source::only(found.kind);
+    if !found.kind.is_moods() {
+        return store::take_in(tx, &source, &found.batch, now);
+    }
+    let steps = moods::steps(tx, &source, &found.moods, steps)?.ok_or_else(moods::not_said)?;
+    moods::take_in(tx, &source, &found.moods, &steps, now)
+}
+
+/// Keep what the files hold, and with `keep_files` the files themselves too. `moods` says which step each mood is.
 #[tauri::command]
 pub async fn import_health_files(
     window: tauri::Window,
     app: AppHandle,
     paths: Vec<String>,
     keep_files: bool,
+    moods: Vec<Step>,
 ) -> Result<Vec<HealthFile>> {
     require_main_window(&window)?;
     require_vault_owner(&app)?;
@@ -113,7 +152,7 @@ pub async fn import_health_files(
     let epoch = state.store_epoch();
     let (found, useful) = open(paths).await?;
     let now = chrono::Utc::now().timestamp();
-    let taken = take(&state, epoch, &found, now);
+    let taken = take(&state, epoch, &found, &moods, now);
     reading::announce(&app);
     let taken = taken?;
     if keep_files {
@@ -140,14 +179,23 @@ pub async fn import_health_files(
     Ok(taken)
 }
 
-fn take(state: &AppState, epoch: u64, found: &[Found], now: i64) -> Result<Vec<HealthFile>> {
+fn take(
+    state: &AppState,
+    epoch: u64,
+    found: &[Found],
+    steps: &[Step],
+    now: i64,
+) -> Result<Vec<HealthFile>> {
     let conn = state.conn()?;
     state.check_same_vault(epoch)?;
     found
         .iter()
         .map(|f| {
-            let taken = store::take(&conn, &Source::only(f.kind), &f.batch, now)?;
-            Ok(about(f, taken))
+            let tx = conn.unchecked_transaction()?;
+            let taken = take_one(&tx, f, steps, now)?;
+            let names = moods::names(&tx, &Source::only(f.kind), &f.moods)?;
+            tx.commit()?;
+            Ok(about(f, names, taken))
         })
         .collect()
 }
@@ -176,7 +224,7 @@ pub async fn read_kept_health_file(
         let data_dir = paths::data_dir(&worker)?;
         let (name, bytes) = kept::read(|| state.conn(), &data_dir, &id)?;
         let found = files::open_held(&name, &bytes, &files::here).map_err(in_words)?;
-        take(&state, epoch, &found, chrono::Utc::now().timestamp())
+        take(&state, epoch, &found, &[], chrono::Utc::now().timestamp())
     })
     .await?;
     reading::announce(&app);
@@ -245,6 +293,7 @@ pub fn remove_health_files(window: tauri::Window, app: AppHandle, kind: SourceKi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::health::moods::Entry;
     use crate::health::store_testing::{day, empty_store, run};
     use crate::health::{Batch, DayFigure, Figure};
 
@@ -265,9 +314,10 @@ mod tests {
                 }],
                 ..Batch::default()
             },
+            moods: Vec::new(),
             unread: 3,
         };
-        let look = about(&found, would_take(&conn, &found).unwrap());
+        let look = about(&found, Vec::new(), would_take(&conn, &found).unwrap());
         assert_eq!((look.workouts, look.sleeps, look.days), (2, 0, 1));
         assert_eq!((look.taken.new, look.unread), (2, 3));
         assert_eq!(look.first, Some(day("2023-01-02")));
@@ -281,5 +331,52 @@ mod tests {
         store::take(&conn, &source, &found.batch, 5).unwrap();
         assert!(would_take(&conn, &found).unwrap().is_nothing());
         assert_eq!(store::held(&conn).unwrap()[0].read_at, Some(5));
+    }
+
+    fn mood(day_: &str, name: &str) -> Entry {
+        Entry {
+            day: day(day_),
+            time: Some("21:30".into()),
+            name: name.into(),
+            activities: vec!["reading".into()],
+            title: None,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn moods_wait_until_each_is_a_step() {
+        let (_dir, conn) = empty_store();
+        let found = Found {
+            kind: SourceKind::Daylio,
+            batch: Batch::default(),
+            moods: vec![mood("2026-05-02", "sparkly"), mood("2026-05-01", "good")],
+            unread: 0,
+        };
+        let taken = would_take(&conn, &found).unwrap();
+        let names = moods::names(&conn, &Source::only(found.kind), &found.moods).unwrap();
+        let look = about(&found, names, taken);
+        assert_eq!((look.moods, look.taken.new), (2, 2));
+        assert_eq!(look.first, Some(day("2026-05-01")));
+        let steps: Vec<_> = look.mood_names.iter().map(|n| (n.step, n.said)).collect();
+        assert_eq!(steps, [(None, false), (Some(4), false)]);
+        assert!(store::held(&conn).unwrap().is_empty());
+
+        let keep = |said: &[Step]| {
+            let tx = conn.unchecked_transaction().unwrap();
+            let taken = take_one(&tx, &found, said, 7)?;
+            tx.commit()?;
+            Ok::<_, Error>(taken)
+        };
+        assert!(keep(&[]).is_err());
+        assert!(store::held(&conn).unwrap().is_empty());
+        let said = Step {
+            name: "sparkly".into(),
+            step: 5,
+        };
+        assert_eq!(keep(&[said]).unwrap().new, 2);
+        assert!(keep(&[]).unwrap().is_nothing(), "the answer is remembered");
+        let held = store::held(&conn).unwrap().remove(0);
+        assert_eq!((held.moods, held.days, held.read_at), (2, 0, Some(7)));
     }
 }

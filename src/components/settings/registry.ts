@@ -596,9 +596,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.healthFiles,
             label: say("Health files"),
-            hint: say("From Strava, Whoop, Fitbit and Google Fit"),
+            hint: say("From Strava, Whoop, Fitbit, Google Fit and Daylio"),
             keywords: sayToFind(
-              "health strava whoop fitbit google fit takeout export import file zip csv steps sleep workouts",
+              "health strava whoop fitbit google fit takeout export import file zip csv steps sleep workouts daylio mood moods diary",
             ),
             by: "company",
           },
