@@ -65,7 +65,7 @@ pub(super) struct Source {
 }
 
 /// Every kind, in the order PM says how much there is of each.
-pub(super) const EVERY: [Kind; 24] = [
+pub(super) const EVERY: [Kind; 25] = [
     Kind::Calendar,
     Kind::Tasks,
     Kind::Projects,
