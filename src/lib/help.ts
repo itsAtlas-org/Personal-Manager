@@ -1419,7 +1419,7 @@ export const HELP: Record<string, HelpEntry> = {
   "chat-thinking-toggle": {
     title: say("Thinking"),
     body: say(
-      "Shows what your own model thinks before answering, in a fold over the reply. On Ollama (0.12.5 or newer), turning it on makes the model think first, so replies take longer: close to a minute with gemma 4. On LM Studio and llama-server your server decides whether it thinks; this only shows or hides it. PM skips thinking in background work where it can, though LM Studio and llama-server do as your server is set up. The thinking isn't saved: it's gone when you restart PM and never reaches your vault, summaries or search.",
+      "Shows what your own model thinks before answering, in a fold over the reply. On Ollama (0.12.5 or newer), turning it on makes the model think first, so replies take longer: close to a minute with gemma 4. On LM Studio and llama-server your server decides whether it thinks; this only shows or hides it. A llama-server started with --reasoning-budget 0, as in PM's command, never thinks. PM skips thinking in background work where it can, though LM Studio and llama-server do as your server is set up. The thinking isn't saved: it's gone when you restart PM and never reaches your vault, summaries or search.",
     ),
   },
   "chat-thinking": {

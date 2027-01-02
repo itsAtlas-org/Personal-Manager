@@ -39,6 +39,7 @@ import {
   steps,
   whereOf,
   type ReadinessInput,
+  thinkingOffNote,
 } from "./readiness";
 import { sectionLabel } from "./sections";
 
@@ -839,7 +840,7 @@ describe("steps — four, in order, with at most one next", () => {
     );
     const llama = on("http://127.0.0.1:8080");
     expect(llama.command).toBe(
-      `llama-server -hf ${QWEN}:Q5_K_M --ctx-size 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0`,
+      `llama-server -hf ${QWEN}:Q5_K_M --ctx-size 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0 --reasoning-budget 0`,
     );
     const other = on("http://127.0.0.1:9000");
     expect(other.line).toBe(
@@ -910,18 +911,22 @@ describe("steps — four, in order, with at most one next", () => {
     // The button stays the size alone.
     expect(withFit({}).action).toMatchObject({ label: "Download (5.1 GB)" });
 
-    // The servers PM can't download into: the speed comes first among the notes, and the line and
-    // command are the ones about getting the file.
+    // The servers PM can't download into: the speed comes first among the notes, after what a
+    // llama-server command needs said beside it, and the line and command are the ones about getting
+    // the file.
     const speed =
       "PM expects it to reply at about 71 tok/s on your graphics card, so an answer of a few paragraphs takes about 4 seconds.";
     for (const url of ["http://127.0.0.1:1234", "http://127.0.0.1:8080", "http://127.0.0.1:9000"]) {
       const step = steps(input({ served: served("gemma3:4b"), config: cfg({ base_url: url }) }))[1];
+      const beside = url.endsWith(":1234") ? [] : [thinkingOffNote()];
+      expect(step.command?.includes("--reasoning-budget 0"), url).toBe(beside.length > 0);
       expect(step.notes, url).toEqual([
+        ...beside,
         speed,
         `Your server already has 1 other model — you can give one a job under ${sectionLabel("sec-localai-roles")} instead.`,
       ]);
       expect(step.line, url).not.toContain("tok/s");
-      expect(withFit({ speed_basis: "shared" }, url).notes, url).toEqual([]);
+      expect(withFit({ speed_basis: "shared" }, url).notes, url).toEqual(beside);
     }
 
     // A pick that is a file on this computer, not yet served: the speed is its one note.
@@ -1091,7 +1096,8 @@ describe("steps — four, in order, with at most one next", () => {
       )[1];
     expect(disk("hugging_face", "/m/q.gguf")).toMatchObject({
       line: "It's a file on this computer. llama-server can serve it as it is:",
-      command: 'llama-server -m "/m/q.gguf" --ctx-size 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0',
+      command:
+        'llama-server -m "/m/q.gguf" --ctx-size 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0 --reasoning-budget 0',
     });
     // A path PM can't quote gets no command rather than one that breaks.
     expect(disk("folder", '/m/"odd".gguf').command).toBeNull();

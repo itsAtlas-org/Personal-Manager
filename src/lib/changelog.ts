@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.536.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The command PM shows for llama-server keeps models from thinking first, so background work is much faster.",
+    ],
+  },
+  {
     version: "3.535.0-alpha",
     date: "2027-01-01",
     highlights: ["PM can have LM Studio and llama-server download a model, not only Ollama."],
