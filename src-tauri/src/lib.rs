@@ -44,6 +44,7 @@ mod briefing;
 mod calendar;
 mod calendar_ask;
 mod calendar_bookings;
+mod calendar_colours;
 mod calendar_editing;
 mod calendar_flights;
 mod calendar_fresh;
@@ -3404,7 +3405,7 @@ pub fn run() {
             commands::list_waiting_calendar_changes,
             commands::answer_waiting_calendar_change,
             commands::create_google_calendar,
-            commands::change_google_calendar,
+            commands::change_calendar,
             commands::google_calendar_sharing,
             commands::share_google_calendar,
             commands::stop_sharing_google_calendar,

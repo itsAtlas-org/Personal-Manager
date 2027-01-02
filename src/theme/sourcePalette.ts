@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The unified calendar view (card 8) colours each source (calendar) categorically: one distinct hue per
-// calendar, which a look's scheme (one accent, one hot colour, tinted neutrals) cannot express. The hues
-// are the same six in every look, at the strength that suits it, less any that the scheme's own accent is
-// near: the accent stays reserved for chrome (today / now / active view), so a source is never confusable
-// with "now". Everything else around an event (card, border, rules, tints) still uses tokens.
+// The unified calendar view (card 8) colours each source (calendar) categorically, which a look's scheme
+// (one accent, one hot colour, tinted neutrals) cannot express. A calendar has the colour its service gives
+// it (`calendarColors`), so it looks the same in PM as in Google Calendar, Outlook or Apple's Calendar. One
+// without (a subscription nobody coloured) and every other source, a mail account say, gets one of PM's
+// hues: the same six in every look, at the strength that suits it, less any that the scheme's own accent is
+// near, which stays reserved for chrome (today / now / active view). Everything else around an event (card,
+// border, rules, tints) still uses tokens.
 //
 // DOCUMENTED EXCEPTION to the "no hex literals" rule for the colour-blind set below — the sibling of the
 // Document Map mod's `palette.ts`.
@@ -94,6 +96,42 @@ export function sourceColors(
   return map;
 }
 
+/** Between these a colour carries on a light ground and on a dark one, and the words on its tint stay
+ *  readable in every look (eventPalette.test.ts measures it). */
+const DARKEST = 0.4;
+const LIGHTEST = 0.88;
+/** In Skylight a tint may lie on the sky itself, with nothing between. */
+const LIGHTEST_ON_SKY = 0.8;
+
+/** The colour a service gives a calendar, as PM draws it: that colour, or for one near black or white the
+ *  nearest that still shows. Null for what is no `#rrggbb`. */
+export function serviceColor(color: string | null | undefined, system: System): string | null {
+  if (!color || !/^#[0-9a-f]{6}$/i.test(color)) return null;
+  const { L, C, H } = oklabLCH(color);
+  const top = system === "sky" ? LIGHTEST_ON_SKY : LIGHTEST;
+  const shown = Math.min(top, Math.max(DARKEST, L));
+  return shown === L ? color.toLowerCase() : lchHex([shown, C, H]);
+}
+
+/** The colour of each calendar: its service's own, or for one without any PM's hue for it
+ *  ({@link sourceColors}, over all of them). With the colour-blind axis on it is always PM's, since two
+ *  calendars have to differ there whatever somebody picked. */
+export function calendarColors(
+  calendars: readonly { id: string; color?: string | null }[],
+  system: System,
+  accent: string,
+  colorblind = false,
+): Map<string, string> {
+  const ids = calendars.map((c) => c.id);
+  const map = sourceColors(ids, system, accent, colorblind);
+  if (colorblind) return map;
+  for (const c of calendars) {
+    const own = serviceColor(c.color, system);
+    if (own) map.set(c.id, own);
+  }
+  return map;
+}
+
 /** The stable slot index for each calendar id — the SAME sorted-slot assignment {@link sourceColors}
  *  uses, exposed so a surface can pick a redundant SHAPE per source that tracks its colour (the
  *  colour-blind axis, so a source is distinguishable without relying on hue). Pure function of the id
@@ -153,24 +191,19 @@ function placeOf(id: string, places: number): number {
 /** A colour for each mod that puts dates on the Calendar (its source id, `mod:<id>`), from the same
  *  hues as the calendars less the ones too near PM's own overlays. Its place comes from its id, so it
  *  is the same at every start and in every window whatever else is installed, unless another mod has
- *  the place already or one of `calendars` has the hue: then the next free one. With none free it
+ *  the place already or one of `calendars` has the hue, or all but: then the next free one. With none free it
  *  shares a calendar's, and only when the mods have every hue is one used by two of them; each entry
  *  ends with its mod's name, so a shared hue doesn't pass it off as an event. Only synced (`selected`)
  *  calendars count, as no other draws anything; hidden ones do, or a tick would recolour the mods. */
 export function modColors(
   sources: string[],
-  calendars: readonly { id: string; selected: boolean }[],
+  calendars: readonly { id: string; color?: string | null; selected: boolean }[],
   system: System,
   accent: string,
   colorblind = false,
 ): Map<string, string> {
-  const slots = sourceColors(
-    calendars.map((c) => c.id),
-    system,
-    accent,
-    colorblind,
-  );
-  const synced = new Set(calendars.filter((c) => c.selected).map((c) => slots.get(c.id)));
+  const colors = calendarColors(calendars, system, accent, colorblind);
+  const synced = calendars.filter((c) => c.selected).flatMap((c) => colors.get(c.id) ?? []);
   const own = [milestoneColor, pinboardColor, taskColor, birthdayColor].map((of) =>
     of(system, colorblind),
   );
@@ -183,7 +216,7 @@ export function modColors(
     if (taken.size === palette.length) taken = new Set();
     const at = placeOf(id, palette.length);
     const left = [...palette.slice(at), ...palette.slice(0, at)].filter((hue) => !taken.has(hue));
-    const hue = left.find((h) => !synced.has(h)) ?? left[0];
+    const hue = left.find((h) => synced.every((s) => hueDistance(h, s) >= TOO_CLOSE)) ?? left[0];
     taken.add(hue);
     map.set(id, hue);
   }

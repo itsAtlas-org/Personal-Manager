@@ -205,7 +205,7 @@ import {
   milestoneColor,
   modColors,
   pinboardColor,
-  sourceColors,
+  calendarColors,
   sourceShapeIndex,
   birthdayColor,
   taskColor,
@@ -1402,8 +1402,7 @@ export function CalendarView({
 
   const colorOf = useMemo(() => {
     const calendars = overview?.calendars ?? [];
-    const ids = calendars.map((c) => c.id);
-    const map = sourceColors(ids, system, accent, colorblind);
+    const map = calendarColors(calendars, system, accent, colorblind);
     const mods = modColors(
       otherMods(overlays).map((o) => o.source),
       calendars,

@@ -70,7 +70,7 @@ import {
   milestoneColor,
   modColors,
   pinboardColor,
-  sourceColors,
+  calendarColors,
   birthdayColor,
   taskColor,
   useSameDateAcrossZones,
@@ -297,8 +297,6 @@ export function FocusUpcoming({
     [anchor, days],
   );
 
-  const calendarIds = useMemo(() => calendars.map((c) => c.id), [calendars]);
-
   // Filter, then dedup the same physical OCCURRENCE mirrored on two calendars (same iCal UID *and*
   // start), keeping the first — the grid buckets by day itself, so events outside the window simply
   // aren't placed. Keyed on the UID alone this also collapsed every recurring series to a single
@@ -375,7 +373,7 @@ export function FocusUpcoming({
   }, [wanted]);
 
   const colorOf = useMemo(() => {
-    const map = sourceColors(calendarIds, system, accent, colorblind);
+    const map = calendarColors(calendars, system, accent, colorblind);
     const mods = modColors(
       otherMods(overlays.mods).map((o) => o.source),
       calendars,
@@ -390,7 +388,7 @@ export function FocusUpcoming({
       if (calendarId === BIRTHDAY_CALENDAR_ID) return birthdayColor(system, colorblind);
       return mods.get(calendarId) ?? map.get(calendarId) ?? "var(--ink4)";
     };
-  }, [calendarIds, calendars, overlays.mods, system, accent, colorblind]);
+  }, [calendars, overlays.mods, system, accent, colorblind]);
 
   const visibleBounds = useMemo(
     () => resolveRangeBounds(range, bounds, coords, anchor),

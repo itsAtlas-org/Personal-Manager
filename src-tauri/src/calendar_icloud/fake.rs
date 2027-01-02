@@ -29,6 +29,8 @@ pub struct Cal {
     pub objects: BTreeMap<String, (u64, String)>,
     /// (sequence, name) of every change, deletions included.
     changes: Vec<(u64, String)>,
+    /// As iCloud writes one; empty for the usual.
+    pub colour: String,
 }
 
 /// What the next change meets instead of a plain answer.
@@ -74,6 +76,8 @@ pub struct Knobs {
     pub alias: Option<&'static str>,
     /// An object is given with its version written without quotes.
     pub bare_versions: bool,
+    /// A calendar's new colour is answered like one that was taken, and isn't.
+    pub keeps_colours: bool,
 }
 
 #[derive(Default)]
@@ -129,6 +133,64 @@ fn status_only(status: u16) -> Result<HopReply, DavError> {
 }
 
 impl State {
+    /// What a listing says of one calendar.
+    fn listed(&self, id: &str) -> String {
+        let cal = &self.calendars[id];
+        let comps: String = cal
+            .components
+            .iter()
+            .map(|c| format!("<C:comp name=\"{c}\"/>"))
+            .collect();
+        let at = cal.changes.last().map_or(0, |(seq, _)| *seq);
+        let colour = match cal.colour.as_str() {
+            "" => "#FF2968FF",
+            colour => colour,
+        };
+        let write = match self.knobs.read_only.contains(&id) {
+            true => "",
+            false => "<D:privilege><D:write/></D:privilege>",
+        };
+        response(
+            &format!("{HOME}{id}/"),
+            &format!(
+                "<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>\
+                 <D:displayname>{}</D:displayname>\
+                 <D:sync-token>t{at}</D:sync-token><CS:getctag>c{at}</CS:getctag>\
+                 <C:supported-calendar-component-set>{comps}\
+                 </C:supported-calendar-component-set>\
+                 <A:calendar-color>{colour}</A:calendar-color>\
+                 <D:current-user-privilege-set><D:privilege><D:read/></D:privilege>{write}\
+                 </D:current-user-privilege-set>",
+                cal.name,
+            ),
+        )
+    }
+
+    /// PROPPATCH: a calendar's colour, the one thing of it PM changes.
+    fn recolour(&mut self, calendar: &str, body: &str) -> Result<HopReply, DavError> {
+        let fault = self.knobs.faults.pop_front();
+        if let Some(Fault::Refuse(status)) = fault {
+            return status_only(status);
+        }
+        let (_, rest) = body.split_once("<A:calendar-color").expect("a colour");
+        let (_, rest) = rest.split_once('>').unwrap();
+        let (colour, rest) = rest.split_once('<').unwrap();
+        assert_eq!(
+            rest,
+            "/A:calendar-color></D:prop></D:set></D:propertyupdate>"
+        );
+        if !self.knobs.keeps_colours {
+            self.calendars.get_mut(calendar).expect("a calendar").colour = colour.to_string();
+        }
+        if let Some(Fault::MadeThen(status)) = fault {
+            return status_only(status);
+        }
+        Ok(multistatus(&response(
+            &format!("{HOME}{calendar}/"),
+            "<A:calendar-color/>",
+        )))
+    }
+
     fn set(&mut self, seq: u64, calendar: &str, name: &str, text: Option<&str>) {
         let cal = self.calendars.get_mut(calendar).expect("a calendar");
         match text {
@@ -323,32 +385,8 @@ impl Server {
                     return status_only(status);
                 }
                 let mut out = response(HOME, "<D:resourcetype><D:collection/></D:resourcetype>");
-                for (id, cal) in &s.calendars {
-                    let comps: String = cal
-                        .components
-                        .iter()
-                        .map(|c| format!("<C:comp name=\"{c}\"/>"))
-                        .collect();
-                    let at = cal.changes.last().map_or(0, |(seq, _)| *seq);
-                    out.push_str(&response(
-                        &format!("{HOME}{id}/"),
-                        &format!(
-                            "<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>\
-                             <D:displayname>{}</D:displayname>\
-                             <D:sync-token>t{at}</D:sync-token><CS:getctag>c{at}</CS:getctag>\
-                             <C:supported-calendar-component-set>{comps}\
-                             </C:supported-calendar-component-set>\
-                             <A:calendar-color>#FF2968FF</A:calendar-color>\
-                             <D:current-user-privilege-set><D:privilege><D:read/></D:privilege>{}\
-                             </D:current-user-privilege-set>",
-                            cal.name,
-                            if s.knobs.read_only.contains(&id.as_str()) {
-                                ""
-                            } else {
-                                "<D:privilege><D:write/></D:privilege>"
-                            },
-                        ),
-                    ));
+                for id in s.calendars.keys() {
+                    out.push_str(&s.listed(id));
                 }
                 out.push_str(&response(
                     &format!("{HOME}inbox/"),
@@ -370,6 +408,14 @@ impl Server {
                 if matches!(method, "PUT" | "DELETE") {
                     let (id, name) = (id.to_string(), name.to_string());
                     return s.change(seen, &id, &name);
+                }
+                if method == "PROPFIND" && body.contains("calendar-color") {
+                    return Ok(multistatus(&s.listed(id)));
+                }
+                if method == "PROPPATCH" {
+                    assert!(name.is_empty(), "only a calendar has a colour");
+                    let id = id.to_string();
+                    return s.recolour(&id, &body);
                 }
                 if method == "MOVE" {
                     let (id, name) = (id.to_string(), name.to_string());

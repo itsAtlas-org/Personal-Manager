@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.543.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Each calendar has the colour it has in Google, Outlook or iCloud, and you can change that colour from PM.",
+    ],
+  },
+  {
     version: "3.542.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -152,7 +152,7 @@ async fn discovery_lists_the_event_calendars_and_your_own_addresses() {
         .map(|c| (c.input.remote_id.as_str(), c.input.name.as_str()))
         .collect();
     assert_eq!(found, [("home", "Home"), ("work", "Work")]);
-    assert_eq!(listing.calendars[0].input.color.as_deref(), Some("#FF2968"));
+    assert_eq!(listing.calendars[0].input.color.as_deref(), Some("#ff2968"));
     assert_eq!(
         account.collection_url("home").unwrap().as_str(),
         "https://p07-caldav.icloud.com/1234/calendars/home/"

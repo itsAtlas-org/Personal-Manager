@@ -497,6 +497,8 @@ const DAV_OTHER_WRITE_METHOD =
 /** Putting one event on another calendar, inside the client's own function for it, which only iCloud's
  *  calendar writes may call (`check-calendar-write-fence.mjs`). Once, and nowhere else in the client. */
 const DAV_EVENT_MOVE = /(\bfn move_icloud_event\b(?:(?!\bfn )[\s\S])*?)"MOVE"/;
+/** And another colour for one calendar, in the client's own function for that, held the same way. */
+const DAV_CALENDAR_COLOUR = /(\bfn colour_icloud_calendar\b(?:(?!\bfn )[\s\S])*?)"PROPPATCH"/;
 /** A write over whatever is there: `If-Match: *`, which iCloud has backwards. */
 const DAV_ANY_VERSION = /if-match"\s*,\s*"\*/i;
 
@@ -828,7 +830,11 @@ export function scan(root) {
     if (path.startsWith(DAV_DIR)) {
       const client = path === DAV_CLIENT;
       const at = client
-        ? where(path, code.replace(DAV_EVENT_MOVE, '$1""'), DAV_OTHER_WRITE_METHOD)
+        ? where(
+            path,
+            code.replace(DAV_EVENT_MOVE, '$1""').replace(DAV_CALENDAR_COLOUR, '$1""'),
+            DAV_OTHER_WRITE_METHOD,
+          )
         : where(path, code, DAV_WRITE_METHOD);
       if (at) {
         problems.push(

@@ -1014,8 +1014,8 @@ Changing a Google event (#884), an Outlook one (#1490) or an iCloud one (#1491) 
 (`shared::caller_may_write`; the briefing window and any window added later are refused), its private
 `google_io`, `outlook_io` and `icloud_events` are the only code that sends a calendar write (`outlook_io`
 alone may name `microsoft::calendar_request`, the one function that can change anything in an Outlook
-calendar, and `icloud_events` alone `dav::Client::save_to_icloud_calendar` and `move_icloud_event`, the
-two that can in an iCloud calendar), and the webview's wrappers are imported only by the editor's hook. The one other thing that writes is a mod's list
+calendar, and `icloud_events` alone `dav::Client::save_to_icloud_calendar`, `move_icloud_event` and
+`colour_icloud_calendar`, the three that can in an iCloud calendar), and the webview's wrappers are imported only by the editor's hook. The one other thing that writes is a mod's list
 the user turned on (below), through that same path, with a hook of its own. No module that calls a model names any of it,
 sends an authorised Google request, or holds a Google or Outlook calendar API URL; no other module holds
 such a URL beside anything that could send more than a read; and the write path calls no model.

@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// A Google calendar itself (#1724): a new one, or the name, colour and sharing of one the account owns.
-// Google wants a permission of its own for this, so the first time the window asks for it, for this one
-// account, and says what it is for; until then nothing else is in it.
+// A calendar itself (#1724): a new one on a Google account, the name, colour and sharing of one that account
+// owns, or the colour alone of any other calendar. Google wants a permission of its own for this, so the
+// first time the window asks for it, for this one account, and says what it is for; until then nothing else
+// is in it. The other services need no more than editing does.
 //
 // The name and the colour are saved with the button. Who sees the calendar is changed line by line, and
 // never without a yes to a sentence that says who gets to see what, because somebody else is told. What is
@@ -16,22 +17,25 @@ import {
   ACCESS,
   accessOf,
   accessText,
+  coloursFor,
+  colourText,
   roleText,
   shareText,
   whoText,
   type Managed,
+  type Pick,
 } from "../../../lib/calendarEdit/manage";
 import { said } from "../../../lib/said";
 import type { CalendarAccess, CalendarShared } from "../../../lib/types";
 import { say, sayWith } from "../../../kit/lib/words";
-import { eventColour, PICKER_ORDER } from "../../../theme/eventPalette";
+import { useTheme } from "../../../theme";
 import { SignInWait } from "../../SignInWait";
 import { Button, Callout, cn, Dialog, Field, IconButton, Input, Select } from "../../ui";
 import { changeCalendar, letSee, makeCalendar, stopSeeing, whoSees } from "./useEventWrites";
 
 interface Props {
   what: Managed;
-  /** PM has Google's permission for this on the account already. */
+  /** PM has the permission for this on the account already; only Google has one. */
   allowed: boolean;
   /** It has it now: the calendars are read again. */
   onAllowed: () => void;
@@ -48,10 +52,14 @@ const SETTINGS = "https://calendar.google.com/calendar/r/settings";
 export function CalendarDialog({ what, allowed: had, onAllowed, onClose }: Props) {
   const { account, calendar } = what;
   const email = account.email ?? "";
-  const [allowed, setAllowed] = useState(had);
+  const whole = what.only !== "colour";
+  const [allowed, setAllowed] = useState(had || account.provider !== "google");
   const [asking, setAsking] = useState(false);
   const [name, setName] = useState(calendar?.name ?? "");
-  const now = calendar?.color?.toLowerCase() ?? null;
+  const { colorblind } = useTheme();
+  const offered = coloursFor(account.provider);
+  const shown = calendar?.color?.toLowerCase() ?? null;
+  const now = offered.find((c) => c.hex === shown)?.value ?? shown;
   const [colour, setColour] = useState(now);
   const [saving, setSaving] = useState(false);
   /** A change of who sees it is on its way. */
@@ -112,8 +120,14 @@ export function CalendarDialog({ what, allowed: had, onAllowed, onClose }: Props
       }}
       closeDisabled={busy}
       chrome="bar"
-      title={calendar ? say("Calendar settings") : say("New calendar")}
-      subtitle={calendar ? `${calendar.name} · ${email}` : email}
+      title={
+        !calendar
+          ? say("New calendar")
+          : whole
+            ? say("Calendar settings")
+            : say("Colour of the calendar")
+      }
+      subtitle={calendar ? [calendar.name, email].filter(Boolean).join(" · ") : email}
       widthClassName="max-w-lg"
       footer={
         allowed ? (
@@ -160,23 +174,34 @@ export function CalendarDialog({ what, allowed: had, onAllowed, onClose }: Props
           ))}
         {allowed && (
           <>
-            <Field label={say("Name")}>
-              {(control) => (
-                <Input
-                  {...control}
-                  autoFocus
-                  value={name}
-                  maxLength={MAX_NAME}
-                  disabled={saving}
-                  onChange={(e) => setName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing) void save();
-                  }}
-                />
-              )}
-            </Field>
-            <Colours now={now} value={colour} disabled={saving} onChange={setColour} />
-            {calendar && (
+            {whole && (
+              <Field label={say("Name")}>
+                {(control) => (
+                  <Input
+                    {...control}
+                    autoFocus
+                    value={name}
+                    maxLength={MAX_NAME}
+                    disabled={saving}
+                    onChange={(e) => setName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) void save();
+                    }}
+                  />
+                )}
+              </Field>
+            )}
+            <Colours
+              offered={offered}
+              now={now ? { value: now, hex: shown } : null}
+              value={colour}
+              disabled={saving}
+              unset={calendar ? say("PM picks one") : say("Google picks one")}
+              hint={colourText(account, calendar)}
+              hidden={colorblind}
+              onChange={setColour}
+            />
+            {whole && calendar && (
               <Sharing
                 id={calendar.id}
                 name={calendar.name}
@@ -184,7 +209,7 @@ export function CalendarDialog({ what, allowed: had, onAllowed, onClose }: Props
                 onBusy={(on) => alive.current && setSharing(on)}
               />
             )}
-            {calendar && (
+            {whole && calendar && (
               <p className="text-xs text-ink3">
                 {sayWith(
                   "Deleting a calendar and making somebody its owner are done in <link>Google Calendar's settings</link>.",
@@ -215,39 +240,47 @@ export function CalendarDialog({ what, allowed: had, onAllowed, onClose }: Props
   );
 }
 
-/** The colour in Google Calendar: what it has now (or Google's own choice), then the eleven. */
+/** The colour: what the calendar has now (or that it has none), then the ones to pick. */
 function Colours({
+  offered,
   now,
   value,
   disabled,
+  unset,
+  hint,
+  hidden,
   onChange,
 }: {
-  now: string | null;
+  offered: Pick[];
+  now: { value: string; hex: string | null } | null;
   value: string | null;
   disabled: boolean;
+  /** What having none is called. */
+  unset: string;
+  /** Where else it shows. */
+  hint: string;
+  /** The colour-blind palette is on, so PM itself shows none of these. */
+  hidden: boolean;
   onChange: (colour: string | null) => void;
 }) {
   const group = useId();
-  const named = PICKER_ORDER.flatMap((id) => {
-    const c = eventColour(id);
-    return c ? [{ hex: c.hex as string | null, name: c.name }] : [];
-  });
-  const items = named.some((c) => c.hex === now)
-    ? named
-    : [{ hex: now, name: now ? say("Its colour now") : say("Google picks one") }, ...named];
-  const chosen = items.find((c) => c.hex === value);
+  const first = now
+    ? { ...now, name: say("Its colour now") }
+    : { value: null, hex: null, name: unset };
+  const items = offered.some((c) => c.value === now?.value) ? offered : [first, ...offered];
+  const chosen = items.find((c) => c.value === value);
   return (
     <fieldset disabled={disabled} className="min-w-0">
-      <legend className="text-sm text-ink2">{say("Colour in Google Calendar")}</legend>
+      <legend className="text-sm text-ink2">{say("Colour")}</legend>
       <div className="mt-1 flex flex-wrap items-center gap-1">
         {items.map((c) => (
-          <label key={c.hex ?? "none"} title={c.name} className="cursor-pointer">
+          <label key={c.value ?? "none"} title={c.name} className="cursor-pointer">
             <input
               type="radio"
               name={group}
               aria-label={c.name}
-              checked={c.hex === value}
-              onChange={() => onChange(c.hex)}
+              checked={c.value === value}
+              onChange={() => onChange(c.value)}
               className="peer sr-only"
             />
             <span
@@ -255,7 +288,7 @@ function Colours({
               style={{ background: c.hex ?? undefined }}
               className={cn(
                 "m-1 block h-5 w-5 rounded-full shadow-[inset_0_0_0_1px_var(--ink4)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-[var(--accent-text)]",
-                c.hex === value && "ring-2 ring-ink ring-offset-2 ring-offset-[var(--panel)]",
+                c.value === value && "ring-2 ring-ink ring-offset-2 ring-offset-[var(--panel)]",
               )}
             />
           </label>
@@ -263,8 +296,13 @@ function Colours({
       </div>
       <p className="mt-1 text-xs text-ink3">
         {chosen && <span className="text-ink2">{chosen.name}. </span>}
-        {say("Only you see it there. In PM each calendar keeps the colour PM gives it.")}
+        {hint}
       </p>
+      {hidden && (
+        <p className="mt-1 text-xs text-ink3">
+          {say("PM shows its own colours while the colour-blind palette is on.")}
+        </p>
+      )}
     </fieldset>
   );
 }

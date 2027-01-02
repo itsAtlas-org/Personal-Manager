@@ -21,7 +21,7 @@ import {
 } from "../../lib/calendar-layout";
 import { cn, IconButton } from "../ui";
 import { SourceDot } from "./parts/SourceDot";
-import { manageable, type Managed } from "../../lib/calendarEdit/manage";
+import { changeable, manageable, type Managed } from "../../lib/calendarEdit/manage";
 import { keepUnmarked, type TickRun, useTickRun } from "../../kit/lib/useTickRun";
 import { say } from "../../kit/lib/words";
 
@@ -66,6 +66,7 @@ function SourceRow({
   run,
   colorOf,
   shapeIndex,
+  only,
   onManage,
 }: {
   id: string;
@@ -74,6 +75,8 @@ function SourceRow({
   run: TickRun<string>;
   colorOf: (calendarId: string) => string;
   shapeIndex?: number;
+  /** What of the calendar its window changes. */
+  only?: "all" | "colour" | null;
   /** Opens the calendar's own window; only for one PM may change. */
   onManage?: () => void;
 }) {
@@ -99,7 +102,11 @@ function SourceRow({
       </label>
       {onManage && (
         <IconButton
-          label={say("Name, colour and sharing of {calendar}", { calendar: label })}
+          label={
+            only === "colour"
+              ? say("Colour of {calendar}", { calendar: label })
+              : say("Name, colour and sharing of {calendar}", { calendar: label })
+          }
           data-help="calendar-manage"
           onClick={onManage}
         >
@@ -122,9 +129,8 @@ export function CalendarSourceList({
   editing,
   onManage,
 }: CalendarSourceListProps) {
-  /** The Google account a list stands under, when PM may edit it. */
-  const accountOf = (key: string) =>
-    onManage && accounts.find((a) => a.id === key && manageable(a, editing));
+  /** The account a list stands under, where its calendars have a window. */
+  const accountOf = (key: string) => (onManage ? accounts.find((a) => a.id === key) : undefined);
   const shownCalendars = useMemo(
     () => (hideUnselected ? calendars.filter((c) => c.selected) : calendars),
     [calendars, hideUnselected],
@@ -242,7 +248,7 @@ export function CalendarSourceList({
                 <p className="min-w-0 flex-1 truncate px-2 pb-0.5 pt-1 text-[0.6875rem] font-semibold text-ink3">
                   {g.label}
                 </p>
-                {account && (
+                {account && manageable(account, editing) && (
                   <IconButton
                     label={say("New calendar in {account}", { account: g.label })}
                     data-help="calendar-manage"
@@ -253,22 +259,26 @@ export function CalendarSourceList({
                 )}
               </div>
               <ul>
-                {g.calendars.map((c) => (
-                  <SourceRow
-                    key={c.id}
-                    id={c.id}
-                    label={c.name}
-                    hidden={hidden}
-                    run={run}
-                    colorOf={colorOf}
-                    shapeIndex={shapeOf?.(c.id)}
-                    onManage={
-                      account && c.access_role === "owner"
-                        ? () => onManage?.({ account, calendar: c })
-                        : undefined
-                    }
-                  />
-                ))}
+                {g.calendars.map((c) => {
+                  const only = account && changeable(account, c, editing);
+                  return (
+                    <SourceRow
+                      key={c.id}
+                      id={c.id}
+                      label={c.name}
+                      hidden={hidden}
+                      run={run}
+                      colorOf={colorOf}
+                      shapeIndex={shapeOf?.(c.id)}
+                      only={only}
+                      onManage={
+                        account && only
+                          ? () => onManage?.({ account, calendar: c, only })
+                          : undefined
+                      }
+                    />
+                  );
+                })}
               </ul>
             </div>
           );

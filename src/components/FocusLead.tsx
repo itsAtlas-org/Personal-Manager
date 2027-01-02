@@ -17,7 +17,7 @@ import { deviceCoords, deviceTimeZone, type Coords } from "../theme/timezones";
 import { resolveRangeBounds } from "../lib/calendarGeom";
 import { readRange, readRangeBounds } from "../lib/calendarPrefs";
 import { wallTimeOf } from "../lib/wallTime";
-import { sourceColors, useOptionalUserTime, useTheme } from "../theme";
+import { calendarColors, useOptionalUserTime, useTheme } from "../theme";
 import { CalendarEventPopover } from "./calendar/parts/CalendarEventPopover";
 import { describeSeries } from "./calendar/edit/useEventWrites";
 import { Button } from "./ui";
@@ -295,12 +295,8 @@ export function FocusLead({
           anchor={popup.anchor}
           calendar={calendars.find((c) => c.id === popup.ev.calendar_id) ?? null}
           color={
-            sourceColors(
-              calendars.map((c) => c.id),
-              system,
-              accent,
-              colorblind,
-            ).get(popup.ev.calendar_id) ?? "var(--ink4)"
+            calendarColors(calendars, system, accent, colorblind).get(popup.ev.calendar_id) ??
+            "var(--ink4)"
           }
           onClose={() => setPopup(null)}
           onOpenProject={(p) => {

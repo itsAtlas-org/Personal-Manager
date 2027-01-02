@@ -18,6 +18,7 @@ const writes = vi.hoisted(() => ({
   whoSees: vi.fn(),
 }));
 const allow = vi.hoisted(() => vi.fn());
+const theme = vi.hoisted(() => ({ colorblind: false }));
 vi.mock("./useEventWrites", () => writes);
 vi.mock("../../../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -25,7 +26,7 @@ vi.mock("../../../lib/ipc", async (importOriginal) => ({
 }));
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "daybook", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", depth: "standard", ...theme }),
 }));
 
 import { CalendarDialog } from "./CalendarDialog";
@@ -38,6 +39,7 @@ const account = {
 } as CalendarAccount;
 const calendar = {
   id: "gcal:me@example.com:choir",
+  source_id: "gcal:me@example.com",
   name: "Choir",
   color: "#9FE1E7",
 } as Calendar;
@@ -125,6 +127,43 @@ describe("CalendarDialog", () => {
     type("Name", "Band");
     await press("Save");
     expect(writes.changeCalendar).toHaveBeenCalledWith(calendar.id, "Band", null);
+  });
+
+  it("is only about the colour for a calendar that isn't the account's own, and for the other services", async () => {
+    const only = "colour" as const;
+    await open({ account, calendar, only });
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(writes.whoSees).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("Basil"));
+    await press("Save");
+    expect(writes.changeCalendar).toHaveBeenCalledWith(calendar.id, null, "#0b8043");
+    cleanup();
+
+    // Outlook needs no further permission, and is told one of its own names.
+    const outlook = { ...account, id: "outlook:me@example.com", provider: "microsoft" };
+    const theirs = { ...calendar, source_id: outlook.id, color: "#87d28e" };
+    await open({ account: outlook, calendar: theirs, only }, false);
+    expect(screen.getAllByRole("radio").length).toBe(9);
+    expect((screen.getByLabelText("Green") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText(/It changes in Outlook too, which has only these nine/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Teal"));
+    await press("Save");
+    expect(writes.changeCalendar).toHaveBeenLastCalledWith(calendar.id, null, "lightTeal");
+  });
+
+  it("says that a subscription's colour is PM's, and when PM shows none of them", async () => {
+    const link = { ...account, id: "ics:1", provider: "other", email: null };
+    theme.colorblind = true;
+    await open({
+      account: link,
+      calendar: { ...calendar, source_id: "ics:1", color: null },
+      only: "colour",
+    });
+    theme.colorblind = false;
+    expect(screen.getByText(/PM keeps this colour itself/)).toBeTruthy();
+    expect((screen.getByLabelText("PM picks one") as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByText(/Google/)).toBeNull();
+    expect(screen.getByText(/while the colour-blind palette is on/)).toBeTruthy();
   });
 
   it("shares only after a yes to who sees what", async () => {

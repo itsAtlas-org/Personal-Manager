@@ -102,7 +102,7 @@ pub async fn me_account(token: &microsoft::Token) -> Result<(String, String)> {
 /// registration input the shared [`crate::calendar::register_calendars`] consumes.
 pub async fn list_calendars(token_key: &str) -> Result<(Vec<RawCalendarInput>, bool)> {
     let url = format!(
-        "{}/me/calendars?$select=id,name,color,isDefaultCalendar,canEdit,owner,\
+        "{}/me/calendars?$select=id,name,color,hexColor,isDefaultCalendar,canEdit,owner,\
          allowedOnlineMeetingProviders&$top=200",
         microsoft::GRAPH_API
     );
@@ -184,7 +184,7 @@ pub async fn fetch_events(
 // --- pure parsing (unit-tested) ------------------------------------------------------------------
 
 /// Parse a `/me/calendars` page → its calendars + the next-page link. Graph's `color` is a named enum
-/// (`auto`, `lightBlue`, …); `auto` means "no specific colour", so it maps to `None`.
+/// (`auto`, `lightBlue`, …) beside the shade itself ([`colour_of`]).
 ///
 /// `access_role` holds what Graph's `canEdit` says in Google's words (`owner` or `reader`), and
 /// `data_owner` whose calendar it is; [`with_roles`] then keeps `owner` for the account's own.
@@ -202,11 +202,7 @@ fn parse_calendar_list(value: &Value) -> (Vec<RawCalendarInput>, Option<String>)
                         .filter(|s| !s.is_empty())
                         .unwrap_or("(calendar)")
                         .to_string();
-                    let color = c
-                        .get("color")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty() && *s != "auto")
-                        .map(str::to_string);
+                    let color = colour_of(c);
                     let is_primary = c
                         .get("isDefaultCalendar")
                         .and_then(Value::as_bool)
@@ -245,6 +241,12 @@ fn parse_calendar_list(value: &Value) -> (Vec<RawCalendarInput>, Option<String>)
         .and_then(Value::as_str)
         .map(String::from);
     (items, next)
+}
+
+/// The colour Graph gives a calendar: the shade it names, else one near the name's.
+pub fn colour_of(calendar: &Value) -> Option<String> {
+    let text = |key: &str| calendar.get(key).and_then(Value::as_str);
+    crate::calendar_colours::outlook(text("color"), text("hexColor"))
 }
 
 /// The role of a calendar somebody else lets the account change, while PM may not: that takes a
@@ -944,7 +946,7 @@ mod tests {
         assert!(cals[0].is_primary);
         assert_eq!(cals[0].color, None); // "auto" → no specific colour
         assert_eq!(cals[1].name, "Work");
-        assert_eq!(cals[1].color.as_deref(), Some("lightGreen"));
+        assert_eq!(cals[1].color.as_deref(), Some("#87d28e"));
     }
 
     /// The account's own calendar, one somebody lets it change and one it may only see.

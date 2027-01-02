@@ -89,6 +89,7 @@ use crate::{
 use super::shared::{require_calendar_window, resolve_zone};
 use super::vaults::require_vault_owner;
 
+mod colour;
 mod file_import;
 mod icloud_events;
 mod manage;
@@ -270,6 +271,14 @@ struct CalendarTarget {
     /// PM's name for it, as the calendar list shows it: what a repeating event's choices say it
     /// goes to (C18e).
     name: String,
+}
+
+impl CalendarTarget {
+    /// Where requests about it go, under its account's sign-in.
+    fn wire<'a>(&self, app: &'a AppHandle) -> service::AccountWire<'a> {
+        self.service
+            .wire(app, &self.email, &self.facts, &self.token_key)
+    }
 }
 
 /// Resolve PM's calendar `calendar_id` to its Google, Outlook or iCloud calendar. `missing`: the words for a calendar
@@ -4483,22 +4492,41 @@ pub async fn answer_waiting_calendar_change(
 /// PM's calendar `calendar_id`, if PM may change the calendar itself: a Google one of the account's own,
 /// with the person's yes for it.
 fn managed(app: &AppHandle, calendar_id: &str) -> Result<CalendarTarget> {
+    let target = calendar_itself(app, calendar_id)?;
+    may_manage(app, &target, false)?;
+    Ok(target)
+}
+
+/// PM's calendar `calendar_id` at its service.
+fn calendar_itself(app: &AppHandle, calendar_id: &str) -> Result<CalendarTarget> {
     let gone = "That calendar is no longer connected.";
-    let target = match resolve_calendar(&*app.state::<AppState>().conn()?, calendar_id, gone)? {
-        Ok(target) => target,
-        Err(reason) => return Err(Error::Other(read_only_message(reason).into())),
-    };
-    // A keychain read, with no lock held.
-    let may = manage::may(app, &target.email, &target.token_key)?;
-    match manage::refused(&target, may) {
-        Some(why) => Err(Error::Other(why.into())),
-        None => Ok(target),
+    match resolve_calendar(&*app.state::<AppState>().conn()?, calendar_id, gone)? {
+        Ok(target) => Ok(target),
+        Err(reason) => Err(Error::Other(read_only_message(reason).into())),
     }
 }
 
+/// `Ok` when PM may change this Google calendar itself.
+fn may_manage(app: &AppHandle, target: &CalendarTarget, only_colour: bool) -> Result<()> {
+    // A keychain read, with no lock held.
+    let may = manage::may(app, &target.email, &target.token_key)?;
+    match manage::refused(target, may, only_colour) {
+        Some(why) => Err(Error::Other(why.into())),
+        None => Ok(()),
+    }
+}
+
+/// An answer for what only the other services' wires are asked.
+fn refused_here() -> Sent {
+    Err(google_io::NoAnswer::Unsent {
+        error: Error::Other(read_only_message(ReadOnlyReason::NotGoogle).into()),
+        why: Unsent::Local,
+    })
+}
+
 /// Tell every window that the list of calendars changed. A full sync that read the list before this change
-/// would put the old entry back: with one running, Google is asked again after it.
-fn calendars_changed(app: &AppHandle, calendar_id: String, token_key: String) {
+/// would put the old entry back: with one running, the service is asked again after it.
+fn calendars_changed(app: &AppHandle, calendar_id: String) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         super::calendars::announce_synced(&app, vec![calendar_id.clone()]);
@@ -4507,16 +4535,26 @@ fn calendars_changed(app: &AppHandle, calendar_id: String, token_key: String) {
             return;
         }
         let _synced = state.calendar_edit.sync_lock.lock().await;
-        let found = state
-            .conn()
-            .and_then(|conn| calendar::calendar_by_id(&conn, &calendar_id));
-        if let Ok(Some(cal)) = found {
-            let remote = cal.remote_id.unwrap_or(cal.id);
-            let wire = GoogleWire(&token_key);
-            let again = manage::look(&wire, &app, &cal.source_id, &remote).await;
-            if again.is_ok() {
-                super::calendars::announce_synced(&app, vec![calendar_id]);
+        // A subscription's colour is PM's own, which a sync leaves alone.
+        let Ok(target) = calendar_itself(&app, &calendar_id) else {
+            return;
+        };
+        let remote = &target.remote_calendar;
+        let again = match target.service {
+            Service::Google => {
+                let source = calendar::google_account_id(&target.email);
+                let wire = GoogleWire(&target.token_key);
+                manage::look(&wire, &app, &source, remote).await.is_ok()
             }
+            Service::Outlook { .. } | Service::Icloud { .. } => {
+                let wire = target.wire(&app);
+                colour::look(&wire, &app, &calendar_id, remote)
+                    .await
+                    .is_ok()
+            }
+        };
+        if again {
+            super::calendars::announce_synced(&app, vec![calendar_id]);
         }
     });
 }
@@ -4554,13 +4592,16 @@ pub async fn create_google_calendar(
     }
     let wire = GoogleWire(&token_key);
     let made = manage::create(&wire, &app, &account, &name, colour.as_deref(), zone.name()).await?;
-    calendars_changed(&app, made.clone(), token_key);
+    calendars_changed(&app, made.clone());
     Ok(made)
 }
 
-/// Give a calendar of the account's own another name or colour.
+/// Give a calendar another name, another colour, or both. The name is for a Google calendar of the account's
+/// own. The colour is for any calendar: `#rrggbb`, or for an Outlook one its name there
+/// ([`crate::calendar_colours::OUTLOOK`]). It goes to the calendar's service, where only this person sees it;
+/// a subscription has none, so PM keeps its colour.
 #[tauri::command]
-pub async fn change_google_calendar(
+pub async fn change_calendar(
     app: AppHandle,
     window: tauri::Window,
     calendar_id: String,
@@ -4569,18 +4610,49 @@ pub async fn change_google_calendar(
 ) -> Result<()> {
     require_calendar_window(&window)?;
     require_owner(&app)?;
-    let target = managed(&app, &calendar_id)?;
-    let source = calendar::google_account_id(&target.email);
-    let changed = manage::change(
-        &GoogleWire(&target.token_key),
-        &app,
-        &source,
-        &target.remote_calendar,
-        name.as_deref(),
-        colour.as_deref(),
-    )
-    .await;
-    calendars_changed(&app, calendar_id, target.token_key);
+    let cal = calendar::calendar_by_id(&*app.state::<AppState>().conn()?, &calendar_id)?;
+    if let (Some(cal), None, Some(colour)) = (&cal, &name, &colour) {
+        if cal.remote_id.is_none() && editable_account(cal).is_none() {
+            colour::keep(&app, &calendar_id, colour)?;
+            super::calendars::announce_synced(&app, vec![calendar_id]);
+            return Ok(());
+        }
+    }
+    let target = calendar_itself(&app, &calendar_id)?;
+    let remote = &target.remote_calendar;
+    let changed = match (target.service, &name, &colour) {
+        (Service::Google, ..) => {
+            may_manage(&app, &target, name.is_none())?;
+            let source = calendar::google_account_id(&target.email);
+            let wire = GoogleWire(&target.token_key);
+            manage::change(
+                &wire,
+                &app,
+                &source,
+                remote,
+                name.as_deref(),
+                colour.as_deref(),
+            )
+            .await
+        }
+        (service, None, Some(colour)) => {
+            #[cfg(debug_assertions)]
+            dev_allow::check(&*app.state::<AppState>().conn()?, remote, false)?
+                .map_err(|why| Error::Other(why.into()))?;
+            let choice = service.choice(&*app.state::<AppState>().conn()?, &target.email)?;
+            // A keychain read, with no lock held.
+            if service.editing(choice, &target.token_key) != EditingStatus::On {
+                let off = read_only_message(ReadOnlyReason::EditingOff);
+                return Err(service.error(Error::Other(off.into())));
+            }
+            let wire = target.wire(&app);
+            colour::change(&wire, &app, &calendar_id, remote, colour)
+                .await
+                .map_err(|e| service.error(e))
+        }
+        _ => Err(Error::Other(manage::ONLY_GOOGLE.into())),
+    };
+    calendars_changed(&app, calendar_id);
     changed
 }
 

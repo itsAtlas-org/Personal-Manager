@@ -10,7 +10,7 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } f
 import type { Calendar, ProjectMeeting, ProjectMeetings } from "../lib/types";
 import { calendarOverview, setEventProject } from "../lib/ipc";
 import type { OpenMeeting } from "../lib/useProjectMeetings";
-import { sourceColors, useTheme } from "../theme";
+import { calendarColors, useTheme } from "../theme";
 import { Button } from "./ui";
 import { CalendarEventPopover } from "./calendar/parts/CalendarEventPopover";
 import { describeSeries } from "./calendar/edit/useEventWrites";
@@ -276,13 +276,7 @@ export function MeetingPopup({
   }, []);
 
   const colors = useMemo(
-    () =>
-      sourceColors(
-        (calendars ?? []).map((c) => c.id),
-        system,
-        accent,
-        colorblind,
-      ),
+    () => calendarColors(calendars ?? [], system, accent, colorblind),
     [calendars, system, accent, colorblind],
   );
 

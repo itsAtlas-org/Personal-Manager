@@ -265,6 +265,9 @@ async fn a_name_and_a_colour_go_out_on_their_own() {
     change(None, Some("#d50000")).await.unwrap();
     assert_eq!(google.changes().len(), 1);
     assert_eq!(held(&host), [("Band".into(), Some("#d50000".into()))]);
+    // One of Google's old shades comes back as Google Calendar draws it.
+    change(None, Some("#9fe1e7")).await.unwrap();
+    assert_eq!(held(&host)[0].1.as_deref(), Some("#039be5"));
     // An answer that never came is settled by what Google holds.
     google.goes_wrong(Trouble::DoneLost);
     change(Some("Choir"), None).await.unwrap();
@@ -335,13 +338,22 @@ fn only_an_owner_with_googles_yes_gets_in() {
     let (_d, conn) = store();
     add_calendar(&conn, SOURCE, "google", "cal", Some(CHOIR));
     let mut target = resolve_calendar(&conn, "cal", "gone").unwrap().unwrap();
-    assert_eq!(manage::refused(&target, true), None);
-    assert_eq!(manage::refused(&target, false), Some(manage::NOT_ALLOWED));
+    assert_eq!(manage::refused(&target, true, false), None);
+    assert_eq!(
+        manage::refused(&target, false, false),
+        Some(manage::NOT_ALLOWED)
+    );
     target.facts.access_role = Some("writer".into());
-    assert!(manage::refused(&target, true).is_some());
+    assert!(manage::refused(&target, true, false).is_some());
+    // The colour is the account's own, whoever the calendar belongs to.
+    assert_eq!(manage::refused(&target, true, true), None);
+    assert_eq!(
+        manage::refused(&target, false, true),
+        Some(manage::NOT_ALLOWED)
+    );
     target.facts.access_role = Some("owner".into());
     target.service = Service::Outlook {
         here: chrono_tz::UTC,
     };
-    assert!(manage::refused(&target, true).is_some());
+    assert!(manage::refused(&target, true, false).is_some());
 }

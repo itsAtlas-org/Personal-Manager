@@ -79,6 +79,8 @@ export { prefersReducedMotion, scrollBehavior } from "./motion";
 export {
   sourcePalette,
   sourceColors,
+  calendarColors,
+  serviceColor,
   sourceShapeIndex,
   milestoneColor,
   pinboardColor,

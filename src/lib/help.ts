@@ -1548,7 +1548,7 @@ export const HELP: Record<string, HelpEntry> = {
   "calendar-manage": {
     title: say("Make, name and share a calendar"),
     body: say(
-      "On a Google account with editing turned on, + makes a calendar and ⋯ changes one of yours: its name, its colour in Google Calendar, and who sees it. The first time, Google asks you for another permission for that account; if you say no, editing events goes on as before. Somebody you share with can see only when you're busy, every event, or change events too. PM says who will see what and asks before it shares, and Google emails them. Deleting a calendar and making somebody its owner stay in Google Calendar.",
+      "On a Google account with editing turned on, + makes a calendar and ⋯ changes one of yours: its name, its colour, and who sees it. The first time, Google asks you for another permission for that account; if you say no, editing events goes on as before. Somebody you share with can see only when you're busy, every event, or change events too. PM says who will see what and asks before it shares, and Google emails them. Deleting a calendar and making somebody its owner stay in Google Calendar. Every calendar has the colour Google Calendar, Outlook or Apple's Calendar gives it. With editing turned on, ⋯ changes that colour there too, also for a calendar somebody shared with you; a calendar from a link gets its colour in PM only.",
     ),
   },
   "calendar-waiting": {
