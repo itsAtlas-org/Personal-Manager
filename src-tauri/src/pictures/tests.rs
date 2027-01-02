@@ -130,6 +130,31 @@ fn a_picture_no_text_names_goes_after_a_month() {
 }
 
 #[test]
+fn one_in_a_text_that_was_typed_and_not_saved_stays() {
+    use crate::document_drafts::{forget, keep, Draft, Form};
+    let world = World::new();
+    let name = world.add(PNG);
+    let draft = Draft {
+        id: "d1".into(),
+        document_id: None,
+        title: "Garden plan".into(),
+        renamed: false,
+        project: None,
+        form: Form::Text,
+        mark: None,
+        body: format!("Beds\n\n![a|300](pictures/{name})"),
+    };
+    keep(&world.state.conn().unwrap(), &draft).unwrap();
+    for at in [0, 31, 62] {
+        assert_eq!(tidy(&world.state, day(at)).unwrap(), 0);
+    }
+    assert!(world.has(&name));
+    forget(&world.state.conn().unwrap(), "d1").unwrap();
+    tidy(&world.state, day(63)).unwrap();
+    assert_eq!(tidy(&world.state, day(95)).unwrap(), 1);
+}
+
+#[test]
 fn one_that_is_named_again_starts_afresh() {
     let world = World::new();
     let name = world.add(PNG);

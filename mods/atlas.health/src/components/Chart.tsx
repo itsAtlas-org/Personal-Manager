@@ -34,6 +34,7 @@ export function Chart({
   whole,
   lines: rows = 2,
   scale,
+  wordy = false,
   area,
   band = null,
   averages = [],
@@ -47,8 +48,10 @@ export function Chart({
   whole: ReactNode;
   /** How many lines of text it says at most, so that nothing moves while it is pointed at. */
   lines?: 2 | 3;
-  /** The lines of spans, from the top down, and what each is called. */
+  /** The lines, where they aren't worked out of the values: of spans from the top down. And what each is called. */
   scale?: { at: readonly number[]; text: (line: number) => string };
+  /** The lines have words beside them, which need more room than numbers. */
+  wordy?: boolean;
   /** What is usual, as a band behind it all, in the unit of the lines. */
   band?: { from: number; to: number } | null;
   /** The average of what the chart shows, in the unit of the lines: a dotted line each, with what it is called at
@@ -86,6 +89,19 @@ export function Chart({
     return undefined;
   };
 
+  const lineOfAverages = dotted.map(({ value }, i) => (
+    <div
+      key={i}
+      aria-hidden
+      data-average={value}
+      // On a strip of the card's own colour: over a pale bar the dots alone would be lost.
+      className="pointer-events-none absolute inset-x-0 -translate-y-1/2 bg-surface py-[1.5px]"
+      style={{ top: `${100 - height(value)}%` }}
+    >
+      <div className="border-t-2 border-dotted border-ink" />
+    </div>
+  ));
+
   return (
     <div className="group/chart space-y-2" data-dotted={dotted.length > 0 || undefined}>
       <div
@@ -117,12 +133,12 @@ export function Chart({
       >
         <div
           aria-hidden
-          className="relative h-44 w-10 shrink-0 text-right font-num text-xs text-ink3"
+          className={`relative h-44 shrink-0 text-right text-xs text-ink3 ${wordy ? "w-16" : "w-10 font-num"}`}
         >
           {lines.map((line) => (
             <span
               key={line}
-              className="absolute right-0 -translate-y-1/2 leading-none"
+              className={`absolute right-0 -translate-y-1/2 ${wordy ? "max-w-full truncate leading-tight" : "leading-none"}`}
               style={{ top: `${100 - height(line)}%` }}
             >
               {scale ? scale.text(line) : formatNumber(line)}
@@ -151,6 +167,8 @@ export function Chart({
                 style={{ top: `${100 - height(line)}%` }}
               />
             ))}
+            {/* Under the line, which runs close to its average and would be hidden by it. */}
+            {kind === "line" && lineOfAverages}
             {kind === "line" && <Line places={places} height={height} at={at} colour={colour} />}
             <div className="absolute inset-0 flex items-stretch">
               {places.map(({ step, value, from, parts }, i) => (
@@ -189,18 +207,7 @@ export function Chart({
                 </div>
               ))}
             </div>
-            {dotted.map(({ value }, i) => (
-              <div
-                key={i}
-                aria-hidden
-                data-average={value}
-                // On a strip of the card's own colour: over a pale bar the dots alone would be lost.
-                className="pointer-events-none absolute inset-x-0 -translate-y-1/2 bg-surface py-[1.5px]"
-                style={{ top: `${100 - height(value)}%` }}
-              >
-                <div className="border-t-2 border-dotted border-ink" />
-              </div>
-            ))}
+            {kind !== "line" && lineOfAverages}
           </div>
           <Trips places={places} />
           <div aria-hidden className="mt-1 flex text-xs text-ink3">

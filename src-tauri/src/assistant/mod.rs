@@ -27,6 +27,7 @@
 
 pub mod about_pm;
 pub mod access;
+pub mod against;
 pub mod bundle;
 pub mod changes;
 pub mod cite;
@@ -42,14 +43,18 @@ pub mod for_chat;
 pub mod gather;
 mod health_found;
 pub mod health_yes;
+mod help_search;
 pub mod letters;
 pub mod lookup;
 mod mail_found;
 pub mod mail_today;
 pub mod memories;
 mod mod_data;
+mod mood_found;
+pub mod noticed;
 pub mod orders;
 pub mod pick;
+pub mod pm_troubles;
 pub mod question;
 pub mod report;
 pub mod rule_words;

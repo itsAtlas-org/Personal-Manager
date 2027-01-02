@@ -65,7 +65,7 @@ pub(super) struct Source {
 }
 
 /// Every kind, in the order PM says how much there is of each.
-pub(super) const EVERY: [Kind; 23] = [
+pub(super) const EVERY: [Kind; 25] = [
     Kind::Calendar,
     Kind::Tasks,
     Kind::Projects,
@@ -79,6 +79,7 @@ pub(super) const EVERY: [Kind; 23] = [
     Kind::Mods,
     Kind::Mail,
     Kind::Health,
+    Kind::Mood,
     Kind::Preferences,
     Kind::Work,
     Kind::Watched,
@@ -87,6 +88,7 @@ pub(super) const EVERY: [Kind; 23] = [
     Kind::PutAway,
     Kind::Guide,
     Kind::Here,
+    Kind::Troubles,
     Kind::Public,
     Kind::Maker,
 ];
@@ -158,6 +160,8 @@ pub(super) fn of(kind: Kind) -> Source {
         Kind::Mail => (Some(Area::Mail), &[Focus, Plan, Chat], Some(mail)),
         // Steps, sleep, workouts and body figures, on two yeses of their own (INVARIANTS.md I-51).
         Kind::Health => (Some(Area::Health), &[Focus], Some(health)),
+        // Moods from an app that logs them, without what was written.
+        Kind::Mood => (Some(Area::Mood), &[Focus], Some(moods)),
         // How the person likes things, as they confirmed it.
         Kind::Preferences => (
             Some(Area::Learned),
@@ -178,6 +182,8 @@ pub(super) fn of(kind: Kind) -> Source {
         Kind::Guide => (None, &[Focus], None),
         // What is switched on, installed and connected on this computer.
         Kind::Here => (None, &[Focus], None),
+        // What didn't work here, out of PM's own record of it.
+        Kind::Troubles => (None, &[Focus], None),
         // PM's public list on GitHub.
         Kind::Public => (None, &[Focus], None),
         // Whether the person makes PM.
@@ -332,6 +338,10 @@ fn health(_: &Look<'_>) -> Result<Vec<String>> {
     Ok(vec![
         "the health figures of the user's watch, apps and files".into(),
     ])
+}
+
+fn moods(_: &Look<'_>) -> Result<Vec<String>> {
+    Ok(vec!["the moods the user logged".into()])
 }
 
 fn learned(_: &Look<'_>) -> Result<Vec<String>> {

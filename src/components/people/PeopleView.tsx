@@ -45,6 +45,7 @@ import {
   relatePeople,
   renameLabel,
   restorePeople,
+  separatePeople,
   starPeople,
   trashPeople,
   undoDeleteLabel,
@@ -107,7 +108,9 @@ import type {
   MergeDone,
   OwedMeeting,
   PeopleFilter,
+  PeopleNetwork,
   PeopleSort,
+  MergedIn,
   Person,
   PersonLabel,
   PersonRow,
@@ -130,7 +133,9 @@ import { PersonTimeline } from "./PersonTimeline";
 import { ExportMenu } from "./ExportMenu";
 import { ExportPeopleDialog } from "./ExportPeopleDialog";
 import { ImportVcardDialog } from "./ImportVcardDialog";
+import { NetworkDialog } from "../imports/NetworkDialog";
 import { SnapchatDialog } from "./SnapchatDialog";
+import { WrittenToDialog } from "./WrittenToDialog";
 import { LabelChipName } from "./LabelChipName";
 import { focusLabelRow, labelsDrawnAfter } from "./labelFocus";
 import { LabelNameDialog, LabelPicker } from "./LabelPicker";
@@ -308,7 +313,8 @@ export function PeopleView({
   // The import dialog (it opens the file picker itself) and the export dialog (the choices of who
   // it covers, fixed when it opens so a list that moves underneath can't change what it writes).
   const [importing, setImporting] = useState(false);
-  const [snapchat, setSnapchat] = useState(false);
+  const [fromExport, setFromExport] = useState<PeopleNetwork | "snapchat" | null>(null);
+  const [writtenTo, setWrittenTo] = useState(false);
   const importButton = useRef<HTMLButtonElement>(null);
   const [exporting, setExporting] = useState<ExportChoice[] | null>(null);
   // Whether Google and Microsoft sign-in are set up: the reads started as Import… opens (`readSetUp`).
@@ -398,9 +404,14 @@ export function PeopleView({
       setImporting(true);
       return;
     }
-    if (source.opens === "snapchat") {
+    if (source.opens === "mail") {
       importButton.current?.focus();
-      setSnapchat(true);
+      setWrittenTo(true);
+      return;
+    }
+    if (source.opens !== "settings") {
+      importButton.current?.focus();
+      setFromExport(source.opens);
       return;
     }
     // Apple has no client to set up first: its Contacts block always offers a link.
@@ -917,6 +928,32 @@ export function PeopleView({
     return id;
   }
 
+  /** Two merged people are two again. No merge's Undo is offered any more: the backend would refuse it. */
+  async function separate(person: Person, merge: MergedIn) {
+    setProblem(null);
+    try {
+      await separatePeople(person.id, merge.id);
+      for (const id of [...mergeNotices.current.keys()]) dismissNotice(id);
+      // The button that was pressed is gone.
+      pendingFocus.current = { id: person.id, gone: [] };
+      setNote(
+        merge.name === person.display_name
+          ? say("{name} is two people again.", { name: merge.name })
+          : say("{displayName} and {name} are two people again.", {
+              displayName: person.display_name,
+              name: merge.name,
+            }),
+      );
+    } catch (err) {
+      setProblem(errorWords(err));
+    } finally {
+      reload();
+      dupes.reload();
+      setBump((n) => n + 1);
+      setTimelineRev((n) => n + 1);
+    }
+  }
+
   /** A dismissed merge notice is a merge nobody wants to undo: it is not offered again. */
   function dismissNotice(id: number) {
     const token = mergeNotices.current.get(id);
@@ -1188,6 +1225,15 @@ export function PeopleView({
       )}
     </>
   );
+
+  const exportProps = {
+    sendsTo: CONTACT_PROVIDERS.filter((p) => sendingAddresses(contacts, p).length > 0),
+    onClose: () => setFromExport(null),
+    onReview: () => {
+      dupes.reload();
+      setDupesOpen(true);
+    },
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
@@ -1647,6 +1693,7 @@ export function PeopleView({
               onOpenPerson={openRelated}
               onLogMeeting={() => setLogging({ person: active, entry: null })}
               onSetMe={(on) => setMe(on ? active.id : null)}
+              onSeparate={separate}
               contacts={contacts}
               timeline={(person, today) => (
                 <PersonTimeline
@@ -1771,10 +1818,17 @@ export function PeopleView({
           }}
         />
       )}
-      {snapchat && (
-        <SnapchatDialog
+      {fromExport === "snapchat" && <SnapchatDialog {...exportProps} />}
+      {(fromExport === "linkedin" || fromExport === "instagram") && (
+        <NetworkDialog network={fromExport} {...exportProps} />
+      )}
+      {writtenTo && (
+        <WrittenToDialog
           sendsTo={CONTACT_PROVIDERS.filter((p) => sendingAddresses(contacts, p).length > 0)}
-          onClose={() => setSnapchat(false)}
+          onLink={
+            onOpenContactsSettings && (() => onOpenContactsSettings(CONNECTOR_ANCHORS.googleMail))
+          }
+          onClose={() => setWrittenTo(false)}
           onReview={() => {
             dupes.reload();
             setDupesOpen(true);

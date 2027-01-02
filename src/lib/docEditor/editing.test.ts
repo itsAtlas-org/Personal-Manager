@@ -534,6 +534,10 @@ describe("pictures", () => {
     let found = 0;
     pastedSlice("a spade b", into).content.descendants((n) => void (isPicture(n) && found++));
     expect(found).toBe(1);
+    // A person's notes hold none.
+    pastedSlice("a spade b", { ...into, cell: false, lines: true }).content.descendants(
+      (n) => void expect(isPicture(n)).toBe(false),
+    );
   });
 
   it("are words in a file of another app's", () => {

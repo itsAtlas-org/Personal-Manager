@@ -12,7 +12,16 @@
 //
 // "Add details" on a record opens this at the section it names (`section`), scrolled to and focused.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPerson, getPerson, updatePerson } from "../../lib/ipc";
 import { LeapDayChoice } from "./LeapDayChoice";
 import { PartialDateFields } from "./PartialDateFields";
@@ -60,7 +69,6 @@ import {
   Input,
   Popover,
   Select,
-  Textarea,
   intoPanel,
   outOfPanel,
 } from "../ui";
@@ -69,6 +77,8 @@ import { NoBoxNotes } from "./StoredNotes";
 import { useContactsWrites } from "./useContactsWrites";
 import { useLinkedBoxes } from "./useLinkedBoxes";
 import { say, sayAs, sayEither } from "../../kit/lib/words";
+
+const NotesEditor = lazy(() => import("./NotesEditor").then((m) => ({ default: m.NotesEditor })));
 
 /** What each kind is called, for the row names a screen reader hears ("Email 2"). */
 const KIND_NAMES: Record<PersonDetailKind, string> = {
@@ -679,16 +689,28 @@ export function PersonEditor({
       </>
     ),
     notes: (
-      <Field label={say("Notes")} error={shown.notes}>
-        {(c) => (
-          <Textarea
-            {...c}
-            rows={5}
-            value={model.notes}
-            onChange={(e) => patch({ notes: e.target.value })}
+      <div data-help="people-notes" className="flex flex-col gap-1">
+        <Suspense
+          fallback={
+            <p className="min-h-32 whitespace-pre-wrap break-words rounded-[var(--radius-sm)] border border-ink4 px-3 py-2 text-sm text-ink2">
+              {model.notes}
+            </p>
+          }
+        >
+          <NotesEditor
+            key={base}
+            notes={model.notes}
+            blocks={model.noteBlocks}
+            autoFocus={section === "notes"}
+            onChange={({ notes, blocks }) => patch({ notes, noteBlocks: blocks })}
           />
+        </Suspense>
+        {shown.notes && (
+          <p role="alert" className="text-xs text-st-due">
+            {shown.notes}
+          </p>
         )}
-      </Field>
+      </div>
     ),
   };
 

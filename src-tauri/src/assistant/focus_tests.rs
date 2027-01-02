@@ -36,6 +36,7 @@ fn say(conn: &Connection, question: &str, answer: &str, hours_ago: i64) -> i64 {
         about_pm: None,
         web: None,
         health: false,
+        typed: false,
     };
     keep(conn, &new, now()).unwrap().id
 }
@@ -62,6 +63,7 @@ fn what_an_answer_about_pm_offers_comes_back_with_it() {
         about_pm: Some(&offer),
         web: None,
         health: false,
+        typed: false,
     };
     assert!(keep(&conn, &new, now()).unwrap().about_pm == Some(offer));
     say(&conn, "what's on today?", "Nothing.", 0);
@@ -123,6 +125,7 @@ fn what_the_web_said_steers_nothing() {
         about_pm: None,
         web: Some(&web),
         health: false,
+        typed: false,
     };
     let last = keep(&conn, &new, now()).unwrap();
     assert!(last.web == Some(web));
@@ -209,6 +212,7 @@ fn seen_by(switches: Switches) -> Sees {
         contacts: switches.contacts,
         mail: true,
         health: false,
+        moods: false,
     }
 }
 
@@ -583,19 +587,24 @@ fn an_answer_with_health_figures_goes_nowhere_else() {
         about_pm: None,
         web: None,
         health: true,
+        typed: false,
     };
     let health = keep(&conn, &new, now()).unwrap();
     assert!(health.health);
     assert!(with_what_it_leans_on(&conn, health.id, Tz::UTC, now()).is_err());
 
     let before = earlier(&conn, now()).unwrap();
-    assert!(is_about_health("and last week?", &before, day));
+    assert!(is_about_health("and last week?", &before, day, false));
     assert!(!is_about_health(
         "what's on my calendar today?",
         &before,
-        day
+        day,
+        true
     ));
-    assert!(!is_about_health("and last week?", &[], day));
+    // A question about moods is one only where the assistant may see them.
+    let mood = |may| is_about_health("how was my mood last week?", &[], day, may);
+    assert!(mood(true) && !mood(false));
+    assert!(!is_about_health("and last week?", &[], day, false));
 
     let next = say(&conn, "and last week?", "The dentist.", 0);
     let taken = with_what_it_leans_on(&conn, next, Tz::UTC, now()).unwrap();

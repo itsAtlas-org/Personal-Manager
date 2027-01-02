@@ -97,6 +97,8 @@ function fixture(extra = {}) {
     "src-tauri/src/commands/task_people.rs": `use crate::people::on_tasks;`,
     "src-tauri/src/commands/adds_up.rs": `use crate::people::for_reminders;`,
     "src-tauri/src/commands/adds_up_tests.rs": `use crate::people::create_person;`,
+    "src-tauri/src/commands/network_export.rs": `use crate::people::from_network;`,
+    "src-tauri/src/network_export.rs": `use crate::people::social;`,
     "src-tauri/src/commands/snapchat.rs": `use crate::people::from_snapchat;`,
     "src-tauri/src/commands/whatsapp.rs": `use crate::people::from_chat;`,
     "src-tauri/src/commands/whatsapp_tests.rs": `use crate::people::create_person;`,
@@ -246,6 +248,10 @@ describe("contacts write fence", () => {
     const projects = (body) =>
       problems({ "src-tauri/src/projects.rs": `use crate::openrouter::complete;\n${body}` });
     expect(projects(`crate::people::touch_people(conn, &ids)?;`)).toBe("");
+    expect(projects(`crate::people::merge::apart::rename_project(conn, old, new)?;`)).toBe("");
+    expect(projects(`crate::people::merge::apart::separate(conn, 1, 2)?;`)).toMatch(
+      /projects\.rs:2/,
+    );
     expect(projects(`crate::people::list_people(conn)?;`)).toMatch(/projects\.rs:2/);
   });
 
@@ -352,6 +358,23 @@ describe("contacts write fence", () => {
       ]) {
         expect(problems({ [LETTERS]: `${own}fn g() { ${more} }` }), more).toMatch(
           /letters\.rs:3 is on a model path/,
+        );
+      }
+    });
+
+    it("lets what PM remembers find whom it is about, and call no model", () => {
+      const MEMORIES = "src-tauri/src/assistant/memories.rs";
+      const own = `fn f() { crate::people::for_assistant::about_whom(&conn, text); }\n`;
+      expect(problems({ [MEMORIES]: own })).toBe("");
+      expect(problems({ [MEMORIES]: `${own}use crate::openrouter::complete;` })).toMatch(
+        /memories\.rs:2 calls a model/,
+      );
+      for (const more of [
+        "crate::people::get_person(&conn, 1);",
+        "crate::people::for_assistant::who_matters(&conn, &now);",
+      ]) {
+        expect(problems({ [MEMORIES]: `${own}fn g() { ${more} }` }), more).toMatch(
+          /memories\.rs:2 names the address book/,
         );
       }
     });
@@ -988,6 +1011,7 @@ describe("contacts write fence", () => {
       `const M: &str = "PATCH";`,
       `use reqwest::Client;`,
       `fn f() { crate::microsoft::authorized_write(key, url); }`,
+      `fn f() { crate::microsoft::authorized_read_pictures(key, url); }`,
     ]) {
       expect(problems({ [pass]: `${read}${body}` }), body).toMatch(
         /pass_microsoft\.rs:2 reads Outlook contacts and names a way to change something/,
@@ -996,6 +1020,9 @@ describe("contacts write fence", () => {
     expect(problems({ "src-tauri/src/people_microsoft/map.rs": `const M: &str = "PUT";` })).toMatch(
       /people_microsoft\/map\.rs:1 reads Outlook contacts and names a way/,
     );
+    // A contact's photo has a read of its own.
+    const photo = `fn f() { crate::microsoft::authorized_read_picture(key, url, prefer, most); }`;
+    expect(problems({ [pass]: `${read}${photo}` })).toBe("");
     // A link can be read without the network library's client.
     expect(problems({ [pass]: `use reqwest::Url;\n${read}` })).toBe("");
     // The rule needs the read to be where it looks.

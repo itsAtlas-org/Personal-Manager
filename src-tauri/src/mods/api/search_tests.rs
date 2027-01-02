@@ -393,6 +393,94 @@ async fn search_marks_summary_hits_index_only() {
     }
 }
 
+/// A connected file of one passage, as the connectors leave it: PM has its vector, its place and its
+/// summary, and not its text.
+fn connected(host: &TestHost, summary: Option<&str>, text: &str) -> i64 {
+    let remote = Doc {
+        source_type: "index_only",
+        summary,
+        ..Doc::vault("Remote lease")
+    };
+    let placeholder = crate::ingest::INDEX_ONLY_BODY_PLACEHOLDER;
+    let (id, chunk) = seed(
+        host,
+        &remote,
+        Some("Rent"),
+        placeholder,
+        "rent",
+        &vector(0, None),
+    );
+    host.sql(|c| {
+        let source: String = c
+            .query_row("SELECT source_id FROM documents WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let hash = crate::index_only::pointer_content_hash(&source, text);
+        c.execute(
+            "UPDATE documents SET content_hash = ?2 WHERE id = ?1",
+            rusqlite::params![id, hash],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE chunks SET start_offset = 0, end_offset = ?2 WHERE id = ?1",
+            rusqlite::params![chunk, text.len() as i64],
+        )
+        .unwrap();
+        let place = crate::locations::Location {
+            source_id: source,
+            state: crate::index_only::SourceState::Ok,
+            external_ref: None,
+            source_modified_at: None,
+            source_content_hash: None,
+            source_parent_folder_id: None,
+            source_parent_folder_name: None,
+            source_folder_path: None,
+            anchor: true,
+        };
+        crate::locations::record(c, id, &place).unwrap();
+    });
+    id
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn search_reads_a_connected_file_and_falls_back_to_its_summary() {
+    let (host, s) = searcher(TEXT);
+    let says = "The rent is 840 euros a month.";
+    let id = connected(&host, Some("A lease"), says);
+    let offline = search(&host, &s, json!({"query": "rent"})).await;
+    assert_eq!(ids(&offline), [id]);
+    assert_eq!(offline["hits"][0]["snippet"], "A lease");
+    assert_eq!(offline["hits"][0]["indexOnly"], true);
+
+    host.set_file(id, says);
+    let read = search(&host, &s, json!({"query": "rent"})).await;
+    assert_eq!(ids(&read), [id]);
+    assert_eq!(read["hits"][0]["snippet"], says);
+    assert_eq!(read["hits"][0]["indexOnly"], false);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn search_finds_a_connected_file_without_a_summary_where_its_text_is_kept() {
+    let (host, s) = searcher(TEXT);
+    let says = "The rent is 840 euros a month.";
+    let id = connected(&host, None, says);
+    assert!(ids(&search(&host, &s, json!({"query": "rent"})).await).is_empty());
+
+    host.sql(|c| {
+        let keep = crate::kept_text::Keep::Text;
+        let choices = crate::kept_text::Choices {
+            keep,
+            ..Default::default()
+        };
+        choices.write(c).unwrap();
+        crate::kept_text::note(c, id, says, None).unwrap();
+    });
+    let found = search(&host, &s, json!({"query": "rent"})).await;
+    assert_eq!(ids(&found), [id]);
+    assert_eq!(found["hits"][0]["snippet"], says);
+}
+
 // --- what a hit tells ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

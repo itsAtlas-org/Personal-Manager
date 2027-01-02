@@ -155,7 +155,7 @@ describe("the briefing window's root", () => {
       proposed: { entries: [entry], dropped: 0, offer: false },
     });
     await type("the pitch is done");
-    expect(askAboutFocusLine).toHaveBeenCalledWith("the pitch is done", null, 4);
+    expect(askAboutFocusLine).toHaveBeenCalledWith("the pitch is done", null, 4, false);
     expect(refresh).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Yes" })));
     expect(decideAssistantChanges).toHaveBeenCalledWith([9], true, false);

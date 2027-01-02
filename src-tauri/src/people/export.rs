@@ -20,13 +20,14 @@
 
 use std::path::{Path, PathBuf};
 
+use base64::Engine;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::card::{Card, CardDetail};
 use super::vcard::network_of_label;
-use super::{get_person_core, refuse, social};
+use super::{get_person_core, photos, refuse, social};
 use crate::error::Result;
 
 /// Who an export covers.
@@ -186,8 +187,8 @@ fn date_params(d: &CardDetail) -> String {
     out
 }
 
-/// Write one card as a vCard 3.0 block.
-pub fn write_card(out: &mut String, card: &Card) {
+/// Write one card as a vCard 3.0 block, with their photo if there is one (a JPEG).
+pub fn write_card(out: &mut String, card: &Card, photo: Option<&[u8]>) {
     let mut w = Writer {
         out: std::mem::take(out),
         group: 0,
@@ -352,6 +353,11 @@ pub fn write_card(out: &mut String, card: &Card) {
     if !card.notes.is_empty() {
         w.line(None, "NOTE", "", &esc(&card.notes));
     }
+    if !card.note_blocks.is_empty() {
+        if let Ok(blocks) = serde_json::to_string(&card.note_blocks) {
+            w.line(None, "X-PM-NOTES", "", &esc(&blocks));
+        }
+    }
     if !card.labels.is_empty() {
         let items: Vec<String> = card.labels.iter().map(|l| esc(l)).collect();
         w.line(None, "CATEGORIES", "", &items.join(","));
@@ -367,6 +373,10 @@ pub fn write_card(out: &mut String, card: &Card) {
     }
     if let Some(every) = card.keep_in_touch {
         w.line(None, "X-PM-KEEP-IN-TOUCH", "", &every.word());
+    }
+    if let Some(photo) = photo {
+        let letters = base64::engine::general_purpose::STANDARD.encode(photo);
+        w.line(None, "PHOTO", ";ENCODING=b;TYPE=JPEG", &letters);
     }
     w.line(None, "END", "", "VCARD");
     *out = w.out;
@@ -490,17 +500,33 @@ fn timeline_rows(conn: &Connection, ids: &[i64]) -> Result<Vec<TimelineRow>> {
     Ok(rows)
 }
 
-/// Build the export of `scope`: the vCard bytes and, with `timeline`, the spreadsheet. Refuses an
-/// export of nobody.
-pub fn build(conn: &Connection, scope: &ExportScope, timeline: bool) -> Result<Exported> {
+/// Build the export of `scope`: the vCard bytes, with the photos if `with_photos`, and, with `timeline`, the
+/// spreadsheet. Refuses an export of nobody.
+pub fn build(
+    conn: &Connection,
+    scope: &ExportScope,
+    timeline: bool,
+    with_photos: bool,
+) -> Result<Exported> {
     let ids = scope_ids(conn, scope)?;
     if ids.is_empty() {
         return Err(refuse("There is nobody to export."));
     }
+    let photo_of = with_photos
+        .then(|| photos::for_export(conn, &ids))
+        .transpose()?;
     let mut vcf = String::new();
     for &id in &ids {
         let person = get_person_core(conn, id)?;
-        write_card(&mut vcf, &Card::from_person(&person));
+        let photo = match photo_of {
+            Some(read) => read(conn, id)?,
+            None => None,
+        };
+        let card = Card {
+            note_blocks: person.note_blocks.clone(),
+            ..Card::from_person(&person)
+        };
+        write_card(&mut vcf, &card, photo.as_deref());
     }
     let csv = if timeline {
         Some(timeline_csv(&timeline_rows(conn, &ids)?).into_bytes())

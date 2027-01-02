@@ -15,6 +15,8 @@ import type {
 } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
+  allowConnectedEditing: vi.fn(),
+  followOriginal: vi.fn(),
   deleteDocumentVersion: vi.fn(),
   documentVersions: vi.fn(),
   endDocumentLink: vi.fn(),
@@ -25,6 +27,7 @@ const ipc = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/ipc", () => ipc);
 
+import { allowEditing, editorShown } from "../../lib/docEditor/shown";
 import { DocumentEdits, useDocumentEdits } from "./DocumentEdits";
 
 const doc = { id: 7, title: "Plan" } as Document;
@@ -81,6 +84,7 @@ describe("a document that stays in step with one in Google Drive", () => {
       kind: "google_doc",
       looked_at: "2027-01-01T10:00:00Z",
       why: null,
+      asks: false,
       only_here: { pictures: 0, lines: 0 },
       ...over,
     },
@@ -96,6 +100,21 @@ describe("a document that stays in step with one in Google Drive", () => {
     const page = await show(linked({ why: "gone" }));
     expect(page.textContent).toContain("isn’t there any more");
     expect(page.textContent).not.toContain("Stays in step");
+  });
+
+  it("is on its own once the account was disconnected, and asks for the yes again when it is back", async () => {
+    const page = await show(linked({ why: "disconnected" }));
+    expect(page.textContent).toContain("This one is on its own: the Google account");
+    expect(screen.queryByRole("button", { name: "Let PM change it again…" })).toBeNull();
+    cleanup();
+    await show(linked({ why: "not_allowed", asks: true }));
+    await press("Let PM change it again…");
+    expect(editorShown()).toMatchObject({ state: "asking", title: "Plan", home: "google_drive" });
+    expect(ipc.allowConnectedEditing).not.toHaveBeenCalled();
+    await act(() => allowEditing());
+    expect(ipc.allowConnectedEditing).toHaveBeenCalledWith(7);
+    expect(ipc.followOriginal).toHaveBeenCalledWith(7);
+    expect(editorShown().state).toBe("closed");
   });
 
   it("is ended only after a question", async () => {

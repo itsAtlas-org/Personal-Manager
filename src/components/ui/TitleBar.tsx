@@ -15,7 +15,6 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { getVersion } from "@tauri-apps/api/app";
 import { useAppCovered } from "../../lib/appLock";
 import { useOfferedHelpMode } from "../../lib/helpMode";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
@@ -24,22 +23,10 @@ import { Button } from "./Button";
 import { cn } from "./cn";
 import { Tooltip } from "./Tooltip";
 import { useEdgeResizeCursor } from "./useEdgeResizeCursor";
+import { releaseStage, useAppVersion } from "../../lib/releaseStage";
 import { say } from "../../kit/lib/words";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
-
-/** The running build, e.g. "3.88.0-alpha". Read once — it cannot change while the app is open.
- *  Rendered beside the stage word so "which version am I on?" is answerable without opening
- *  Settings, which is the whole reason the sidebar's duplicate badge could go. */
-function useAppVersion(): string | null {
-  const [version, setVersion] = useState<string | null>(null);
-  useEffect(() => {
-    getVersion()
-      .then(setVersion)
-      .catch(() => {});
-  }, []);
-  return version;
-}
 
 /** The version with any `-alpha`/`-beta` suffix removed: the stage is already spelled out beside
  *  it, and "3.88.0-alpha alpha" reads as a mistake. */
@@ -48,15 +35,20 @@ function baseVersion(v: string): string {
   return dash === -1 ? v : v.slice(0, dash);
 }
 
-/** "PM alpha 3.x", and after it what this window shows when it isn't the main one ("Calendar"). */
+/** "PM alpha 3.x", so that "which version am I on?" needs no look in Settings, and after it what this window shows when it isn't the main one ("Calendar"). */
 function SystemLabel({ subtitle }: { subtitle?: string }) {
   const version = useAppVersion();
-  const num = version ? baseVersion(version) : null;
+  const num = version ? baseVersion(version) : "";
+  const stage = releaseStage(version);
   return (
     <span className="pointer-events-none">
       <span className="font-head text-sm font-semibold text-ink">PM</span>{" "}
       <span className="font-num text-xs text-ink3">
-        {say("alpha{x}", { x: num ? ` ${num}` : "" })}
+        {stage === "alpha"
+          ? say("alpha {number}", { number: num })
+          : stage === "beta"
+            ? say("beta {number}", { number: num })
+            : num}
       </span>
       {subtitle && <span className="font-head text-sm text-ink2"> · {subtitle}</span>}
     </span>

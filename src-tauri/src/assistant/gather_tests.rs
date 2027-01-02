@@ -207,7 +207,7 @@ fn fill(conn: &Connection, mark: &str) {
     );
     run(
         conn,
-        "INSERT INTO preferences(scope, value, user_confirmed) VALUES ('global', ?1, 1)",
+        "INSERT INTO preferences(scope, value, source, user_confirmed) VALUES ('global', ?1, 'user', 1)",
         [named("preference")],
     );
 }

@@ -141,7 +141,13 @@ pub async fn create_local_backup(
     vault::kdf::validate_passphrase_strength(&passphrase)?;
     let _busy = begin_backup(&app, &state, BackupKind::Backup, Some(&dest_path))?;
     let dest = std::path::PathBuf::from(dest_path);
-    let made = make_archive(&app, passphrase, Some(dest), chrono::Utc::now()).await?;
+    let now = chrono::Utc::now();
+    let made = make_archive(&app, passphrase, Some(dest), now).await?;
+    // The backup is there, whether or not this is remembered.
+    if let Ok(conn) = state.conn() {
+        let key = crate::backup::schedule::SAVED_BACKUP_AT_KEY;
+        let _ = crate::db::set_setting(&conn, key, &now.to_rfc3339());
+    }
     finished_in_a_file(&app, BackupKind::Backup, Some(made.vault_id));
     Ok(())
 }
@@ -407,6 +413,7 @@ fn adopt_restored_vault<'a>(
                 target_markdown: private_files(restored_meta)?,
                 target_location,
                 owner: vault::OwnerOnRekey::Keep, // inert — see above
+                clean_up: false,
             }
         } else {
             crate::vault::migrate::MigrationPlan {
@@ -415,6 +422,7 @@ fn adopt_restored_vault<'a>(
                 target_markdown: vault::MarkdownEncryption::XChaCha20Poly1305,
                 target_location,
                 owner: vault::OwnerOnRekey::Keep, // inert — see above
+                clean_up: false,
             }
         };
         warnings = crate::vault::migrate::migrate_vault(app, plan, windows)?;
@@ -2545,7 +2553,7 @@ mod tests {
             ),
             (
                 "preferences",
-                "INSERT INTO preferences(scope, value) VALUES ('global', 'strong tea')",
+                "INSERT INTO preferences(scope, value, source) VALUES ('global', 'strong tea', 'user')",
             ),
             (
                 "connector_sources",

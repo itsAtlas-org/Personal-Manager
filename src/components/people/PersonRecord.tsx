@@ -15,12 +15,21 @@
 // (http, https or mailto); anything else, a handle or a `javascript:` string, is text with Copy.
 // There are no `tel:` links.
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { copyViaHost, openContextMenu } from "../../lib/contextMenu";
 import { meMenuItem } from "../../lib/personMenu";
 import { useRememberedFold } from "../../lib/foldPrefs";
 import { formatDate } from "../../lib/format";
-import { getPerson, updatePerson } from "../../lib/ipc";
+import { getPerson, personPhoto, updatePerson } from "../../lib/ipc";
 import { openLink } from "../../lib/linkFailure";
 import {
   formatPartial,
@@ -28,7 +37,7 @@ import {
   isLeapDayBirthday,
   LEAP_DAY_WORDS,
 } from "../../lib/partialDate";
-import { labelWords, personCircleBackground, personInitials } from "../../lib/people";
+import { labelWords } from "../../lib/people";
 import { chipNames } from "../../lib/peopleLabels";
 import { isChangedElsewhere, modelFromPerson, modelToDraft } from "../../lib/personDraft";
 import { loadPhoneLib, typePhone } from "../../lib/phoneNumber";
@@ -50,21 +59,34 @@ import {
   SECTION_KINDS,
   type SectionId,
 } from "../../lib/personRecord";
-import type { LeapDay, Person, PersonDetail, PersonLabel, PersonRow } from "../../lib/types";
+import type {
+  LeapDay,
+  MergedIn as Merged,
+  Person,
+  PersonDetail,
+  PersonLabel,
+  PersonRow,
+} from "../../lib/types";
 import { Button, Callout, Collapsible, Popover, Skeleton } from "../ui";
 import { AddressPin } from "./AddressPin";
 import { ChangesToCheck } from "./ChangesToCheck";
 import { LabelChipName } from "./LabelChipName";
 import { LabelPicker } from "./LabelPicker";
+import { PersonCircle } from "./PersonCircle";
 import { PersonProjects } from "./PersonProjects";
 import { PersonTasks } from "./PersonTasks";
 import { SourcesSection } from "./SourcesSection";
+import { MergedIn } from "./MergedIn";
 import { ClosingLine, HeaderNotes, OwnNote, StoredNote, StoredWhereProvider } from "./StoredNotes";
 import { PersonTimeLine } from "./TimeThere";
 import { usePersonTasks } from "./usePersonTasks";
 import { YouBadge } from "./YouBadge";
 import { gateOf, NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
 import { say, sayAs, sayCommas } from "../../kit/lib/words";
+
+const FormattedNotes = lazy(() =>
+  import("./FormattedNotes").then((m) => ({ default: m.FormattedNotes })),
+);
 
 interface Props {
   /** The list's row for them: the header until their full record arrives. */
@@ -92,6 +114,8 @@ interface Props {
   onLogMeeting?: () => void;
   /** Mark this person as the user, or nobody; the ⋯ menu shows only when it is given. */
   onSetMe?: (on: boolean) => void;
+  /** Take a merge apart again. Without it a record doesn't say who was merged into it. */
+  onSeparate?: (person: Person, merge: Merged) => Promise<void>;
   /** What the tab knows about Google Contacts: the accounts, which are sending, and what waits.
    *  Without it the record draws no Google controls. */
   contacts?: ContactsState;
@@ -132,6 +156,7 @@ export function PersonRecord({
   timeline,
   onLogMeeting,
   onSetMe,
+  onSeparate,
   contacts = NO_CONTACTS,
 }: Props) {
   const [person, setPerson] = useState<Person | null>(null);
@@ -189,13 +214,14 @@ export function PersonRecord({
       <header className="flex flex-col gap-3">
         {/* In a narrow pane the name, then the buttons, go on lines of their own. */}
         <div className="flex flex-wrap items-start gap-4">
-          <span
-            aria-hidden
-            style={{ background: personCircleBackground(ident) }}
-            className="grid h-14 w-14 shrink-0 place-items-center rounded-full text-lg font-semibold text-ink"
-          >
-            {personInitials(name)}
-          </span>
+          <PersonCircle
+            id={row.id}
+            ident={ident}
+            name={name}
+            photo={person ? person.photo : row.photo}
+            load={personPhoto}
+            className="h-14 w-14 text-lg"
+          />
           <div className="min-w-[min(100%,8rem)] flex-1">
             <h2 className="pm-person-name flex items-center gap-2 break-words font-head text-xl font-semibold text-ink">
               <span className="min-w-0 break-words">{name}</span>
@@ -333,6 +359,9 @@ export function PersonRecord({
           )}
           {/* Outside the section, so folding Sources doesn't hide what the notes above leave out. */}
           <ClosingLine person={person} />
+          {onSeparate && !trashed && (
+            <MergedIn person={person} onSeparate={(merge) => onSeparate(person, merge)} />
+          )}
         </>
       ) : failed ? (
         <Callout tone="danger" size="sm">
@@ -518,6 +547,10 @@ function Sections({
   }, [person.leap_day]);
 
   // Drawn in the person's own order; an empty one is not drawn.
+  // As typed: words without formatting are not Markdown, and a file's are untrusted.
+  const plainNotes = (
+    <p className="whitespace-pre-wrap break-words text-sm text-ink2">{person.notes}</p>
+  );
   const blocks: Partial<Record<SectionId, ReactNode>> = {
     contact: has("contact") && (
       <RecordSection id="contact">
@@ -686,8 +719,13 @@ function Sections({
     ),
     notes: has("notes") && (
       <RecordSection id="notes">
-        {/* Plain text, as typed: notes are not Markdown here, and a file's notes are untrusted. */}
-        <p className="whitespace-pre-wrap break-words text-sm text-ink2">{person.notes}</p>
+        {person.note_blocks?.length ? (
+          <Suspense fallback={plainNotes}>
+            <FormattedNotes notes={person.notes} blocks={person.note_blocks} />
+          </Suspense>
+        ) : (
+          plainNotes
+        )}
         <StoredNote field="notes" />
       </RecordSection>
     ),
@@ -896,7 +934,7 @@ function ContactLine({ d, action }: { d: PersonDetail; action?: ReactNode }) {
           copyViaHost(
             shown,
             name === d.value
-              ? copiedWords(d.kind)
+              ? copiedWords(d.kind === "web" && href === null ? "custom" : d.kind)
               : name.startsWith("+")
                 ? say("Phone number copied")
                 : say("Username copied"),

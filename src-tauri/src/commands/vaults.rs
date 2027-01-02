@@ -262,7 +262,7 @@ async fn change_vault(
 }
 
 /// Whether this account is the open vault's owner, as [`require_vault_owner`] reads it.
-pub(super) fn owns_vault(app: &AppHandle) -> bool {
+pub(crate) fn owns_vault(app: &AppHandle) -> bool {
     vault::resolve(app)
         .ok()
         .and_then(|r| vault::load_meta(&r.vault_root).ok().flatten())
@@ -548,6 +548,7 @@ pub async fn create_shareable_vault(
         // Device -> Passphrase. `Keep` is guarded on the SOURCE mode inside `prepare_shareable`, so a
         // device vault has nothing to keep and this account is stamped as the creator, as it always was.
         owner: vault::OwnerOnRekey::Keep,
+        clean_up: false,
     };
     change_vault(&app, vec![plan], || Ok(())).await
 }
@@ -620,6 +621,7 @@ pub async fn change_vault_passphrase(
         target_markdown: vault::MarkdownEncryption::XChaCha20Poly1305,
         target_location: None,
         owner,
+        clean_up: false,
     };
     change_vault(&app, vec![plan], || Ok(())).await
 }
@@ -702,6 +704,7 @@ pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
             target_markdown: vault::MarkdownEncryption::XChaCha20Poly1305,
             target_location: Some(data_dir.clone()),
             owner: vault::OwnerOnRekey::Keep,
+            clean_up: false,
         });
     }
 
@@ -714,6 +717,7 @@ pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
         // A Device target never reaches `prepare_shareable`: `private_meta` builds the new meta and
         // clears the owner (and any transfer record) itself.
         owner: vault::OwnerOnRekey::Keep,
+        clean_up: false,
     });
 
     // The vault is now a device vault at the default location; clear the pointer so it's the
@@ -761,8 +765,68 @@ pub async fn set_files_encrypted(app: AppHandle, on: bool) -> Result<VaultOpOutc
         },
         target_location: None,
         owner: vault::OwnerOnRekey::Keep, // a private vault has no owner to keep
+        clean_up: false,
     };
     change_vault(&app, vec![plan], || Ok(())).await
+}
+
+/// What "Clean up now" did, for the page: how long the store was and is, in bytes.
+#[derive(Serialize)]
+pub struct CleanedUp {
+    pub before: u64,
+    pub after: u64,
+    pub warnings: Vec<String>,
+}
+
+/// Write the store anew with only what there still is, under a new key, and let the old one go
+/// ([`vault::clean_up`]). The files of a vault that encrypts them go along; plain ones stay as they are.
+///
+/// A shared vault's key is its passphrase, so that needs typing once more, a new one or the same: everybody
+/// else types it once too. Only its owner can.
+#[tauri::command]
+pub async fn clean_up_vault(app: AppHandle, passphrase: Option<String>) -> Result<CleanedUp> {
+    let passphrase = passphrase.map(zeroize::Zeroizing::new);
+    identity::confirm(&app, What::CleanUp).await?;
+    let root = vault::resolve(&app)?.vault_root;
+    let meta = vault::load_meta(&root)?
+        .ok_or_else(|| Error::Other("this vault has no metadata".into()))?;
+    let owner = if meta.key_mode == vault::KeyMode::Passphrase {
+        let typed = passphrase.as_ref().filter(|typed| !typed.trim().is_empty());
+        let typed = typed.ok_or_else(|| Error::Other("a passphrase is required".into()))?;
+        vault::kdf::validate_passphrase_strength(typed)?;
+        match vault::gate_for(vault::vault_ownership(&meta), false) {
+            vault::RekeyGate::Allow(owner) => owner,
+            vault::RekeyGate::Refuse => {
+                return Err(Error::Other(
+                    "This shared vault was created by another account on this PC, so only its owner can \
+                     clean it up."
+                        .into(),
+                ));
+            }
+        }
+    } else {
+        vault::OwnerOnRekey::Keep // a private vault has no owner to keep
+    };
+    let plan = vault::migrate::MigrationPlan {
+        target_key_mode: meta.key_mode,
+        new_passphrase: passphrase.filter(|_| meta.key_mode == vault::KeyMode::Passphrase),
+        target_markdown: app.state::<AppState>().markdown_io_to_read()?.1.policy(),
+        target_location: None,
+        owner,
+        clean_up: true,
+    };
+    let (data_dir, at) = (paths::data_dir(&app)?, root.clone());
+    let before = spawn_blocking_result("clean-up", move || {
+        vault::clean_up::check_room(&data_dir, &at)?;
+        Ok(vault::clean_up::store_length(&at))
+    })
+    .await?;
+    let VaultOpOutcome { warnings } = change_vault(&app, vec![plan], || Ok(())).await?;
+    Ok(CleanedUp {
+        before,
+        after: vault::clean_up::store_length(&root),
+        warnings,
+    })
 }
 
 /// Move the vault to a new folder (e.g. a shared location), keeping its key and Markdown
@@ -787,6 +851,7 @@ pub async fn move_vault(app: AppHandle, folder: String) -> Result<VaultOpOutcome
             // A pure move: with no new passphrase the plan clones the old meta wholesale, owner and
             // all, so this never reaches `prepare_shareable`.
             owner: vault::OwnerOnRekey::Keep,
+            clean_up: false,
         }
     };
     change_vault(&app, vec![plan], || Ok(())).await

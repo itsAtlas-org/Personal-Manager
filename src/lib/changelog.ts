@@ -24,6 +24,249 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.538.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "A linked phone can use this computer's AI model, and the Dev tab says why a phone doesn't connect.",
+    ],
+  },
+  {
+    version: "3.537.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Connected apps find what stands in your Google Drive and OneDrive files, not only their summaries.",
+    ],
+  },
+  {
+    version: "3.536.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The command PM shows for llama-server keeps models from thinking first, so background work is much faster.",
+    ],
+  },
+  {
+    version: "3.535.0-alpha",
+    date: "2027-01-01",
+    highlights: ["PM can have LM Studio and llama-server download a model, not only Ollama."],
+  },
+  {
+    version: "3.534.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Ask Focus why something in PM failed, or how to do anything in PM, and it knows.",
+    ],
+  },
+  {
+    version: "3.533.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The document editor can fill the whole page, and PM keeps what you typed even if you close it without saving.",
+    ],
+  },
+  {
+    version: "3.532.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Newer models for your own computer: Qwen3.5 0.8B and 2B, Qwen4 35B and Muse Glimmer 1.5 30B. PM suggests an older model only where the newer one doesn't fit.",
+    ],
+  },
+  {
+    version: "3.531.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Once PM has betas, a switch under Settings › General › Updates tells you about alpha releases too. It is off at first.",
+    ],
+  },
+  {
+    version: "3.530.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM notices what is worth remembering in what you type in chats and in Focus. What is clear is saved with an Undo, the rest is asked about.",
+    ],
+  },
+  {
+    version: "3.529.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM remembers facts, decisions and plans about you. Teach shows each of them, who said it and where, and you can change or delete any.",
+    ],
+  },
+  {
+    version: "3.528.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Save people you write to as contacts: PM looks in the mail you sent when you ask, and keeps no list.",
+    ],
+  },
+  {
+    version: "3.527.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Notes about a person can have headings, lists and highlighted words."],
+  },
+  {
+    version: "3.526.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Contact files bring their photos along, and take them with them."],
+  },
+  {
+    version: "3.525.0-alpha",
+    date: "2027-01-01",
+    highlights: ["People show the photos of your Google, Apple and Outlook contacts."],
+  },
+  {
+    version: "3.524.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Import the same contact file again: PM takes what changed in it, and asks where you changed the same thing.",
+    ],
+  },
+  {
+    version: "3.523.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Merged the wrong two people? Separate them again on their page, for 30 days."],
+  },
+  {
+    version: "3.522.0-alpha",
+    date: "2027-01-01",
+    highlights: ["A label you renamed in PM no longer jumps back to its old name from Google."],
+  },
+  {
+    version: "3.521.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings › Data & Security has a new button, Clean up now: PM writes its database again with only what you still have and gives it a new key, so pieces of deleted things can't be read any more.",
+    ],
+  },
+  {
+    version: "3.520.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings › Data & Security now checks what stands open: your disk's encryption, the app lock, your last backup, and apps and keys you no longer use.",
+    ],
+  },
+  {
+    version: "3.519.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can bring your Notion pages and databases over as documents of your own, with their links, lists, tables and pictures. Export them in Notion, then press Bring in Notion pages in Documents.",
+    ],
+  },
+  {
+    version: "3.518.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "People can take contacts from a file you downloaded from LinkedIn or Instagram. PM shows who is in it and who you already have, and adds only what you tick.",
+    ],
+  },
+  {
+    version: "3.517.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel and the World Map can suggest places for your list. You tick the ones PM should know.",
+    ],
+  },
+  {
+    version: "3.516.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Tell PM your home, your work and other places in the Teach tab, and see them on the World Map.",
+    ],
+  },
+  {
+    version: "3.515.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can ask how your day was, every day at a time you choose. Turn it on in Moods.",
+    ],
+  },
+  {
+    version: "3.514.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "A new tab, Moods: choose how your day was from five moods, tick what you did, and see every day in a calendar. Moods from Daylio are in the same calendar.",
+    ],
+  },
+  {
+    version: "3.513.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health shows what goes with your better days: activities from Daylio, and longer nights. It names something only when it is more than chance.",
+    ],
+  },
+  {
+    version: "3.512.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The calendar can colour your days by mood, in Month and Year. Turn it on in Options.",
+    ],
+  },
+  {
+    version: "3.511.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The assistant can answer questions about your moods from Daylio, once you allow it. It never sees your notes.",
+    ],
+  },
+  {
+    version: "3.510.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health shows your moods from Daylio beside your sleep and steps, how they are spread, and how your weekdays differ.",
+    ],
+  },
+  {
+    version: "3.509.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health files can read your moods from Daylio. PM asks once which of five steps each mood is, and a newer export adds only what is new.",
+    ],
+  },
+  {
+    version: "3.508.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM is ready for a small browser extension that hands it a page. The extension follows once it is signed.",
+    ],
+  },
+  {
+    version: "3.507.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Save a link in Documents. Paste a video, a post or an article, add a note, and PM keeps it as a document you can file and search.",
+    ],
+  },
+  {
+    version: "3.506.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "With the multilingual search model, PM notices more often that your files don't answer a question.",
+    ],
+  },
+  {
+    version: "3.505.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Type @ in a chat to search only one connected account's files."],
+  },
+  {
+    version: "3.504.0-alpha",
+    date: "2027-01-01",
+    highlights: ["PM checks each search model before it uses it."],
+  },
+  {
+    version: "3.503.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can learn your voice and leave out what others say while you speak to it (Settings, Voice, Only my voice).",
+    ],
+  },
+  {
+    version: "3.502.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "When you disconnect Google Drive or OneDrive, PM asks what happens to its own documents that follow files there.",
+    ],
+  },
+  {
     version: "3.501.0-alpha",
     date: "2027-01-01",
     highlights: ["The page for linking a phone has moved from Settings to the Dev tab."],

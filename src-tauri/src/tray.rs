@@ -327,7 +327,7 @@ pub fn offer_lock(app: &AppHandle, on: bool) {
 /// themselves (`app_language::CHANGED`).
 pub fn say_again(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(crate::popout::CALENDAR_LABEL) {
-        let _ = window.set_title(&say("Calendar — PM (Alpha)"));
+        let _ = window.set_title(&crate::popout::calendar_title());
     }
     new_menu(app);
 }

@@ -46,9 +46,11 @@ enum Change {
     Place,
     /// The files of a private vault are encrypted, or no longer are, under the same key.
     Files,
+    /// "Clean up now": a new key and a store written anew, its files as they were.
+    CleanUp,
 }
 
-const CHANGES: [Change; 3] = [Change::Key, Change::Place, Change::Files];
+const CHANGES: [Change; 4] = [Change::Key, Change::Place, Change::Files, Change::CleanUp];
 
 impl World {
     /// A vault with one document in it.
@@ -263,6 +265,7 @@ fn apply_under<'a>(
                 None,
                 (&before, &KEY.into()),
                 (&after, &OTHER_KEY.into()),
+                false,
             )
         }
         Change::Files => {
@@ -279,6 +282,20 @@ fn apply_under<'a>(
                 None,
                 (&before, &KEY.into()),
                 (&after, &KEY.into()),
+                false,
+            )
+        }
+        Change::CleanUp => {
+            let mut after = before.clone();
+            after.meta_mac = None;
+            migrate::change_in_place(
+                claim,
+                data_dir,
+                &vault::resolve_layout(&root, None),
+                None,
+                (&before, &KEY.into()),
+                (&after, &OTHER_KEY.into()),
+                true,
             )
         }
         Change::Place => {
@@ -636,8 +653,8 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
         ),
         (
             include_str!("../chat_prefs.rs"),
-            "async fn extract_for_session(",
-            "llm_gateway::complete(",
+            "async fn read_place(",
+            "ask(app, &route, place, ",
             "check_same_vault(epoch)",
         ),
         (
@@ -1248,9 +1265,11 @@ fn the_vault_may_change_once_it_is_copied() {
         let next = world.dir.path().join("the next");
         export_all(&world, &next, || ()).unwrap();
         let key = world.state.session_db_key().unwrap();
-        assert_eq!(key.expose() == KEY, !matches!(change, Change::Key));
+        let another = matches!(change, Change::Key | Change::CleanUp);
+        assert_eq!(key.expose() != KEY, another);
         let next = unpacked_with(&world, &next, key.expose());
-        assert_eq!(encrypted(&next), !matches!(change, Change::Place));
+        let hidden = matches!(change, Change::Key | Change::Files);
+        assert_eq!(encrypted(&next), hidden);
         fits_together(&next, key.expose());
     });
 }
@@ -1609,7 +1628,7 @@ fn share(world: &World, passphrase: &str) -> crate::secret::Secret {
     let claim = migrate::claim_vault_change(state).unwrap();
     let place = vault::resolve_layout(&root, None);
     let (from, to) = ((&before, &KEY.into()), (&after, &key));
-    drop(migrate::change_in_place(claim, &data_dir, &place, None, from, to).unwrap());
+    drop(migrate::change_in_place(claim, &data_dir, &place, None, from, to, false).unwrap());
     key
 }
 
@@ -2222,15 +2241,13 @@ fn next_launch_if(world: &World, answers: &dyn Fn(&Path) -> bool) -> Result<Opti
     Ok(told)
 }
 
-/// The key that the vault's settings ask for. Encrypted files go with the new key, unless only they changed
-/// and the store is still under the old one.
+/// The one of the two keys that opens the store there, as PM finds it out.
 fn key_for(root: &Path) -> &'static str {
-    let still = || crate::db::open_to_look(&root.join(vault::DB_FILENAME), KEY).is_ok();
-    match vault::load_meta(root) {
-        Ok(Some(meta)) if meta.markdown.encryption != MarkdownEncryption::None && !still() => {
-            OTHER_KEY
-        }
-        _ => KEY,
+    let opens = |key| crate::db::open_to_look(&root.join(vault::DB_FILENAME), key).is_ok();
+    if !opens(KEY) && opens(OTHER_KEY) {
+        OTHER_KEY
+    } else {
+        KEY
     }
 }
 
@@ -2357,6 +2374,7 @@ fn wherever_a_change_stops_the_vault_can_be_put_right() {
             kept.insert((
                 now.markdown.encryption == MarkdownEncryption::None,
                 world.place(),
+                key_for(&world.place()),
             ));
             for stopped_again in &again {
                 world.go_back_to(stopped_again);
@@ -2415,6 +2433,69 @@ fn the_files_of_a_private_vault_are_encrypted_and_plain_again() {
     assert!(plain
         .iter()
         .all(|(name, text)| after.get(name) == Some(text)));
+}
+
+/// A clean-up leaves nothing of what was deleted in the store, whether or not PM wipes what it deletes: no row,
+/// no word and no unused page. What there is stays, and the old key opens nothing any more.
+#[test]
+fn a_clean_up_leaves_only_what_there_is() {
+    let world = World::new();
+    world.chat(true);
+    let (root, data) = (world.place(), world.data_dir());
+    let store = root.join(vault::DB_FILENAME);
+    let word = {
+        let conn = world.state.conn().unwrap();
+        crate::db::apply_wipe_on_delete(&conn, false).unwrap();
+        let word = crate::db::plant_a_word_a_merge_keeps(&conn);
+        for n in 0..400 {
+            let text = format!("The pelican's secret {n} {}", "x".repeat(4000));
+            conn.execute("INSERT INTO conversations(title) VALUES (?1)", [text])
+                .unwrap();
+        }
+        conn.execute("DELETE FROM conversations WHERE title LIKE '%pelican%'", [])
+            .unwrap();
+        crate::db::empty_wal(&conn, true).unwrap();
+        word
+    };
+    let texts = texts_at(&root).unwrap();
+    let version: i64 = world.one("PRAGMA user_version");
+    let before = std::fs::metadata(&store).unwrap().len();
+    let unused = || world.one::<i64>("PRAGMA freelist_count");
+    assert!(unused() > 300, "{}", unused());
+    let kept_word = |conn: &Connection| {
+        let mut stmt = conn.prepare("SELECT block FROM chunks_fts_data").unwrap();
+        let blocks = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0)).unwrap();
+        let word = word.as_bytes();
+        let found = blocks
+            .map(|block| block.unwrap())
+            .any(|block| block.windows(word.len()).any(|there| there == word));
+        found
+    };
+    assert!(kept_word(&world.state.conn().unwrap()));
+
+    apply(&world.state, &data, Change::CleanUp).unwrap();
+
+    let after = std::fs::metadata(&store).unwrap().len();
+    // An empty store is some MB long as well.
+    assert!(before - after > 1_500_000, "{before} to {after}");
+    {
+        let conn = world.state.conn().unwrap();
+        assert!(!kept_word(&conn));
+        let sound: String = conn
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(sound, "ok");
+    }
+    assert_eq!(unused(), 0);
+    assert_eq!(world.one::<i64>("PRAGMA user_version"), version);
+    assert_eq!(world.one::<String>("PRAGMA journal_mode"), "wal");
+    assert!(crate::db::open_to_look(&store, KEY).is_err());
+    assert_eq!(texts_at(&root).unwrap(), texts);
+    assert!(!world.state.markdown_io_to_read().unwrap().1.encryption_on());
+    assert!(!migrate::backup_dir(&data).exists());
+    // And it goes on being PM's store.
+    note(&world.state, "second", "It came later.").unwrap();
+    world.is_whole();
 }
 
 fn walkdir_files(folder: &Path) -> Vec<PathBuf> {

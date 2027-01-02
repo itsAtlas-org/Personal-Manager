@@ -75,6 +75,7 @@ describe("what ends a frame's session on the person's word asks the frames to sa
   it.each([
     ["makeVaultPrivate", () => ipc.makeVaultPrivate(), "make_vault_private", "vault"],
     ["setFilesEncrypted", () => ipc.setFilesEncrypted(true), "set_files_encrypted", "vault"],
+    ["cleanUpVault", () => ipc.cleanUpVault(null), "clean_up_vault", "vault"],
     ["moveVault", () => ipc.moveVault("/x"), "move_vault", "vault"],
     [
       "createShareableVault",

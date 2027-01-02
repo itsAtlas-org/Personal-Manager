@@ -473,7 +473,8 @@ fn read_mention(chars: &[char], at: usize) -> (String, usize) {
     (trimmed.to_string(), start + kept)
 }
 
-/// One resolved `@mention`: a specific row in the registry, not merely a name.
+/// One resolved `@mention`: a specific row in the registry, not merely a name. Or a connected account,
+/// which is in no registry and limits the search instead of widening it ([`crate::account_files`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PinnedTag {
     pub id: i64,
@@ -514,8 +515,12 @@ pub fn resolve_mentions(conn: &Connection, candidates: &[String]) -> Result<Vec<
                 })
             })
             .ok();
+        let found = match found {
+            None => crate::account_files::named(conn, c)?,
+            tag => tag,
+        };
         if let Some(tag) = found {
-            if !out.iter().any(|t| t.id == tag.id) {
+            if !out.contains(&tag) {
                 out.push(tag);
             }
         }

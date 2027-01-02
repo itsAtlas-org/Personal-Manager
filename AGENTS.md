@@ -100,7 +100,8 @@ release remain the open post-v1 work.
     `ChatAccessCard` (PM asking what a chat may see) and `ChatAccessButton` ("PM data", by the message box),
     `mail/` (the Mail tab: the inboxes, the list, one mail, and filing it: `useFiling`, `FolderPick`, `SortRead`),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
-    the session that holds unsaved text; ProseMirror, loaded when a document is opened),
+    the session that holds unsaved text, which `drafts.ts` writes to disk as it is typed; ProseMirror,
+    loaded when a document is opened),
     `docView/` (a document with its formatting, in the reader: `useDocumentView` asks for it, one view per
     kind of file draws it, and `src/lib/docView.ts` has the shapes and checks every colour, link and picture
     a file names before it is used),
@@ -131,6 +132,11 @@ release remain the open post-v1 work.
     `commands/` + `commands_dev.rs` (the `#[tauri::command]` surface; `commands/mod.rs` is
     an index of per-surface submodules it glob re-exports, so every command is still
     named `commands::<name>`), `error.rs`, `paths.rs`, `clock.rs`.
+  - **Updates** — the page looks once at each start (`src/lib/useUpdater.ts`, `UpdateBanner.tsx`), through
+    Tauri's updater. An alpha after 4.0.0-beta is a pre-release on GitHub and only offered to who asked for it
+    (`alpha_releases.rs`, `src/lib/alphaReleases.ts`, `scripts/release-channel.mjs`; RELEASING.md says who gets
+    what). Nothing says "alpha" or "beta" by hand: `release_stage.rs` and `src/lib/releaseStage.ts` read the
+    version.
   - **Store** — `db/` (`open()` = SQLCipher key + sqlite-vec + FTS5 + migrations;
     `migrations.rs` additive + `user_version`-based, the version pinned to the migration
     count by a test in that file, and a store past that count refused untouched, INVARIANTS.md
@@ -224,28 +230,44 @@ release remain the open post-v1 work.
     A line about PM itself (#1478) is answered by `assistant/about_pm.rs` and
     `commands/assistant_about_pm.rs`, whether the assistant is on or not, from the help texts and the settings
     list, which the page sends along (`src/lib/pmGuide.ts`: a new help entry needs its place there, and a
-    test says so). For a wish it also reads PM's public list on GitHub (`pm_public.rs`, two fixed requests).
+    test says so). Which of it fits a question `assistant/help_search.rs` finds by its words, with those people ask
+    with from `src/lib/helpWords.ts`. For a wish it also reads PM's public list on GitHub (`pm_public.rs`, two fixed
+    requests). Asked why something failed, it is told of the failures in PM's own record
+    (`assistant/pm_troubles.rs`), and for something PM didn't find, what the search did (`retrieval_diag.rs`).
   - **What a chat may see of PM** (#1442) — nothing, until the person allows it: `assistant/access.rs`
     (the answers, one per kind of data, for a chat or for every chat), `assistant/question.rs` (what a
     question needs, by its words, with no model), `assistant/for_chat.rs` (looks that up, of the allowed
     kinds only) and `commands/chat_access.rs`. A send asks with an `ask_access` event before any
     model call or web search, and the screen sends the message again once it is answered
     (`useChatStream`). A lookup that isn't a person's own chat passes an `Access` of its own.
+  - **Notion** (#1728) — `notion/` brings the pages of a Notion export over as the person's own documents. PM has no
+    connection to Notion. `archive.rs` (the files, in zips or a folder), `html.rs` (a page's HTML as the blocks of
+    `page.rs`), `export.rs` (what lies in what), `markdown.rs` with `inline.rs` (pure: blocks and formatted text as the
+    editor's Markdown), `files.rs`, `bring.rs` (a run, which can be stopped and begun again) and `run.rs` (the one
+    job); `commands/notion.rs`, and `NotionDialog.tsx` in Documents. There is no record of what was brought: a page's
+    document is named after the page's id at Notion (`id.rs`), so that name may never be made another way. The
+    formatting is pinned by `notion/fixtures/`: the Rust tests write it, `notionText.test.tsx` reads it in the real
+    editor. Written again with `PM_WRITE_FIXTURES=1 cargo test notion`.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
-    `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer, `in_touch.rs` for
-    how often the user wants to be in touch and who it is time for, worked out on each look) and
+    `merge.rs`, `apart.rs` for separating two merged people up to 30 days later, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer, `in_touch.rs` for
+    how often the user wants to be in touch and who it is time for, worked out on each look, `note_blocks.rs` for
+    the formatting of notes, kept beside the plain words that the search, the assistant and every account read;
+    the page's half is `lib/personNotes.ts`) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. `snapchat.rs` + `commands/snapchat.rs` read Snapchat's data export: friends become
     people through the vCard import's own commit (`people/from_snapchat.rs`), saved chats documents, each only
-    once ticked. `whatsapp.rs` + `commands/whatsapp.rs` do the same for chats exported from WhatsApp, from
+    once ticked. `network_export.rs` + `commands/network_export.rs` read who somebody is connected with on LinkedIn
+    or Instagram; `people/from_network.rs` matches all three to the address book and never guesses. `whatsapp.rs` + `commands/whatsapp.rs` do the same for chats exported from WhatsApp, from
     Documents (`people/from_chat.rs` says who in one may be a contact). What such imports share is
     `held_export.rs` (the chosen file, in memory while its window is open), `chat_documents.rs` +
     `commands/chat_documents.rs` (a chat as a document that a later export goes on in) and, in the page,
     `src/components/imports/`. A link saved from the web (`saved_links/` + `commands/saved_links.rs`) is a
     document written by the same code: `saved_links/link.rs` brings a link's many addresses down to one,
     `look.rs` says which sites PM may ask and asks them through `mods/netfetch.rs`, `page.rs` reads an ordinary
-    page. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
+    page. The browser's extension (`extension/`, plain JavaScript, Firefox and Chrome) hands a page over through
+    the address `atlas-pm:` (`open_anywhere/handed.rs`). `people/from_mail.rs` saves people the user writes to, only the ticked ones; `mail/store/written_to.rs`
+    finds them when asked and keeps no list (I-47). People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
     tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs` and `people/relations_for_mods.rs`, each of which one file of the
     mod API reads for a map of Atlas's own, `people/for_assistant.rs`, which only `assistant/gather.rs` (for the
     assistant) and `assistant/for_chat.rs` (for a chat that may see contacts) read, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
@@ -261,8 +283,9 @@ release remain the open post-v1 work.
     error string, and a type holding them never derives `Debug`: CodeQL gates on it.
   - **Google Contacts** — `contacts_accounts.rs` (the per-account link, the consent and the
     settings keys), `contacts_sync/` (the scheduler and one pass per account: PM's changes sent,
-    then Google's read and merged; `outbound.rs` is the sending half), `people_google/` (the pure
-    core: mapping, the three-way merge, request plans, the error classifier) and
+    then Google's read and merged; `outbound.rs` is the sending half;
+    `from_file.rs` merges a contact file imported again by the same rules, and never takes away what
+    the file leaves out), `people_google/` (the pure core: mapping, the three-way merge, request plans, the error classifier) and
     `commands/contacts_google.rs`, whose private `contacts_io::Sender` (its `PeopleWire::send`) is the
     only code that sends a change to Google (INVARIANTS.md I-40, gated by `just contacts-write-fence`,
     which also fails any Rust file that names the address book without a reasoned entry on its
@@ -281,11 +304,16 @@ release remain the open post-v1 work.
     `commands/contacts_microsoft.rs` (link, Copy once, stop, forget the links, read now; the sign-in is
     `microsoft_oauth_token_contacts::<email>` in the keychain, `Contacts.Read` alone),
     `people_microsoft/` (pure: a contact as Microsoft Graph gives it, read as a person) and
-    `contacts_sync/pass_microsoft.rs` (reading, through `microsoft::authorized_read`). The merge, the
+    `contacts_sync/pass_microsoft.rs` (reading, through `microsoft::authorized_read`, and a contact's photo
+    through `authorized_read_picture`). The merge, the
     matching and the answers are Google's code, by provider. Every contact folder is read, not only the
     first. A category is a label, by its name. `contacts_accounts::can_send` is false for it, so no
     switch, tick or answer in the UI offers to send (`canSendTo` in `lib/contactsProvider.ts`): sending
     needs its own consent, its own path in the fence and a new decision (INVARIANTS.md I-40).
+  - **Photos of contacts**, **read only** — `contacts_sync/photos.rs` asks after an account's pass, once for each
+    version of a contact, and only at the provider itself: an address in a contact that points anywhere else is
+    never asked. `people/photos.rs` draws the picture again, small, and keeps it in `person_photos`; it does the
+    same for the photos in a contact file, which are shown where no linked contact has one.
   - **Mail** — `mail/`: `imap/` (PM's own client: a list of commands, none of which deletes or sends),
     `gmail/` (Google's side: a client that only asks, its own pass, by history, and `change.rs`, the three
     changes filing can make; everything PM asks an account goes through its one `pace.rs`, which keeps it under
@@ -305,7 +333,9 @@ release remain the open post-v1 work.
     mod, the index, a backup or a log (INVARIANTS.md I-47; a test in `mail/mod.rs` reads the tree). Its tests
     run against made-up servers, `imap/fake.rs`, `gmail/sync_tests.rs` and `outlook/sync_tests.rs`.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
-    indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
+    indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`
+    (reads what the person typed once a conversation is quiet, for what is worth remembering; what counts is in
+    `assistant/noticed.rs`, INVARIANTS.md I-61),
     `context_budget.rs`, and `websearch.rs`, the one Brave client: a message sent with the composer's
     Web toggle on searches for exactly the text the person typed, or, if they let PM decide when to
     search, for words the chat's model wrote from what they typed (`web_decide.rs`), and the pages found
@@ -374,11 +404,13 @@ release remain the open post-v1 work.
     `autolock.rs` (PM locking itself while it runs: one `lock()` for the time without input, the
     computer's own lock and "Lock PM"; the page stays mounted, hidden under `AppLockCover`), `identity.rs` ("is it you?" while PM is open: a command that takes data
     out, lets another app or person in, or loosens the lock calls `identity::confirm` first, and its test
-    lists them) / `lock_session.rs`, `components.rs` (the Storage
+    lists them) / `lock_session.rs`, `guard/` (what helps people see their own security mistakes, in code
+    and on this computer: `checkup.rs` is the safety check in Settings, which says what it saw and never
+    that somebody is safe, `disk.rs` whether the vault's disk is encrypted), `components.rs` (the Storage
     manager), `sidecar.rs` / `python_fetch.rs`, `wipe.rs` (Remove-PM-data), `local_ai_switch.rs`
     (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` /
-    `pill.rs` (the briefing panel, the pop-out Calendar and the pill of a meeting's recording: a window
-    each), `net_screen.rs` (the public-internet screen: an untrusted
+    `pill.rs` / `mood_reminder.rs` (the briefing panel, the pop-out Calendar, the pill of a meeting's
+    recording and the daily question how the day was: a window each), `net_screen.rs` (the public-internet screen: an untrusted
     URL's host is resolved, every address screened, and the survivors pinned onto the client;
     calendar feeds use it, and so does a mod's `net.fetch`, through `mods/netfetch.rs`: only hosts the
     mod declares, no proxy).
@@ -431,8 +463,8 @@ release remain the open post-v1 work.
     and `files.save` a file of its own data (`api/file_calls.rs`).
     `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save` and `voice.words` are
-    first party's alone, and what may stand beside `people.places`, `people.relations`, `people.pick` and `health.read` (permissions and contributions) is
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share`, `map.layers`, `places.read`, `places.offer`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save` and `voice.words` are
+    first party's alone, and what may stand beside `people.places`, `people.relations`, `people.pick`, `places.read` and `health.read` (permissions and contributions) is
     an allow-list for each; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
     (`api/grants.rs`), and an update can't get round the second (`policy::may_pass_on_people`).
@@ -447,8 +479,12 @@ release remain the open post-v1 work.
     marks the page and the mod first (`api/people_mark.rs`), and a marked one is streamed nothing nearer
     than a town until it says it shows nobody (`people.done`). `api/layer_calls.rs` passes where the person was and
     flew from Travel (`map.share`) to World Map (`map.layers`), which is marked by it in the same way, and `api/trip_calls.rs` the days and towns of their trips from Travel
-    (`trips.share`) to Health (`trips.read`). An address becomes a
-    position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
+    (`trips.share`) to Health (`trips.read`). `api/own_place_calls.rs` gives World Map the person's own places
+    (`places.read`, INVARIANTS.md I-60), and marks it too: the list itself is `your_places.rs`, changed only by
+    `commands/your_places.rs` from "Your places" in the Teach tab (`src/components/TeachPlaces.tsx`), which is never told
+    a position. `places.offer` is the way there for what Travel and World Map know from the person's files: PM's own window
+    (`src/components/mods/OfferPlacesWindow.tsx`) lists them, and keeps the ones the person ticks. An address becomes a
+    position on this computer: `people/address_text.rs` takes a typed one apart, `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
     lists of `lists.rs` (GeoNames, the whole world by one press; the file of all countries is split into a small one for each), which also says which town a position is in (`geo.rs::towns_at`, for photos).
     "Show on map" on a record in People is
     `src/lib/showPlace.ts`, which holds the press until the map's frame can hear `map.showPlace`.
@@ -588,6 +624,13 @@ release remain the open post-v1 work.
   beside the words and never in them: no screen shows them, nothing keeps them, and no other voice reads them out.
   Numbers, days and times become words first (`spoken.rs`). Who reads aloud is chosen apart from who listens
   (`choice.rs`, `components/settings/VoiceAloud.tsx`). `cargo test … by_hand -- --ignored` has the ones that make a sound.
+  **Only the user's voice, when they want that:** `speech/whose.rs`. `Checked` stands between whatever turns sound into
+  words and whoever is told them, so it is the same for the worker and for a company: what is being said comes as
+  `Event::Saying`, which the page shows beside the box and never in it, and what another voice said as `Event::Another`,
+  which stays beside it until the person decides. The crate `voiceprint/` (a workspace of its own, so that the
+  phone can use it too) has the model's arithmetic and the limits, and its README how often it is wrong. What PM learned
+  is `voice_profile.rs`, the page `components/settings/VoiceOwn.tsx` and its commands `commands/own_voice.rs`. It is
+  never a proof: nothing may be allowed because a voice matched (I-48).
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,

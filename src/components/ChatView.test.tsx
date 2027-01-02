@@ -30,6 +30,7 @@ vi.mock("../lib/capabilities", () => ({
 const mentionable = vi.hoisted(() => ({
   tags: [] as { name: string; kind: string; documents: number }[],
   milestones: [] as { name: string; title: string; qualified: string }[],
+  accounts: [] as { name: string }[],
 }));
 const stream = vi.hoisted(() => ({
   onEvent: null as ((e: ChatEvent) => void) | null,
@@ -38,6 +39,7 @@ const stream = vi.hoisted(() => ({
 vi.mock("../lib/ipc", () => ({
   listTags: () => Promise.resolve(mentionable.tags),
   listMilestoneMentions: () => Promise.resolve(mentionable.milestones),
+  listAccountMentions: () => Promise.resolve(mentionable.accounts),
   sendMessage: (_c: number, _t: string, onEvent: (e: ChatEvent) => void) => {
     stream.onEvent = onEvent;
     return new Promise<void>((res) => {
@@ -420,6 +422,7 @@ describe("a mention in a past message", () => {
   afterEach(() => {
     mentionable.tags = [];
     mentionable.milestones = [];
+    mentionable.accounts = [];
   });
 
   it("is marked for a milestone and for a tag, each saying what it did", async () => {
@@ -437,6 +440,17 @@ describe("a mention in a past message", () => {
     expect((await screen.findByTitle(/^Pinned Pitch for this message/)).textContent).toBe("@pitch");
     // One since renamed or deleted stays as the words that were typed.
     expect(screen.getByText(/@"Old name"/)).toBeTruthy();
+  });
+
+  it("is marked for an account, and an address that isn't connected stays words", async () => {
+    mentionable.accounts = [{ name: "anna@example.com" }];
+    const turn = { ...message(1), content: "@anna@example.com or @ben@example.com?" };
+    render(<ChatView messages={[turn]} streaming={null} />);
+    const account = await screen.findByTitle(
+      "Of your files, only those from anna@example.com were searched",
+    );
+    expect(account.textContent).toBe("@anna@example.com");
+    expect(screen.getByText(/@ben@example.com/)).toBeTruthy();
   });
 
   it("keeps the mark on `title (project)` once the title alone would do", async () => {

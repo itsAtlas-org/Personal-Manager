@@ -168,6 +168,7 @@ impl Filled {
             pinned_tags: Vec::new(),
             k,
             rerank: true,
+            mod_visible: false,
         };
         let read = |id, _pages| {
             let text = self.texts.get(&id).cloned();
@@ -340,7 +341,7 @@ fn run<'a>(
         language,
         files: bench.files.len(),
         passages,
-        threshold: db::DEFAULT_CONFIDENCE_THRESHOLD,
+        threshold: registry::weak_below(&registry::reranker_for(embedder)),
         seconds: times[times.len() / 2],
         memory: engine::memory(),
         asked,

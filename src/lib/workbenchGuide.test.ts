@@ -273,6 +273,17 @@ describe("the settings PM's numbers assume", () => {
     expect(tuningFor("llama-server", "linux")?.cache).toContain("-fa on -ctk q8_0 -ctv q8_0");
     expect(tuningFor(null, "linux")).toBeNull();
   });
+
+  it("says how llama-server is kept from thinking first, and what that does to chats", () => {
+    const steps = runnerGuides("linux").find((g) => g.name === "llama-server")?.steps ?? [];
+    const told = tuningFor("llama-server", "linux")?.thinking;
+    expect(told).toContain("`--reasoning-budget 0`");
+    expect(told).toContain("in chats");
+    expect(steps).toContain(told);
+    // PM asks Ollama itself, and LM Studio has no documented switch.
+    expect(tuningFor("Ollama", "linux")?.thinking).toBeUndefined();
+    expect(tuningFor("LM Studio", "linux")?.thinking).toBeUndefined();
+  });
 });
 
 describe("the step that brings you back to PM", () => {

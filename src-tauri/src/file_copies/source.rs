@@ -26,6 +26,16 @@ pub(super) fn account_id_of(conn: &Connection, source_id: &str) -> Result<Option
     Ok(drive::account_for_source(conn, source_id)?.map(|email| drive::account_id(&email)))
 }
 
+/// Every connected account that reaches a place.
+pub fn reached_by(conn: &Connection, source_id: &str) -> Result<Vec<String>> {
+    if let Some(email) = onedrive::account_of(source_id) {
+        let mut all = onedrive::list_accounts(conn)?;
+        all.retain(|account| account.email == email);
+        return Ok(all.into_iter().map(|account| account.id).collect());
+    }
+    drive::accounts_reaching(conn, source_id)
+}
+
 /// Whether other people's files are what this place is among.
 pub(super) fn is_shared(source_id: &str) -> bool {
     drive::swm_root_of(source_id).is_some()

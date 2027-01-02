@@ -953,6 +953,8 @@ mod tests {
             "people.relations",
             "health.read",
             "trips.read",
+            "places.read",
+            "places.offer",
         ] {
             for tier in [PolicyTier::Second, PolicyTier::Unsigned] {
                 for decision in [None, Some(Decision::Granted), Some(Decision::Denied)] {

@@ -170,29 +170,268 @@ fn no_app_says_what_pm_remembers() {
     assert!(changes::waiting(&conn).unwrap().is_empty());
 }
 
-/// "Don't ask again for small things" is about tasks.
+fn in_focus(conn: &Connection, line: &str, draft: &DraftPreference, old: Option<i64>) -> Proposed {
+    said_in_focus(conn, line, draft, Ok(old), false, &now()).unwrap()
+}
+
+/// What they type of themselves is kept there and then, shown as saved, and taken back with one press.
 #[test]
-fn a_line_in_the_focus_box_asks_first_and_then_it_is_the_persons_own() {
+fn a_line_in_the_focus_box_is_kept_at_once() {
     let (_dir, conn) = store();
-    let change = change_for(&conn, &draft("I work from home"))
-        .unwrap()
-        .unwrap();
-    let proposed = changes::propose(
-        &conn,
-        Origin::of(From::Focus),
-        "I work from home",
-        vec![plain(change)],
-        Small::AtOnce,
-        &now(),
-        None,
-    )
-    .unwrap();
-    assert_eq!(proposed.entries[0].state, changes::PROPOSED);
+    let proposed = in_focus(&conn, "I work from home", &draft("I work from home"), None);
+    assert_eq!(json!(proposed.entries[0])["state"], "applied");
     assert!(!proposed.offer);
-    yes(&conn, true);
     assert_eq!(
         kept(&conn),
         json!([["I work from home", null, null, null, "user"]])
+    );
+    let _ = changes::undo(&conn, &[proposed.entries[0].id], false).unwrap();
+    assert_eq!(kept(&conn), json!([]));
+}
+
+/// A model's wording is never kept as theirs without a question: then it is their own line.
+#[test]
+fn it_is_kept_in_the_persons_own_words() {
+    let (_dir, conn) = store();
+    let found = DraftPreference {
+        condition: Some("at the office".into()),
+        ends_on: Some("2027-02-01".into()),
+        ..draft("Prefers brief answers")
+    };
+    let line = "  halt dich bitte kurz, wenn ich arbeite ";
+    in_focus(&conn, line, &found, None);
+    assert_eq!(
+        kept(&conn),
+        json!([[line.trim(), null, null, "2027-02-01", "user"]])
+    );
+}
+
+#[test]
+fn a_line_that_was_heard_or_could_not_be_compared_asks_first() {
+    let (_dir, conn) = store();
+    let found = draft("I work from home");
+    let line = "I work from home";
+    let heard = said_in_focus(&conn, line, &found, Ok(None), true, &now()).unwrap();
+    assert_eq!(heard.entries[0].state, changes::PROPOSED);
+    let failed = Err(crate::error::Error::Other("no model".into()));
+    let unsure = said_in_focus(&conn, line, &found, failed, false, &now()).unwrap();
+    assert_eq!(unsure.entries[0].state, changes::PROPOSED);
+    assert_eq!(kept(&conn), json!([]));
+}
+
+/// "I moved to Leeds": PM asks, the old one holds until the yes, and after it stays with its dates.
+#[test]
+fn what_goes_against_something_kept_asks_and_the_old_one_stays_with_its_dates() {
+    let (_dir, conn) = store();
+    in_focus(&conn, "I live in York", &draft("I live in York"), None);
+    let york = preferences::list_preferences(&conn).unwrap()[0].id;
+    let used = || {
+        preferences::relevant_preferences(&conn, preferences::PrefContext::global())
+            .unwrap()
+            .into_iter()
+            .map(|p| p.value)
+            .collect::<Vec<_>>()
+    };
+    let today = crate::clock::today_sql_in(chrono_tz::UTC);
+    let now = Now {
+        today: today.clone(),
+        zone: chrono_tz::UTC,
+    };
+    let moved = draft("I moved to Leeds");
+    let asked = said_in_focus(
+        &conn,
+        "I moved to Leeds",
+        &moved,
+        Ok(Some(york)),
+        false,
+        &now,
+    )
+    .unwrap();
+    let entry = &asked.entries[0];
+    assert_eq!(entry.state, changes::PROPOSED);
+    let sides = &entry.fields[0];
+    assert_eq!(
+        (sides.from.as_deref(), sides.to.as_deref()),
+        (Some("I live in York"), Some("I moved to Leeds"))
+    );
+    assert_eq!(used(), ["I live in York"]);
+
+    let _ = changes::decide(&conn, &[entry.id], true, false, &now).unwrap();
+    assert_eq!(used(), ["I moved to Leeds"]);
+    let all = preferences::list_preferences(&conn).unwrap();
+    let (old, new) = (
+        all.iter().find(|p| p.id == york).unwrap(),
+        all.iter().find(|p| p.id != york).unwrap(),
+    );
+    assert!(old.ended && old.ends_on.as_deref() < Some(&*today));
+    assert_eq!(new.starts_on.as_deref(), Some(&*today));
+    assert_eq!(new.replaces, Some(york));
+
+    // Back to how it was, with the end it had: none.
+    let _ = changes::undo(&conn, &[entry.id], false).unwrap();
+    assert_eq!(used(), ["I live in York"]);
+    let all = preferences::list_preferences(&conn).unwrap();
+    assert_eq!((all.len(), all[0].ends_on.as_deref()), (1, None));
+}
+
+/// "That isn't about me" takes it back, and PM doesn't come with it again.
+#[test]
+fn what_is_not_about_them_goes_and_stays_away() {
+    let (_dir, conn) = store();
+    let line = "I am the king of France";
+    let saved = in_focus(&conn, line, &draft(line), None);
+    let _ = changes::not_about_me(&conn, saved.entries[0].id).unwrap();
+    assert_eq!(kept(&conn), json!([]));
+    assert_eq!(ask(&conn, From::Chat, &[draft(line)]), 0);
+    assert!(changes::log(&conn, 0, 10).unwrap().is_empty());
+}
+
+/// Deleted in Teach is gone: from the prompts, from the log, and from what waits to change it.
+#[test]
+fn a_deleted_one_is_gone_from_the_log_too() {
+    let (_dir, conn) = store();
+    let found = draft("I am in Paris");
+    in_focus(&conn, "I am in Paris", &found, None);
+    let id = preferences::list_preferences(&conn).unwrap()[0].id;
+    let longer = DraftPreference {
+        ends_on: Some("9999-02-01".into()),
+        ..found
+    };
+    assert_eq!(ask(&conn, From::Chat, &[longer]), 1);
+    delete(&conn, id).unwrap();
+    assert_eq!(kept(&conn), json!([]));
+    assert!(changes::waiting(&conn).unwrap().is_empty());
+    let left: i64 = conn
+        .query_row("SELECT COUNT(*) FROM assistant_batches", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// A chat with one message of the person's, and something PM remembers from it.
+fn said_in_a_chat(conn: &Connection, text: &str) -> (i64, i64) {
+    conn.execute_batch("INSERT INTO conversations(title) VALUES ('A chat')")
+        .unwrap();
+    let chat = conn.last_insert_rowid();
+    conn.execute(
+        "INSERT INTO messages(conversation_id, role, content) VALUES (?1, 'user', ?2)",
+        rusqlite::params![chat, text],
+    )
+    .unwrap();
+    let message = conn.last_insert_rowid();
+    let change = change_for(conn, &draft(text)).unwrap().unwrap();
+    let said = Said {
+        chat,
+        message: Some(message),
+    };
+    let origin = Origin {
+        conversation: Some(chat),
+        ..Origin::of(From::Chat)
+    };
+    let drafts = vec![plain(placed(change, None, Some(said)))];
+    changes::suggest(conn, origin, drafts, &now(), None, |_| Ok(())).unwrap();
+    (chat, message)
+}
+
+#[test]
+fn a_memory_knows_its_line_and_outlives_the_chat() {
+    let (_dir, conn) = store();
+    let (chat, message) = said_in_a_chat(&conn, "I hate mornings");
+    yes(&conn, true);
+    let one = || preferences::list_preferences(&conn).unwrap().remove(0);
+    assert_eq!(
+        (one().conversation_id, one().message_id),
+        (Some(chat), Some(message))
+    );
+    assert_eq!(from_chat(&conn, chat).unwrap(), 1);
+    conn.execute("DELETE FROM conversations WHERE id = ?1", [chat])
+        .unwrap();
+    assert_eq!((one().conversation_id, one().message_id), (None, None));
+    assert_eq!(one().value, "I hate mornings");
+}
+
+#[test]
+fn a_chat_can_take_its_memories_along_and_only_those() {
+    let (_dir, conn) = store();
+    let (first, _) = said_in_a_chat(&conn, "I hate mornings");
+    yes(&conn, true);
+    let (second, _) = said_in_a_chat(&conn, "I like tea");
+    assert_eq!(
+        from_chat(&conn, second).unwrap(),
+        1,
+        "one that waits counts"
+    );
+    delete_from_chat(&conn, second).unwrap();
+    assert!(changes::waiting(&conn).unwrap().is_empty());
+    assert_eq!(kept(&conn).as_array().unwrap().len(), 1);
+    delete_from_chat(&conn, first).unwrap();
+    assert_eq!(kept(&conn), json!([]));
+}
+
+fn contact(conn: &Connection, name: &str, work: &str) -> i64 {
+    let (given, family) = name.split_once(' ').unwrap();
+    conn.execute(
+        "INSERT INTO people(uid, display_name, given_name, family_name, sort_key) \
+         VALUES (?1, ?1, ?2, ?3, ?1)",
+        [name, given, family],
+    )
+    .unwrap();
+    let id = conn.last_insert_rowid();
+    conn.execute(
+        "INSERT INTO person_details(person_id, kind, value) VALUES (?1, 'work', ?2)",
+        rusqlite::params![id, work],
+    )
+    .unwrap();
+    id
+}
+
+/// It points to the one person the name is; of two with one name the person says which, before the yes.
+#[test]
+fn of_two_people_with_one_name_the_person_says_which() {
+    let (_dir, conn) = store();
+    let ann = contact(&conn, "Ann Lee", "Bakery");
+    let line = "Ann prefers calls";
+    let saved = in_focus(&conn, line, &draft(line), None);
+    assert_eq!(json!(saved.entries[0])["state"], "applied");
+    assert_eq!(
+        preferences::list_preferences(&conn).unwrap()[0].person_id,
+        Some(ann)
+    );
+
+    let (reed, okoro) = (
+        contact(&conn, "Sam Reed", "Garage"),
+        contact(&conn, "Sam Okoro", "School"),
+    );
+    let line = "Sam hates calls";
+    let asked = in_focus(&conn, line, &draft(line), None);
+    let entry = &asked.entries[0];
+    assert_eq!(entry.state, changes::PROPOSED);
+    let mut which: Vec<_> = entry.which.iter().map(|p| (p.id, p.hint.clone())).collect();
+    which.sort();
+    assert_eq!(
+        which,
+        [
+            (reed, Some("Garage".to_owned())),
+            (okoro, Some("School".to_owned()))
+        ]
+    );
+    assert!(matches!(yes(&conn, true)[..], [Outcome::Refused { .. }]));
+
+    let Change::AddMemory(mut m) = entry.change.clone() else {
+        panic!("something new")
+    };
+    m.person = Some(okoro);
+    changes::revise(&conn, entry.id, Change::AddMemory(m), &now()).unwrap();
+    yes(&conn, true);
+    let all = preferences::list_preferences(&conn).unwrap();
+    let sam = all.iter().find(|p| p.value == line).unwrap();
+    assert_eq!(sam.person_id, Some(okoro));
+    // By the whole name there is nothing to ask.
+    let line = "Sam Reed likes tea";
+    in_focus(&conn, line, &draft(line), None);
+    let all = preferences::list_preferences(&conn).unwrap();
+    assert_eq!(
+        all.iter().find(|p| p.value == line).unwrap().person_id,
+        Some(reed)
     );
 }
 
@@ -269,20 +508,23 @@ fn what_waited_before_waits_here_after_an_update() {
     assert!(waits().is_empty(), "opening again asks nothing again");
 }
 
-/// Typed in the Focus box, with "Don't ask again for small things" on, it asks all the same.
+/// Whatever a model read somewhere waits, with "Don't ask again for small things" on too.
 #[test]
-fn it_is_never_made_at_once() {
+fn nothing_a_model_read_elsewhere_is_made_at_once() {
     let (_dir, conn) = store();
     let said = "I water nothing";
-    let drafts = drafts(&conn, &[draft(said)]).unwrap();
-    let origin = Origin::of(From::Focus);
-    let proposed =
-        changes::propose(&conn, origin, said, drafts, Small::AtOnce, &now(), None).unwrap();
-    assert_eq!(json!(proposed.entries[0])["state"], "proposed");
+    for from in [From::Chat, From::Import, From::Profile, From::Focus] {
+        let drafts = drafts(&conn, &[draft(said)]).unwrap();
+        let origin = Origin::of(from);
+        let proposed =
+            changes::propose(&conn, origin, said, drafts, Small::AtOnce, &now(), None).unwrap();
+        assert_eq!(json!(proposed.entries[0])["state"], "proposed");
+    }
     assert_eq!(kept(&conn), json!([]));
 }
 
-/// The list of who may write what PM remembers (INVARIANTS.md I-58): the person's own form, and a yes.
+/// The list of who may write what PM remembers (INVARIANTS.md I-61): the person's own form, and
+/// [`changes`], with a yes or for a line of theirs in the Focus box.
 #[test]
 fn nothing_else_writes_what_pm_remembers() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -309,6 +551,8 @@ fn nothing_else_writes_what_pm_remembers() {
                     "add_preference(",
                     "update_preference(",
                     "preferences::put_back_in(",
+                    "preferences::set_details(",
+                    "preferences::describe(",
                     "INTO preferences",
                 ]
                 .iter()

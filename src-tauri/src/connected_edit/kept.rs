@@ -53,6 +53,8 @@ pub enum Why {
     NotAllowed,
     /// The account wants a new sign-in.
     SignedOut,
+    /// PM has no account any more that reaches it: the person disconnected it.
+    Disconnected,
     /// The edit doesn't fit in what is there now, or the source refused it.
     Refused,
     /// Another app has the document open there and keeps others from saving it. It waits.

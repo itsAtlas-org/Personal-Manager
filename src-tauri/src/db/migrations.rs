@@ -3247,6 +3247,171 @@ const MIGRATIONS: &[&str] = &[
         saved_at   INTEGER NOT NULL       -- unix seconds
     );
     "#,
+    // v120: moods from the export of an app that logs them (`health/moods.rs`, I-51, #1729), and which of five
+    // steps the person said each of their moods is. They go with their source. Two new tables and an index, no
+    // backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mood_entries (
+        id          TEXT PRIMARY KEY,           -- random, so that it can mean the same on another device
+        source      TEXT NOT NULL REFERENCES health_sources(id) ON DELETE CASCADE,
+        day         TEXT NOT NULL,              -- YYYY-MM-DD, when it was felt, by the person's clock
+        time        TEXT,                       -- HH:MM; NULL = the app gives only a day
+        name        TEXT NOT NULL,              -- the person's word for the mood
+        step        INTEGER NOT NULL,           -- 1 the lowest to 5 the best
+        activities  TEXT NOT NULL,              -- JSON, a list of names
+        title       TEXT,
+        note        TEXT,
+        added_at    INTEGER NOT NULL            -- unix seconds, when PM first had it: not when it was felt
+    );
+    CREATE INDEX idx_mood_entries_day ON mood_entries(source, day);
+    CREATE TABLE mood_names (
+        source      TEXT NOT NULL REFERENCES health_sources(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        step        INTEGER NOT NULL,
+        PRIMARY KEY (source, name)
+    ) WITHOUT ROWID;
+    "#,
+    // v121: moods entered in PM itself (`health/diary.rs`, I-51): what a day can be given, and the words for the
+    // five steps. The entries are rows of v120's `mood_entries` with the source `pm`; their `activities` are ids
+    // of this table, and their `name` is empty, because the word is the step's. PM's own groups and activities are
+    // in the code, and have a row only for what the person changed. Three new tables, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mood_groups (
+        id          TEXT PRIMARY KEY,           -- random, or PM's own: the same on every device
+        name        TEXT,                       -- NULL = PM's own, in PM's language
+        ordinal     INTEGER NOT NULL,
+        hidden      INTEGER NOT NULL DEFAULT 0
+    ) WITHOUT ROWID;
+    CREATE TABLE mood_activities (
+        id          TEXT PRIMARY KEY,           -- as above, and what an entry holds
+        group_id    TEXT NOT NULL,              -- of `mood_groups`, or one of PM's own that has no row
+        name        TEXT,                       -- NULL = PM's own, in PM's language
+        ordinal     INTEGER NOT NULL,
+        hidden      INTEGER NOT NULL DEFAULT 0, -- no longer offered; the days that have it still say it
+        was         TEXT                        -- its word in the files of the app it came from
+    ) WITHOUT ROWID;
+    CREATE TABLE mood_words (
+        step        INTEGER PRIMARY KEY,        -- 1 the lowest to 5 the best
+        name        TEXT NOT NULL
+    "#,
+    // v122: the person's own places (`your_places.rs`, #1707, I-60): home, work and what else they gave a name.
+    // Truth, and nowhere else. One new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE own_places (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL,
+        kind       TEXT NOT NULL CHECK (kind IN ('home', 'work', 'other')),
+        lat        REAL NOT NULL CHECK (lat BETWEEN -90 AND 90),
+        lon        REAL NOT NULL CHECK (lon BETWEEN -180 AND 180),
+        exact      TEXT NOT NULL CHECK (exact IN ('spot', 'postcode', 'town')),
+        source     TEXT NOT NULL,                    -- 'you', or the id of the mod that offered it
+        confirmed  INTEGER NOT NULL,                 -- 0 = PM noticed it, and the person hasn't said yes yet
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    "#,
+    // v123: two people who were merged, as they were before, so that they can be taken apart for 30 days
+    // (#1725, `people/apart.rs`, the only code that reads or writes it). It goes with whoever stayed.
+    //
+    // To renumber: as v106. Its own test finds it by the table's name.
+    r#"
+    CREATE TABLE person_merges (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        survivor_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        merged_at   TEXT NOT NULL,                   -- an instant, ISO UTC
+        step        TEXT NOT NULL                    -- JSON people::merge::UndoStep: both, before and after
+    );
+    CREATE INDEX idx_person_merges_survivor ON person_merges(survivor_id);
+    "#,
+    // v124: the photos of contacts (#1725, `people/photos.rs`, the only code that reads or writes them), each a
+    // small copy PM made. A row without a picture says that PM looked and there was none. No backfill.
+    //
+    // To renumber: as v106. Its own test finds it by the table's name.
+    r#"
+    CREATE TABLE person_photos (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        person_id   INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        provider    TEXT NOT NULL,              -- as in person_sources, like the next two
+        account     TEXT NOT NULL DEFAULT '',
+        external_id TEXT NOT NULL,
+        version     TEXT,                       -- the contact's, when PM looked; another one is a reason to look
+        mark        TEXT,                       -- names the picture there, so that the same is fetched once
+        changed_at  TEXT NOT NULL,              -- when the picture last became another one, ISO UTC
+        -- Last, and the larger one after the smaller: reading what stands behind a picture reads the picture.
+        small       BLOB,                       -- JPEG, at most photos::SMALL each way
+        picture     BLOB,                       -- the same, at most photos::LARGE
+        UNIQUE (person_id, provider, account, external_id)
+    );
+    "#,
+    // v125: the formatting of a person's notes (#1725, `people/note_blocks.rs`), beside the plain words in
+    // `notes`, which everything else goes on reading. NULL is a note without any, so no backfill.
+    //
+    // To renumber: as v106. Its own test finds it by the column's name.
+    r#"
+    ALTER TABLE people ADD COLUMN note_blocks TEXT;    -- JSON [people::note_blocks::NoteBlock]
+    "#,
+    // v126: a preference grows into a memory (`preferences.rs`, #1714, I-61): what sort of thing it is, whom of
+    // the contacts it is about, the first day it holds, the record whose place it took, and the line in a chat
+    // it was said in. Everything from before is a preference that says none of this, and stays word for word.
+    //   * The links go NULL with what they point to: a memory outlives its chat, and the contact.
+    //   * `source` loses its default. A writer that doesn't say where a memory comes from is refused, and no
+    //     longer taken for the person. A text-patch, as v28: nothing but the stored CREATE TABLE changes.
+    //   * It has an id for every device from here on, as v100's four (I-54).
+    //
+    // A later step that ALTERs `preferences` in the same run needs `writable_schema = RESET` first (v17's note).
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE preferences ADD COLUMN kind TEXT NOT NULL DEFAULT 'preference'
+        CHECK (kind IN ('preference','fact','decision','plan'));
+    ALTER TABLE preferences ADD COLUMN person_id INTEGER REFERENCES people(id) ON DELETE SET NULL;
+    ALTER TABLE preferences ADD COLUMN starts_on TEXT;     -- YYYY-MM-DD; NULL = since it was said
+    ALTER TABLE preferences ADD COLUMN replaces INTEGER REFERENCES preferences(id) ON DELETE SET NULL;
+    ALTER TABLE preferences ADD COLUMN conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL;
+    ALTER TABLE preferences ADD COLUMN message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL;
+    CREATE INDEX idx_preferences_person       ON preferences(person_id);
+    CREATE INDEX idx_preferences_replaces     ON preferences(replaces);
+    CREATE INDEX idx_preferences_conversation ON preferences(conversation_id);
+    CREATE INDEX idx_preferences_message      ON preferences(message_id);
+    INSERT INTO sync_ids(kind, key, uid)
+        SELECT 'memory', CAST(id AS TEXT), lower(hex(randomblob(16))) FROM preferences;
+    INSERT INTO sync_marks(kind, uid, field, at, turn)
+        SELECT i.kind, i.uid, '', x.updated_at, (SELECT COALESCE(MAX(turn), 0) + 1 FROM sync_marks)
+          FROM sync_ids i JOIN preferences x ON i.kind = 'memory' AND x.id = CAST(i.key AS INTEGER);
+    PRAGMA writable_schema = ON;
+    UPDATE sqlite_master
+       SET sql = replace(sql, 'NOT NULL DEFAULT ''user''  CHECK (source', 'NOT NULL CHECK (source')
+     WHERE type = 'table' AND name = 'preferences';
+    PRAGMA writable_schema = OFF;
+    "#,
+    // v127: whether the person has seen what PM saved without asking (`changes::unseen`, #1715). Truth.
+    r#"
+    ALTER TABLE assistant_changes ADD COLUMN unseen INTEGER NOT NULL DEFAULT 0;
+    "#,
+    // v128: what was typed in the document editor and not saved (`document_drafts.rs`). One new table, no
+    // backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE document_drafts (
+        id          TEXT PRIMARY KEY,               -- random, the editor's
+        document_id INTEGER UNIQUE REFERENCES documents(id) ON DELETE SET NULL,  -- NULL: of its own
+        vault_path  TEXT,                           -- finds the document again when a Rebuild renumbers them
+        title       TEXT NOT NULL,                  -- as its box has it
+        renamed     INTEGER NOT NULL,               -- and that is another than the document's
+        project     TEXT,                           -- NULL: where the document is filed
+        form        TEXT NOT NULL,                  -- document_drafts::Form
+        mark        TEXT,                           -- the version of the document it was typed on
+        body        BLOB NOT NULL,                  -- zstd
+        typed_at    TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3353,11 +3518,22 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE documents DROP COLUMN written_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
+             DROP INDEX idx_preferences_person;
+             DROP INDEX idx_preferences_replaces;
+             DROP INDEX idx_preferences_conversation;
+             DROP INDEX idx_preferences_message;
+             ALTER TABLE preferences DROP COLUMN kind;
+             ALTER TABLE preferences DROP COLUMN person_id;
+             ALTER TABLE preferences DROP COLUMN starts_on;
+             ALTER TABLE preferences DROP COLUMN replaces;
+             ALTER TABLE preferences DROP COLUMN conversation_id;
+             ALTER TABLE preferences DROP COLUMN message_id;
              DROP TABLE event_projects;
              DROP TABLE mail_tidying_mails;
              DROP TABLE mail_tidying;
              DROP TABLE mail_tidy_left;
              DROP TABLE document_links;
+             DROP TABLE document_drafts;
              DROP TABLE document_edits;
              DROP TABLE document_versions;
              DROP TABLE link_asks;
@@ -3367,12 +3543,16 @@ mod tests {
              DROP TABLE sync_clashes;
              DROP TABLE sync_aliases;
              DROP INDEX idx_mail_messages_with;
+             ALTER TABLE people DROP COLUMN note_blocks;
+             DROP TABLE person_photos;
+             DROP TABLE person_merges;
              DROP TABLE task_people;
              DROP TABLE health_files;
              DROP TABLE tracked_rows;
              DROP TABLE tracked_sources;
              DROP TABLE filing_answers;
              DROP TABLE saved_links;
+             DROP TABLE own_places;
              ALTER TABLE corrections DROP COLUMN model;
              ALTER TABLE document_proposals DROP COLUMN pipeline_version;
              ALTER TABLE document_proposals DROP COLUMN known_project;
@@ -3381,6 +3561,11 @@ mod tests {
              DROP TABLE sync_marks;
              DROP TABLE sync_ids;
              DROP TABLE file_copies;
+             DROP TABLE mood_entries;
+             DROP TABLE mood_names;
+             DROP TABLE mood_groups;
+             DROP TABLE mood_activities;
+             DROP TABLE mood_words;
              DROP TABLE health_records;
              DROP TABLE health_days;
              DROP TABLE health_sources;
@@ -3732,7 +3917,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 119,
+            version, 128,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3786,7 +3971,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118, the links a person saved v119)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118, the links a person saved v119, moods v120, moods entered in PM v121, the person's own places v122, people who were merged v123, the photos of contacts v124, the formatting of somebody's notes v125, and what a memory says beside its words v126, what was saved and not seen yet v127)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7178,6 +7363,34 @@ mod tests {
         }
     }
 
+    /// The photos of contacts: one new table.
+    #[test]
+    fn the_photos_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE person_photos"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE ").count(), 1);
+        for forbidden in ["UPDATE ", "INSERT ", "DROP ", "ALTER "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// Merged people: one new table and its index.
+    #[test]
+    fn the_merged_people_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE person_merges"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE ").count(), 2);
+        for forbidden in ["UPDATE ", "INSERT ", "DROP ", "ALTER "] {
+            assert!(!sql.contains(forbidden), "{forbidden}");
+        }
+    }
+
     /// Three new columns, empty for everybody there is.
     #[test]
     fn the_keep_in_touch_step_only_adds_its_columns() {
@@ -7188,6 +7401,19 @@ mod tests {
             .to_uppercase();
         assert_eq!(sql.matches("ALTER TABLE PEOPLE ADD COLUMN").count(), 3);
         assert_eq!(sql.matches(';').count(), 3);
+        assert!(!sql.contains("NOT NULL") && !sql.contains("DEFAULT"));
+    }
+
+    /// One new column, empty for everybody there is.
+    #[test]
+    fn the_note_blocks_step_only_adds_its_column() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN note_blocks"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("ALTER TABLE PEOPLE ADD COLUMN").count(), 1);
+        assert_eq!(sql.matches(';').count(), 1);
         assert!(!sql.contains("NOT NULL") && !sql.contains("DEFAULT"));
     }
 
@@ -7366,6 +7592,32 @@ mod tests {
     }
 
     #[test]
+    fn the_moods_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mood_entries"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        for forbidden in ["UPDATE ", "ALTER ", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    #[test]
+    fn the_diary_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mood_groups"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 3);
+        for forbidden in ["UPDATE ", "ALTER ", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    #[test]
     fn the_health_step_only_creates_its_tables() {
         let sql = super::MIGRATIONS
             .iter()
@@ -7495,6 +7747,19 @@ mod tests {
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
     }
 
+    #[test]
+    fn the_document_drafts_step_only_adds_a_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE document_drafts"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "ALTER ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+    }
+
     /// What is there reads "not known": nobody can say now which model made an older suggestion.
     #[test]
     fn the_filing_answers_step_only_adds() {
@@ -7519,6 +7784,59 @@ mod tests {
             sql.matches("ALTER TABLE").count(),
             sql.matches("ADD COLUMN").count()
         );
+    }
+
+    /// Preferences from before come out word for word, the kept and the waiting ones, as preferences that are
+    /// about nobody and hold since they were said, each with an id for every device. A source is now always said.
+    #[test]
+    fn preferences_become_memories_and_stay_as_they_were() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("ADD COLUMN starts_on"))
+            .expect("the step is there");
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open_keyed(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        apply_through(&conn, step);
+        conn.execute_batch(
+            "INSERT INTO preferences(scope, condition, value, source, confidence, user_confirmed, ends_on) VALUES \
+               ('global', NULL, 'strong tea', 'user', 1.0, 1, NULL), \
+               ('context', 'at work', 'short', 'chat', 1.0, 1, '9999-01-01'), \
+               ('global', NULL, 'a guess', 'inferred', 0.6, 0, NULL);",
+        )
+        .unwrap();
+        let all = || -> Vec<String> {
+            let sql = "SELECT json_array(id, scope, entity_id, condition, value, source, confidence, user_confirmed, \
+                                         created_at, updated_at, ends_on) FROM preferences ORDER BY id";
+            let mut stmt = conn.prepare(sql).unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<std::result::Result<_, _>>().unwrap()
+        };
+        let before = all();
+        super::run(&conn).unwrap();
+        assert_eq!(all(), before);
+        let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(
+            count(
+                "SELECT COUNT(*) FROM preferences WHERE kind = 'preference' AND person_id IS NULL \
+                    AND starts_on IS NULL AND replaces IS NULL AND conversation_id IS NULL AND message_id IS NULL"
+            ),
+            3
+        );
+        assert_eq!(
+            count(
+                "SELECT COUNT(DISTINCT i.uid) FROM sync_ids i JOIN sync_marks m ON m.uid = i.uid \
+                  WHERE i.kind = 'memory' AND i.there AND m.field = ''"
+            ),
+            3
+        );
+        for refused in [
+            "INSERT INTO preferences(scope, value) VALUES ('global', 'x')",
+            "INSERT INTO preferences(scope, value, source) VALUES ('global', 'x', 'mail')",
+            "INSERT INTO preferences(scope, value, source, kind) VALUES ('global', 'x', 'user', 'rumour')",
+        ] {
+            assert!(conn.execute_batch(refused).is_err(), "{refused}");
+        }
     }
 
     #[test]
@@ -7555,6 +7873,19 @@ mod tests {
         }
         assert_eq!(sql.matches("CREATE TABLE").count(), 2);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+    }
+
+    #[test]
+    fn the_own_places_step_only_adds_a_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE own_places"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "ALTER ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE ").count(), 1);
     }
 
     #[test]

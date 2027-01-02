@@ -112,6 +112,7 @@ import {
 import { TONE_MIX, tintedBadge, toneMix } from "../kit/ui/tone";
 import { DevTableGrid } from "./dev/DevTableGrid";
 import { ImportancePicker } from "./ImportancePicker";
+import { NotionDialog } from "./imports/NotionDialog";
 import { SaveLinkDialog } from "./imports/SaveLinkDialog";
 import { WhatsappDialog } from "./imports/WhatsappDialog";
 import { TagEditor } from "./TagEditor";
@@ -122,7 +123,7 @@ import type { ReviewEdit } from "../lib/reviewProposals";
 import { realProject, useReviewQueue, type ReviewQueue as Queue } from "../lib/useReviewQueue";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
-import { useDocumentWrites, withWritten } from "../lib/documentWrites";
+import { useDocumentsLeft, useDocumentWrites, withWritten } from "../lib/documentWrites";
 import { sourceFolderOf, useWatching, watchItem, type WatchAsk } from "../lib/watching";
 import {
   dropsAreTheEditors,
@@ -130,6 +131,7 @@ import {
   newDocument,
   useEditorShown,
 } from "../lib/docEditor/shown";
+import { UnsavedTexts } from "./docEditor/UnsavedTexts";
 import { showLinkFailure } from "../lib/linkFailure";
 import { isAnyDialogOpen } from "../lib/useDialogLayer";
 import {
@@ -357,6 +359,7 @@ export function DocumentsView({
   const [duplicates, setDuplicates] = useState<DuplicateReport | null>(null);
   const [showDuplicates, setShowDuplicates] = useState(false);
   const [whatsapp, setWhatsapp] = useState(false);
+  const [notion, setNotion] = useState(false);
   const [savingLink, setSavingLink] = useState(false);
   const duplicatePairs = duplicates?.pairs.length ?? 0;
 
@@ -701,6 +704,7 @@ export function DocumentsView({
   // What the document editor saved, and what it made: a document filed straight into a project is no
   // landing, so nothing else says it is here.
   useDocumentWrites((doc) => setDocuments((prev) => withWritten(prev, doc)));
+  useDocumentsLeft(() => void refresh({ reap: false }));
 
   // A watched local folder changed under an open list: a rename (its new name), a delete or a move
   // out. Arrivals already come through the landings above; this re-reads the list for the rest, once
@@ -1153,6 +1157,7 @@ export function DocumentsView({
 
       <div className="flex-1 overflow-y-auto">
         <div className="px-6 py-6">
+          <UnsavedTexts />
           {rebuildNeeded && !busy && status?.state !== "error" && (
             <Banner tone="info">
               <div className="flex items-center justify-between gap-3">
@@ -1306,6 +1311,14 @@ export function DocumentsView({
               data-help="documents-whatsapp"
             >
               {say("Bring in WhatsApp chats…")}
+            </Button>
+            <Button
+              variant="tertiary"
+              size="sm"
+              onClick={() => setNotion(true)}
+              data-help="documents-notion"
+            >
+              {say("Bring in Notion pages…")}
             </Button>
           </div>
 
@@ -1496,6 +1509,7 @@ export function DocumentsView({
             <SaveLinkDialog onClose={() => setSavingLink(false)} onOpen={openReaderById} />
           )}
           {whatsapp && <WhatsappDialog onClose={() => setWhatsapp(false)} />}
+          {notion && <NotionDialog onClose={() => setNotion(false)} />}
           {showDuplicates && (
             <DuplicatesPanel
               report={duplicates}

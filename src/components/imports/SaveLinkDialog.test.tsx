@@ -11,6 +11,7 @@ import type { ReadLink } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({ readLink: vi.fn(), saveLink: vi.fn() }));
 vi.mock("../../lib/ipc", () => ipc);
+vi.mock("../../lib/reader", () => ({ useReader: () => ({ openReaderById: vi.fn() }) }));
 
 import { SaveLinkDialog } from "./SaveLinkDialog";
 
@@ -50,7 +51,7 @@ async function paste(found: ReadLink) {
 
 it("shows what a video is, and saves it with the note and the pasted words", async () => {
   await paste(VIDEO);
-  expect(ipc.readLink).toHaveBeenCalledWith("https://youtu.be/aBc-123_xYz?si=x");
+  expect(ipc.readLink).toHaveBeenCalledWith("https://youtu.be/aBc-123_xYz?si=x", true);
   expect(field("Title").value).toBe("How to graft");
   screen.getByText("Ada Example");
   screen.getByText(/YouTube doesn't let PM read more/);
@@ -127,4 +128,29 @@ it("starts empty for the next link", async () => {
   await screen.findByRole("status");
   press("Save another");
   expect(field("Link").value).toBe("");
+});
+
+it("opens with the page the browser handed over, and asks its site nothing", async () => {
+  ipc.readLink.mockResolvedValue({ ...VIDEO, title: null, by: null });
+  const page = { url: VIDEO.url, title: "How to graft", text: "First cut." };
+  render(<SaveLinkDialog page={page} onClose={onClose} onOpen={onOpen} />);
+  await screen.findByText("You marked this on the page. Add what else you want to find again.");
+  expect(ipc.readLink.mock.calls).toEqual([[VIDEO.url, false]]);
+  expect([field("Title").value, field("What it says").value]).toEqual([page.title, page.text]);
+  expect(ipc.saveLink).not.toHaveBeenCalled();
+  // Only when it is asked to: the channel, and nothing that came with the page is lost.
+  ipc.readLink.mockResolvedValue({ ...VIDEO, title: "Another title" });
+  press("Look at the link");
+  await screen.findByText("Ada Example");
+  expect(ipc.readLink).toHaveBeenLastCalledWith(VIDEO.url, true);
+  expect(field("Title").value).toBe("How to graft");
+  press("Save");
+  await screen.findByRole("status");
+  expect(ipc.saveLink.mock.calls[0][0]).toMatchObject({
+    title: page.title,
+    by: "Ada Example",
+    text: page.text,
+    from: "browser",
+  });
+  expect(screen.queryByRole("button", { name: "Save another" })).toBeNull();
 });

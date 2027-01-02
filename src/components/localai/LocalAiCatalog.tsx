@@ -8,16 +8,18 @@ import type {
   LocalPick,
   LocalRecommendation,
   LocalRecommendations,
+  PullInto,
   PullProgress,
 } from "../../lib/types";
-import { formatBytes, formatGib } from "../../lib/format";
+import { formatGib, monthAndYear } from "../../lib/format";
 import { useDepth } from "../../theme";
 import { IngestProgress } from "../IngestProgress";
 import type { RunnerName } from "../../lib/workbenchGuide";
 import { ConfigRow, FitBadge, TokenChip } from "./fitDisplay";
 import { recCardId, TUNING_TITLE, useLocate } from "./locate";
 import { languagesLine } from "./pickWords";
-import { hfServeCommand } from "./readiness";
+import { PullStatus } from "./PullStatus";
+import { hfServeCommand, thinkingOffNote } from "./readiness";
 import { sectionHelp, sectionLabel } from "./sections";
 import { speedListNote, speedShort } from "./speedWords";
 import type { ModelPull } from "./usePull";
@@ -51,7 +53,7 @@ export function LocalAiCatalog({
   recs,
   loading,
   configured,
-  isOllama,
+  into,
   runner = null,
   servedTags,
   installedRepos,
@@ -60,14 +62,16 @@ export function LocalAiCatalog({
   pickProgressShown = false,
   open,
   onOpenChange,
+  olderOpen,
+  onOlderOpenChange,
   onCadence,
   error,
 }: {
   recs: LocalRecommendations | null;
   loading: boolean;
   configured: boolean;
-  /** Whether the connected server is an Ollama — the only runner PM can pull into. */
-  isOllama: boolean;
+  /** What PM can have the connected server download with, or null when it can't. */
+  into: PullInto | null;
   /** Which server is connected, by its port, for the gating hint. */
   runner?: RunnerName | null;
   servedTags: Set<string>;
@@ -82,6 +86,9 @@ export function LocalAiCatalog({
    *  knows whether a card's progress can be seen. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The "Show older models" fold inside it, held by the tab for the same reason. */
+  olderOpen: boolean;
+  onOlderOpenChange: (open: boolean) => void;
   onCadence: (cadence: string) => void;
   /** Something in this section went wrong — a download it asked for, the cadence — said here
    *  rather than at the top of the tab. */
@@ -103,25 +110,56 @@ export function LocalAiCatalog({
       : (recs?.curated.find((r) => r.ollama_pull === pulling || r.gpu_pull?.tag === pulling) ??
         null);
   const progressAboveFold = progressHere && (!open || pulledRec === null);
+  // A model a newer one replaces on this computer waits in a fold of its own, unless the person has
+  // it, is fetching it, or PM's pick is the copy they have.
+  const onDisk = new Set((recs?.on_disk ?? []).map((m) => m.matched_repo));
+  const waits = (rec: LocalRecommendation) =>
+    rec.older &&
+    !installedRepos.has(rec.repo) &&
+    !onDisk.has(rec.repo) &&
+    pulledRec?.repo !== rec.repo &&
+    !(pick && pick.kind !== "nothing" && pick.repo === rec.repo);
+  const older = recs?.curated.filter(waits) ?? [];
+  const current = recs?.curated.filter((r) => !waits(r)) ?? [];
+  const card = (rec: LocalRecommendation) => (
+    <RecommendationCard
+      key={rec.repo}
+      rec={rec}
+      installed={rec.ollama_pull != null && servedTags.has(rec.ollama_pull.toLowerCase())}
+      otherBuild={recs && otherBuild(rec, recs, servedTags, installedRepos)}
+      into={configured ? into : null}
+      pullingTag={pulling}
+      pullProg={pullProg}
+      startedAt={pull.startedAt}
+      progressHere={progressHere && !progressAboveFold}
+      onPull={(tag) => pull.requestPull(rec, tag, "models")}
+      servedTags={servedTags}
+      onCancel={pull.cancel}
+      busy={pulling !== null}
+      pickTag={pickDownloadTag}
+      pickFit={pick?.kind === "catalogue" && pick.repo === rec.repo ? pick.fit : null}
+      band={bandLine(rec, pick)}
+    />
+  );
   // Never folded: why the list offers no Download is a gating hint, and the doctrine never folds
   // those.
   const gating = !configured
     ? say(
-        "PM can download these straight into Ollama once it's connected. Until then, each model's “How to get it” has the commands for your own server.",
+        "PM can have Ollama, LM Studio or llama-server download these once one is connected. Until then, each model's “How to get it” has the steps for your own server.",
       )
-    : !isOllama
-      ? runner === "LM Studio"
+    : into
+      ? null
+      : runner === "LM Studio"
         ? say(
-            "PM can only download into an Ollama on its usual port (11434), and your server is LM Studio, so each model's “How to get it” has the steps instead.",
+            "PM can have LM Studio download these from its version 0.4 on. With yours, each model's “How to get it” has the steps instead.",
           )
         : runner === "llama-server"
           ? say(
-              "PM can only download into an Ollama on its usual port (11434), and your server is llama-server, so each model's “How to get it” has the steps instead.",
+              "A llama-server that was started without a model can download these for PM. Yours can't, so each model's “How to get it” has the steps instead.",
             )
           : say(
-              "PM can only download into an Ollama on its usual port (11434), and your server isn't one, so each model's “How to get it” has the steps instead.",
-            )
-      : null;
+              "PM can have Ollama, LM Studio and llama-server download these, and your server isn't one that can. Each model's “How to get it” has the steps instead.",
+            );
 
   return (
     <div
@@ -158,6 +196,7 @@ export function LocalAiCatalog({
           name={pulledRec?.display_name ?? pulling}
           pullProg={pullProg}
           startedAt={pull.startedAt}
+          into={into}
           onCancel={pull.cancel}
           action={
             pulledRec && (
@@ -189,28 +228,21 @@ export function LocalAiCatalog({
         >
           {/* No inner scroller: one scrolling pane, so the wheel moves the
               whole tab. */}
-          <div className="mt-2 space-y-2">
-            {recs.curated.map((rec) => (
-              <RecommendationCard
-                key={rec.repo}
-                rec={rec}
-                installed={rec.ollama_pull != null && servedTags.has(rec.ollama_pull.toLowerCase())}
-                otherBuild={otherBuild(rec, recs, servedTags, installedRepos)}
-                canPull={configured && isOllama}
-                pullingTag={pulling}
-                pullProg={pullProg}
-                startedAt={pull.startedAt}
-                progressHere={progressHere && !progressAboveFold}
-                onPull={(tag) => pull.requestPull(rec, tag, "models")}
-                servedTags={servedTags}
-                onCancel={pull.cancel}
-                busy={pulling !== null}
-                pickTag={pickDownloadTag}
-                pickFit={pick?.kind === "catalogue" && pick.repo === rec.repo ? pick.fit : null}
-                band={bandLine(rec, pick)}
-              />
-            ))}
-          </div>
+          <div className="mt-2 space-y-2">{current.map(card)}</div>
+          {older.length > 0 && (
+            <Collapsible
+              title={sayCount(older.length, "Show the older model", "Show {n} older models")}
+              defaultOpen={false}
+              open={olderOpen}
+              onOpenChange={onOlderOpenChange}
+              className="mt-3"
+            >
+              <p className="text-xs text-ink4">
+                {say("A newer model in the list above does the same job better on this computer.")}
+              </p>
+              <div className="mt-2 space-y-2">{older.map(card)}</div>
+            </Collapsible>
+          )}
         </Collapsible>
       ) : (
         <p className="mt-3 text-xs text-ink4">{say("No catalog models to show.")}</p>
@@ -482,7 +514,8 @@ function ModelInstallHint({
             )
           : say(
               "The llama-server line downloads the model and serves it in one step, with the settings PM sized it for.",
-            )}
+            )}{" "}
+        {thinkingOffNote()}
         {ollama && pulls.length > 0 && ` ${ollama}`}{" "}
         {sayWith("In LM Studio, paste <b>{repo}</b> into the Discover tab's search.", {
           b: (text) => <span className="font-mono text-ink3">{text}</span>,
@@ -570,17 +603,18 @@ function PullProgressRow({
   name,
   pullProg,
   startedAt,
+  into,
   onCancel,
   action,
 }: {
   name: string;
   pullProg: PullProgress | null;
+  into: PullInto | null;
   startedAt: number | null;
   onCancel: () => void;
   /** Beside Cancel: a way to the card, when it is folded away. */
   action?: ReactNode;
 }) {
-  const { showMeta } = useDepth();
   const pct =
     pullProg && pullProg.total_bytes
       ? Math.min(100, Math.round((100 * (pullProg.completed_bytes ?? 0)) / pullProg.total_bytes))
@@ -598,20 +632,7 @@ function PullProgressRow({
         mode="percent"
         startedAt={startedAt ?? undefined}
       />
-      <div className="mt-1 flex items-center justify-between gap-2">
-        <p className="min-w-0 truncate font-mono text-[0.625rem] text-ink4">
-          {pullProg?.status ?? say("starting…")}
-          {showMeta && pullProg?.total_bytes
-            ? ` · ${formatBytes(pullProg.completed_bytes)} / ${formatBytes(pullProg.total_bytes)}`
-            : ""}
-        </p>
-        <span className="flex shrink-0 items-center gap-1.5">
-          {action}
-          <Button variant="tertiary" size="sm" onClick={onCancel}>
-            {say("Cancel")}
-          </Button>
-        </span>
-      </div>
+      <PullStatus progress={pullProg} into={into} onCancel={onCancel} action={action} />
     </div>
   );
 }
@@ -620,7 +641,7 @@ function RecommendationCard({
   rec,
   installed,
   otherBuild,
-  canPull,
+  into,
   pullingTag,
   pullProg,
   startedAt,
@@ -638,9 +659,9 @@ function RecommendationCard({
   installed: boolean;
   /** The server has this model, but as a build neither rung offers. */
   otherBuild: string | null;
-  /** Whether PM can drive a download at all here — an Ollama endpoint is connected. Card-level;
+  /** What PM can have the connected server download with, or null when it can't. Card-level;
    *  whether a given RUNG has something to fetch is a separate question, answered per rung. */
-  canPull: boolean;
+  into: PullInto | null;
   /** The tag downloading right now, anywhere in the list, or null. */
   pullingTag: string | null;
   pullProg: PullProgress | null;
@@ -700,7 +721,7 @@ function RecommendationCard({
     if (servedTags.has(tag.toLowerCase()))
       return <span className="text-[0.625rem] font-medium text-st-quick">{say("Installed")}</span>;
     if (tag === pickTag) return isPick(tag, fit) ? pickChip : null;
-    if (!canPull) return null;
+    if (!into) return null;
     return (
       <Button variant="secondary" size="sm" onClick={() => onPull(tag)} disabled={busy}>
         {pullingTag === tag ? say("Downloading…") : say("Download")}
@@ -732,6 +753,14 @@ function RecommendationCard({
               </span>
             )}
             <span className="text-[0.625rem] text-ink4">{languagesLine(rec.languages)}</span>
+            <span className="text-[0.625rem] text-ink4">
+              {say("out since {month}", { month: monthAndYear(new Date(`${rec.released}-15`)) })}
+            </span>
+            {rec.replaced_by && (
+              <span className="text-[0.625rem] text-ink4">
+                {say("newer: {model}", { model: rec.replaced_by })}
+              </span>
+            )}
             {/* Every row says what its weights are under, in the same quiet ink: a restricted
                 licence is said in words beside the link, not by colouring the link like an error. */}
             <span className="text-[0.625rem] text-ink4">
@@ -843,7 +872,7 @@ function RecommendationCard({
             isPick(rec.ollama_pull, f) ? (
               pickChip
             ) : null
-          ) : canPull && rec.ollama_pull ? (
+          ) : into && rec.ollama_pull ? (
             <Button
               variant="secondary"
               size="sm"
@@ -869,6 +898,7 @@ function RecommendationCard({
           name={rec.display_name}
           pullProg={pullProg}
           startedAt={startedAt}
+          into={into}
           onCancel={onCancel}
         />
       )}
@@ -894,7 +924,7 @@ function RecommendationCard({
           ];
           return (
             <Collapsible
-              title={canPull ? say("Install it another way") : say("How to get it")}
+              title={into ? say("Install it another way") : say("How to get it")}
               defaultOpen={false}
               className="mt-2"
             >

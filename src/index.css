@@ -555,6 +555,23 @@ body {
 .pm-doc-page s {
   color: var(--ink3);
 }
+/* Somebody's notes, in the person editor and on the record: each line is one, as an address book shows
+   them, so a paragraph has no room round it. */
+.pm-notes .ProseMirror {
+  max-width: none;
+  min-height: 7.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+.pm-notes :is(.ProseMirror, .pm-markdown) > p {
+  margin: 0;
+}
+.pm-notes :is(.ProseMirror, .pm-markdown) > :is(ul, ol, blockquote, pre, table) {
+  margin-block: 0.25rem;
+}
+.pm-notes :is(.ProseMirror, .pm-markdown) > :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 0.5rem 0.25rem;
+}
 .pm-doc-link {
   color: var(--accent-text);
   text-decoration: underline;

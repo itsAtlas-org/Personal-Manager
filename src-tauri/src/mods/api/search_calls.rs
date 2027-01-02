@@ -5,11 +5,13 @@
 //! holding `documents.text`, and answered with short excerpts and nothing that locates a file.
 //!
 //! **What may be found.** Never a chat (the user's conversations), never an archived document (the
-//! shelf `documents.list` leaves out too), and never an index-only document with no summary (its
-//! chunk text is a placeholder). The filter is the retrieval's own ([`retrieval::Filters::mod_visible`]),
-//! applied to BOTH branches before the pool is cut, so a page backfills past what is hidden instead of
-//! coming back short; this module never post-filters a shrunken pool. An index-only hit that survives
-//! carries a model-written SUMMARY, not the file's text, and says so (`indexOnly`).
+//! shelf `documents.list` leaves out too), and never an index-only document of which PM keeps neither a
+//! summary nor the text (its chunk text is a placeholder). The filter is the retrieval's own
+//! ([`crate::retrieval::Filters::mod_visible`]), applied to BOTH branches before the pool is cut, so a
+//! page backfills past what is hidden instead of coming back short; this module never post-filters a
+//! shrunken pool. The best index-only hits are read for the search, as for an answer
+//! ([`crate::connector_text`]), and carry the passage that matched. One that isn't read carries its
+//! SUMMARY, not the file's text, and says so (`indexOnly`).
 //!
 //! **What a hit tells.** `{documentId, title, heading, snippet, indexOnly, writtenBy}` and, with `projects.read`,
 //! `project`. No score, no path (`source_path`, `vault_path`), no `source_id`/external ref, no chunk,
@@ -17,15 +19,15 @@
 //! the snippet at [`SNIPPET_MAX_CHARS`], so one hostile row can't make a page too large. A snippet is
 //! the user's own text: a mod that forwards it to `ai.complete` forwards untrusted text.
 //!
-//! **The heavy step** embeds the query, so it goes through [`Host::search`] (the sidecar), after the
-//! same engine check `documents.saveNote` makes (`MOD-5007`; PM never sets the engine up for a mod),
-//! with no DB guard held, under the call timeout, and asks again whether the call is current after
-//! it. The embed family's limits admit it from the row.
+//! **The heavy step** embeds the query and may fetch a few connected files, so it goes through
+//! [`Host::search`] (the sidecar, the sources), after the same engine check `documents.saveNote` makes
+//! (`MOD-5007`; PM never sets the engine up for a mod), with no DB guard held, under the call timeout,
+//! and asks again whether the call is current after it. The embed family's limits admit it from the row.
 //!
-//! The pieces below ([`Query::parse`], [`hits`], [`visible_pool`]) take a [`Projection`], not a mod,
-//! so the MCP server builds the same answer from the scopes its client was given.
+//! The pieces below ([`Query::parse`], [`hits`]) take a [`Projection`], not a mod, so the MCP server builds the same answer from the scopes its client was given.
 
 use std::collections::HashMap;
+use std::future::Future;
 
 use rusqlite::{params, Connection};
 use serde::Deserialize;
@@ -35,7 +37,8 @@ use super::handlers::{parse_object, within_call_timeout};
 use super::projection::{Dto, Needs, Projection};
 use super::{blocking, recheck, still_current, Authorised, Host, ModError, Reply};
 use crate::error::Error;
-use crate::retrieval::{self, RetrievedChunk};
+use crate::file_search::Look;
+use crate::retrieval::{RetrievedChunk, Search};
 
 /// The longest a query is, in characters.
 pub(crate) const QUERY_MAX_CHARS: usize = 2000;
@@ -84,74 +87,56 @@ impl Query {
     }
 }
 
-/// The fused candidate pool for `text`, holding back what a mod may not see
-/// ([`retrieval::Filters::mod_visible`]). Under the DB guard, over an embedding the caller already
-/// made; the rerank and the final cut happen after the guard is dropped.
-pub(crate) fn visible_pool(
-    conn: &Connection,
-    text: &str,
-    embedding: &[f32],
-    k: usize,
-) -> Result<Vec<RetrievedChunk>, Error> {
-    retrieval::retrieve_fused(
-        conn,
-        &retrieval::RetrieveQuery {
-            text,
-            embedding,
-            k,
-            filters: retrieval::Filters {
-                mod_visible: true,
-                ..Default::default()
-            },
-            strategy: retrieval::Strategy::HybridRrf,
-        },
-    )
-}
-
-/// The real search, for [`Host::search`] on the app: embed the query, fuse under the DB guard, drop
-/// the guard, rerank (when the user has reranking on) and cut to `limit`. Blocking; the engine is
-/// already known to be ready.
-pub(super) fn search_store(
+/// The real search, for [`Host::search`] on the app: what Chat does for a question
+/// ([`crate::file_search`]), among what a mod may be shown. `read` gives a connected file's text.
+/// Blocking, with no DB guard held across the sidecar or a read; the engine is already known to be ready.
+pub(super) fn search_store<F>(
     state: &crate::AppState,
     text: &str,
     limit: usize,
-) -> Result<Vec<RetrievedChunk>, ModError> {
-    // The models and the reranking switch in one short guard, so neither the embed nor the rerank
-    // (a sidecar call that can wait on a model download) holds the DB (AGENTS rule 4).
-    let (gateway, rerank_on) = {
+    read: impl FnMut(i64, Vec<usize>) -> F,
+) -> Result<Vec<RetrievedChunk>, ModError>
+where
+    F: Future<Output = Result<String, Error>> + Send + 'static,
+{
+    let (gateway, rerank) = {
         let conn = state.conn().map_err(|_| ModError::locked())?;
         (
             state.gateway(&conn).map_err(ModError::internal)?,
             crate::db::reranking_enabled(&conn).map_err(ModError::internal)?,
         )
     };
-    let embedding = gateway
-        .embed_query(&[text.to_owned()])
+    let searches = [only(text)];
+    look(&searches, limit, rerank)
+        .search(state, &gateway, Some(read), NOTHING_MORE)
         .map_err(ModError::internal)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| ModError::internal("the embedder returned no vector"))?;
-    let reranker = rerank_on.then_some(&gateway as &dyn retrieval::Reranker);
-    finish_search(state, text, &embedding, limit, reranker)
+        .map(|found| found.choose(limit).0)
+        .ok_or_else(|| ModError::internal("the embedder returned no vector"))
 }
 
-/// Everything after the embed: fuse the visible pool under a short DB guard, drop the guard, then
-/// rerank (when there is a reranker) and cut to `limit`. [`search_store`] and the tests' host both
-/// end here, so what the tests run is the production path and only the embed is scripted.
-pub(super) fn finish_search(
-    state: &crate::AppState,
-    text: &str,
-    embedding: &[f32],
-    limit: usize,
-    reranker: Option<&dyn retrieval::Reranker>,
-) -> Result<Vec<RetrievedChunk>, ModError> {
-    let pool = {
-        let conn = state.conn().map_err(|_| ModError::locked())?;
-        visible_pool(&conn, text, embedding, limit).map_err(ModError::internal)?
-    };
-    retrieval::rerank_and_select(reranker, text, pool, limit)
-        .map(|(chunks, _top)| chunks)
-        .map_err(ModError::internal)
+/// Nothing joins what a mod finds: no search at a connected service, whose words would leave PM.
+pub(super) const NOTHING_MORE: Option<Join> = None;
+type Join = fn(Vec<RetrievedChunk>) -> Result<Vec<RetrievedChunk>, Error>;
+
+/// The one search for `text`, as it is.
+pub(super) fn only(text: &str) -> Search {
+    Search {
+        text: text.to_owned(),
+        exclude_chat: None,
+        echoes_of: Vec::new(),
+    }
+}
+
+/// How a mod's search looks; the tests' host uses it too, and only its embedder is scripted.
+pub(super) fn look(searches: &[Search], limit: usize, rerank: bool) -> Look<'_> {
+    Look {
+        searches,
+        project: None,
+        pinned_tags: Vec::new(),
+        k: limit,
+        rerank,
+        mod_visible: true,
+    }
 }
 
 /// A hit as a caller with this `projection` gets it, field by field from named values: never the
@@ -173,12 +158,8 @@ pub(crate) fn hit_dto(
             chunk.heading.as_deref().map(label),
         )
         .field(Needs::Nothing, "snippet", snippet)
-        // A summary a model wrote about a file PM does not hold, not text of the file itself.
-        .field(
-            Needs::Nothing,
-            "indexOnly",
-            chunk.source_type.as_deref() == Some(crate::ingest::SOURCE_TYPE_INDEX_ONLY),
-        )
+        // A summary of a connected file that couldn't be read for this search, not text of the file.
+        .field(Needs::Nothing, "indexOnly", chunk.summary_only)
         // An AI that reads a saved AI answer should know that the person didn't write it.
         .field(Needs::Nothing, "writtenBy", chunk.written_by.word())
         // A project's name is whatever its owner typed, so it is cut like any other label.

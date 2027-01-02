@@ -11,6 +11,10 @@
 // with the microphone, or takes it for something else. When only the voice fails, the answer is on the screen
 // and the talk goes on.
 //
+// Where the person wants PM to listen only to them, what sounds like somebody else is in no line. It is on the
+// screen until they have sent it after all, or away. A word like "yes" is too short to know a voice by, so then it
+// presses nothing: a hand does. And a minute of somebody else is silence too.
+//
 // What a chat looks up on the web takes its time, so the talk goes on, and the answer is read when it is there
 // and nobody is speaking.
 
@@ -55,6 +59,8 @@ export interface Talking {
   why: string | null;
   /** What is wrong while it goes on: PM can't speak, or nothing comes from the microphone. */
   trouble: string | null;
+  /** What sounded like somebody else, and isn't in a line. */
+  others: string[];
 }
 
 export const START: Talking = {
@@ -67,10 +73,15 @@ export const START: Talking = {
   company: null,
   why: null,
   trouble: null,
+  others: [],
 };
 
 /** So many turns in which nothing could be understood, and PM stops trying. */
 const EMPTY_MOST = 3;
+/** So long only somebody else was heard, in milliseconds. */
+const NOT_THEM = 60_000;
+/** So much of what somebody else said stays on the screen. The person hardly says so much before they look. */
+const OTHERS_MOST = 8;
 
 const newest = ({ exchanges }: Pick<TalkState, "exchanges">) =>
   exchanges.length > 0 ? exchanges[0] : null;
@@ -150,13 +161,13 @@ export class Talk {
     this.mouth?.hush();
     this.ear = null;
     this.mouth = null;
-    const { trouble } = this.state;
-    this.set({ ...START, phase: "paused", why, trouble: trouble === why ? null : trouble });
+    const { trouble, others } = this.state;
+    this.set({ ...START, phase: "paused", why, trouble: trouble === why ? null : trouble, others });
   }
 
   goOn() {
     if (this.state.phase !== "paused") return;
-    this.set({ ...START });
+    this.set({ ...START, others: this.state.others });
     void this.run();
   }
 
@@ -180,6 +191,29 @@ export class Talk {
     this.unsubscribe = null;
   }
 
+  /** What sounded like somebody else was them: it goes to the assistant now, with what it had of this turn. */
+  thatWasMe() {
+    const { ear } = this;
+    const { others } = this.state;
+    if (others.length === 0) return;
+    this.set({ others: [] });
+    if (!this.mouth && ear?.isOpen && !ear.isOver) {
+      ear.theyAreMine(others.slice(0, Math.max(0, others.length - ear.others.length)));
+      return this.set({ heard: ear.text });
+    }
+    ear?.theyAreNot();
+    const line = joined(others);
+    if (this.take(line)) return;
+    this.typed = line;
+    this.goOn();
+  }
+
+  /** It was somebody else. */
+  leaveOut() {
+    this.ear?.theyAreNot();
+    this.set({ others: [] });
+  }
+
   /** A line typed during the talk is answered aloud too. False when it is paused: then it is only typed. */
   take(line: string): boolean {
     if (this.state.phase === "paused") return false;
@@ -198,11 +232,15 @@ export class Talk {
     const over = () => round !== this.round;
     this.begins = true;
     let empty = 0;
+    /** Since when only somebody else was heard. */
+    let notThem: number | null = null;
     /** What was cut off while PM thought about it. */
     let unfinished = "";
     for (;;) {
       let line = this.typed;
       this.typed = null;
+      // What a hand has written or pressed, or PM wasn't asked to check.
+      let sure = line !== null;
       if (line === null && this.news().length > 0 && !this.ear?.isSpeaking) {
         await this.aloud((mouth) => this.tellNews(mouth));
         if (over()) return;
@@ -221,30 +259,46 @@ export class Talk {
         if (over()) return;
         if (this.ear === ear) this.ear = null;
         // Half a sentence, when somebody took the microphone or it is gone.
-        if (why) return this.pause(why);
+        if (why && !(text && ear.byHand)) return this.pause(why);
+        sure = ear.byHand || ear.checked === false;
         if (text) line = text;
-        else if (this.typed === null && this.news().length === 0 && ++empty >= EMPTY_MOST) {
+        else if (this.typed === null && ear.others.length > 0) {
+          notThem ??= Date.now();
+          if (Date.now() - notThem >= NOT_THEM) {
+            return this.pause(
+              say("PM stopped listening: for a minute it heard only somebody else."),
+            );
+          }
+        } else if (this.typed === null && this.news().length === 0 && ++empty >= EMPTY_MOST) {
           return this.pause(say("PM didn't understand anything. Is the right microphone chosen?"));
         }
       }
       this.cut = null;
       if (line === null) continue;
       empty = 0;
+      notThem = null;
       if (unfinished) line = joined([unfinished, line]);
       unfinished = "";
-      const doing = this.chat(line, cut !== null);
+      const doing = this.chat(line, cut !== null, sure);
       if (doing === "bye") {
         this.end();
         return this.options.onBye();
       }
       if (doing === "nothing") continue;
       const asked = line;
-      this.set({ phase: "thinking", heard: asked, level: 0, spoke: false, company: null });
+      const thinking = { level: 0, spoke: false, company: null };
+      this.set({ phase: "thinking", heard: asked, ...thinking });
       let came: Came = "kept";
       await this.aloud(async (mouth) => {
         if (doing === "welcome") mouth.say(say("You're welcome."), "warm");
         else if (doing === "ask") this.ask(mouth);
-        else {
+        else if (doing === "press") {
+          mouth.say(
+            say(
+              "Please press the button for that. A word or two are too short for me to know your voice by.",
+            ),
+          );
+        } else {
           mouth.prepare();
           came = await this.act(asked, mouth, over);
         }
@@ -256,11 +310,19 @@ export class Talk {
   }
 
   /** What a few words are for, before they are a line for the assistant. */
-  private chat(line: string, cut: boolean): "bye" | "nothing" | "welcome" | "ask" | "line" {
+  private chat(
+    line: string,
+    cut: boolean,
+    sure: boolean,
+  ): "bye" | "nothing" | "welcome" | "ask" | "press" | "line" {
     const root = this.box.root();
     const press = root && pressedBy(root, line);
-    // Nobody says yes to what they haven't heard.
-    if (press) return press.how === "yes" && asks(root) !== this.heard ? "ask" : "line";
+    if (press) {
+      // Nobody says yes to what they haven't heard.
+      if (press.how === "yes" && asks(root) !== this.heard) return "ask";
+      const does = press.how === "yes" || press.how === "pick";
+      return does && !sure ? "press" : "line";
+    }
     const what = meant(line);
     switch (what) {
       case "bye":
@@ -318,7 +380,12 @@ export class Talk {
           this.look();
           break;
         case "words":
+        case "saying":
           this.set({ heard: ear.text, spoke: ear.hasSpoken });
+          break;
+        case "another":
+          ear.keepOthers(OTHERS_MOST);
+          this.set({ others: [...this.state.others, event.text].slice(-OTHERS_MOST) });
           break;
         case "nothing":
           if (this.sounded) break;

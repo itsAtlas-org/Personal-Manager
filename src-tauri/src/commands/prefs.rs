@@ -84,6 +84,26 @@ pub fn list_preferences(state: State<'_, AppState>) -> Result<Vec<preferences::P
     preferences::list_preferences(&conn)
 }
 
+/// What the form in Teach says of a memory beside its words, when it holds until and where it applies.
+#[derive(serde::Deserialize)]
+pub struct More {
+    kind: String,
+    person_id: Option<i64>,
+    starts_on: Option<String>,
+}
+
+impl More {
+    fn say_of(&self, tx: &Connection, id: i64) -> Result<()> {
+        preferences::describe(
+            tx,
+            id,
+            &self.kind,
+            self.person_id,
+            self.starts_on.as_deref(),
+        )
+    }
+}
+
 /// Add a preference the user has explicitly stated (the structured form, or a confirmed
 /// natural-language parse): stored as user-stated + confirmed. `entity_id` is required for a
 /// project-scoped record.
@@ -95,6 +115,7 @@ pub fn add_preference(
     condition: Option<String>,
     value: String,
     ends_on: Option<String>,
+    more: More,
 ) -> Result<i64> {
     let conn = state.conn()?;
     let tx = conn.unchecked_transaction()?;
@@ -109,12 +130,14 @@ pub fn add_preference(
         true,
     )?;
     preferences::set_ends_on(&tx, id, ends_on.as_deref())?;
+    more.say_of(&tx, id)?;
     tx.commit()?;
     Ok(id)
 }
 
 /// Edit a preference's scope / target / condition / value / end day (also marks it user-confirmed).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn update_preference(
     state: State<'_, AppState>,
     id: i64,
@@ -123,24 +146,41 @@ pub fn update_preference(
     condition: Option<String>,
     value: String,
     ends_on: Option<String>,
+    more: More,
 ) -> Result<()> {
     let conn = state.conn()?;
+    let tx = conn.unchecked_transaction()?;
     preferences::update_preference(
-        &conn,
+        &tx,
         id,
         &scope,
         entity_id,
         condition.as_deref(),
         &value,
         ends_on.as_deref(),
-    )
+    )?;
+    more.say_of(&tx, id)?;
+    tx.commit()?;
+    Ok(())
 }
 
-/// Delete a preference.
+/// Delete what PM remembers as `id` for good: the log of the assistant's changes lets go of it too. The line it was
+/// said in isn't read again, so PM doesn't learn it from there a second time.
 #[tauri::command]
 pub fn delete_preference(state: State<'_, AppState>, id: i64) -> Result<()> {
     let conn = state.conn()?;
-    preferences::delete_preference(&conn, id)
+    let tx = conn.unchecked_transaction()?;
+    memories::delete(&tx, id)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// How many things PM remembers, or asks about, from what was said in this chat: for the question before it is
+/// deleted.
+#[tauri::command]
+pub fn memories_from_chat(state: State<'_, AppState>, conversation_id: i64) -> Result<usize> {
+    let conn = state.conn()?;
+    memories::from_chat(&conn, conversation_id)
 }
 
 /// Parse a free-text sentence into a draft preference (the "in your own words" path). One

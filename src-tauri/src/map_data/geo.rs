@@ -72,6 +72,11 @@ impl Position {
             precision,
         })
     }
+
+    /// Its latitude, its longitude and how exactly it is known: for the person's own places, which are kept.
+    pub fn parts(self) -> (f64, f64, Precision) {
+        (self.lat, self.lon, self.precision)
+    }
 }
 
 /// Where an address is, or whose list would say.
@@ -744,12 +749,16 @@ impl Lists {
     /// Which towns somebody at this position would say they are at: the largest they are in, and before it the
     /// village or the quarter whose middle they are at, if it has one of its own. In none, the nearest.
     pub fn towns_at(&mut self, lat: f64, lon: f64) -> TownsAt {
-        if !self.list(lists::TOWNS).is_some_and(has_names) {
+        if !self.has_towns() {
             return TownsAt::Unknown;
         }
-        let Some(here) = Position::new(lat, lon, Precision::Town) else {
-            return TownsAt::Nowhere;
-        };
+        let at = self.towns(lat, lon).unwrap_or_default();
+        self.in_words(&at).map_or(TownsAt::Nowhere, TownsAt::Near)
+    }
+
+    /// The ones of [`towns_at`](Self::towns_at), the largest last.
+    fn towns(&mut self, lat: f64, lon: f64) -> Option<Vec<i64>> {
+        let here = Position::new(lat, lon, Precision::Town)?;
         let here = Spot {
             lat: here.lat,
             lon: here.lon,
@@ -767,7 +776,25 @@ impl Lists {
                 .collect(),
         };
         at.dedup();
-        self.in_words(&at).map_or(TownsAt::Nowhere, TownsAt::Near)
+        Some(at)
+    }
+
+    /// Whether the list of towns is here, with their names.
+    pub fn has_towns(&mut self) -> bool {
+        self.list(lists::TOWNS).is_some_and(has_names)
+    }
+
+    /// The middle of the largest town a position is in, or of the nearest: for somebody who wants no more of it
+    /// kept than that.
+    pub fn town_of(&mut self, lat: f64, lon: f64) -> Option<Position> {
+        let at = self.towns(lat, lon)?;
+        let largest = *at.last()?;
+        self.list(lists::TOWNS)?
+            .query_row("SELECT lat, lon FROM towns WHERE id = ?1", [largest], |r| {
+                spot(r, 0)
+            })
+            .ok()?
+            .known_by(Precision::Town)
     }
 
     /// Every town that [`FURTHEST_KM`] may be from.

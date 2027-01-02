@@ -340,6 +340,39 @@ async fn read_within(
     say_get(&token, url, prefer, wait, most).await
 }
 
+/// A picture Graph has, asked for as [`authorized_read`] asks: the status, and the file where there is one.
+pub async fn authorized_read_picture(
+    token_key: &str,
+    url: &str,
+    prefer: &[&str],
+    most: usize,
+) -> Result<(u16, Vec<u8>)> {
+    only_graph(url)?;
+    let client_id = client_id()?;
+    let mut token = load_token(token_key)?;
+    if token.expiry <= oauth_loopback::now_unix() + 60 {
+        token = do_refresh(&client_id, token_key, false).await?;
+    }
+    let ask = |client: &reqwest::Client, token: &Token| {
+        client
+            .get(url)
+            .timeout(READ_WAIT)
+            .header("Prefer", prefer.join(", "))
+            .bearer_auth(token.access_token.expose())
+    };
+    let mut resp = read(|client| ask(client, &token)).await?;
+    if resp.status().as_u16() == 401 {
+        token = do_refresh(&client_id, token_key, true).await?;
+        resp = read(|client| ask(client, &token)).await?;
+    }
+    let status = resp.status().as_u16();
+    let file = match status {
+        200 => read_capped_bytes(resp, most).await?,
+        _ => Vec::new(),
+    };
+    Ok((status, file))
+}
+
 /// [`authorized_read`] with a token in hand, right after a consent and before it is saved.
 pub async fn read_with_token(token: &Token, url: &str, prefer: &[&str]) -> Result<GraphReply> {
     say_get(token, url, prefer, READ_WAIT, MOST_READ).await

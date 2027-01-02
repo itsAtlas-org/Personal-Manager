@@ -35,6 +35,7 @@ import { MergeProjectDialog } from "./MergeProjectDialog";
 import { DeleteProjectDialog } from "./DeleteProjectDialog";
 import { FocusUpcoming } from "./FocusUpcoming";
 import { FocusToday } from "./FocusToday";
+import { FocusMood } from "./moods/FocusMood";
 import { Briefing } from "./Briefing";
 import { FocusBox } from "./FocusBox";
 import type { CalendarAsk } from "../lib/calendarAsk";
@@ -151,6 +152,8 @@ interface Props {
   onConnectCalendar?: () => void;
   /** Open a mod's tab from its panel. */
   onOpenMod?: (view: ModView) => void;
+  /** Opens the Moods tab, from the question how the day was. */
+  onOpenMoods?: () => void;
 }
 
 // Switching tabs unmounts this view, so without a cache every return refetches and
@@ -209,6 +212,7 @@ export function FocusView({
   onOpenDocuments,
   onConnectCalendar,
   onOpenMod,
+  onOpenMoods,
 }: Props) {
   const { depth, setDepth, hasLevels, system } = useTheme();
   const { minimal, showPower } = useDepth();
@@ -1109,6 +1113,7 @@ export function FocusView({
           )}
         </div>
       </header>
+      {onOpenMoods && <FocusMood onOpenMoods={onOpenMoods} />}
 
       {/* This tab's "today" is the stored zone's; the Upcoming grid's and Today's tasks' are this
           computer's. Said when they differ, or when PM needs a restart to follow the computer. */}

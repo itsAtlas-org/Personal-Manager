@@ -22,6 +22,7 @@ import { tableNodes } from "prosemirror-tables";
 
 import { sideTags, tagsFor, type Side, type TextTagName } from "../markdownTags";
 import { highlightVars, textColourVars } from "../textColour";
+import { documentLinkName } from "../documentLinks";
 import { say } from "../../kit/lib/words";
 import { canOpenLink } from "./links";
 
@@ -387,7 +388,7 @@ export const docSchema = new Schema({
       // Never a real link: a click in the editor must not navigate. The editor opens web addresses
       // itself, on Ctrl or Cmd and a click; one PM would not open is drawn as plain text.
       toDOM: (m) =>
-        canOpenLink(m.attrs.href as string)
+        canOpenLink(m.attrs.href as string) || documentLinkName(m.attrs.href as string) !== null
           ? ["span", { class: "pm-doc-link", "data-href": m.attrs.href, title: m.attrs.href }, 0]
           : ["span", { title: m.attrs.href }, 0],
     },

@@ -38,7 +38,7 @@ export const HELP: Record<string, HelpEntry> = {
   "assistant-health": {
     title: say("Your health and the assistant"),
     body: say(
-      "Lets the assistant answer questions in Focus about your steps, sleep, workouts and body figures. It is off until you turn it on. Only an AI model you run yourself gets the figures, and a company's model only once you turn on the switch with that company's name. With a question about your health, PM leaves out every model that may not have them. The daily plan, chats, mods and connected apps never see them, and the answer stays out of PM's log. For this computer only, and off after a restored backup.",
+      "Lets the assistant answer questions in Focus about your steps, sleep, workouts and body figures. It is off until you turn it on. Only an AI model you run yourself gets the figures, and a company's model only once you turn on the switch with that company's name. Your moods have a switch of their own; what you wrote with them is never read. With a question about your health, PM leaves out every model that may not have them. The daily plan, chats, mods and connected apps never see them, and the answer stays out of PM's log. For this computer only, and off after a restored backup.",
     ),
   },
   "assistant-waiting": {
@@ -95,6 +95,24 @@ export const HELP: Record<string, HelpEntry> = {
       "Each part of PM it looks at, with the lines it takes from there. What changed marks what is new since the time you pick; Everything reads each project in full. The exact text is what an AI model would get, and how much of its space that takes. Looking here sends nothing and changes nothing.",
     ),
   },
+  "nav-moods": {
+    title: say("Moods"),
+    body: say(
+      "How your days were: pick one of five moods, then what you did, how you slept or what the weather was like, and write a note if you want. It is kept as you go. The calendar shows the mood of every day, a month or a year at a time, with the moods you brought in from Daylio. You can change the names and what there is to pick. Right-click the tab to pin or hide it.",
+    ),
+  },
+  "mood-pick": {
+    title: say("The mood of a day"),
+    body: say(
+      "Press the face that fits best. That alone is enough for a day. Press another one to change it. A day can have several moods, and the calendar then shows their average.",
+    ),
+  },
+  "mood-reminder": {
+    title: say("Ask me every day"),
+    body: say(
+      "At the time you set, a small window comes up above your others and asks how the day was. Press a face and it is kept, or let it ask again in an hour. It doesn't come when the day has a mood already, while PM is locked, or while PM records a meeting. If you miss it, Focus asks until noon of the next day. With a time before 5 in the morning it asks about the day that has just ended. PM has to be running; closed to the tray is enough.",
+    ),
+  },
   "nav-meetings": {
     title: say("Meetings"),
     body: say(
@@ -122,7 +140,7 @@ export const HELP: Record<string, HelpEntry> = {
   "meeting-names": {
     title: say("Who spoke"),
     body: say(
-      "Give each speaker of this meeting their name once, and PM writes it at everything they said and in the summary. (“You” stays there, and so does a name that is also a word: change those with Edit.) PM offers the people on the calendar event of that time. It fills in a name when somebody said their own, was called by it, or is the only one left, so check it before you save. PM keeps nobody's voice: it can't know the same person again in the next meeting. For a single line that has the wrong speaker, use Edit.",
+      "Give each speaker of this meeting their name once, and PM writes it at everything they said and in the summary. (“You” stays there, and so does a name that is also a word: change those with Edit.) PM offers the people on the calendar event of that time. It fills in a name when somebody said their own, was called by it, or is the only one left, so check it before you save. PM keeps nothing of these voices: it can't know the same person again in the next meeting. For a single line that has the wrong speaker, use Edit.",
     ),
   },
   "nav-calendar": {
@@ -314,7 +332,7 @@ export const HELP: Record<string, HelpEntry> = {
   "people-record": {
     title: say("A person's record"),
     body: say(
-      "Everything PM holds about this person, in sections you can fold. Empty sections are hidden; Add details opens one in the editor. Star and labels change straight away. Sources shows where the details came from. For each synced account, turning off In Google Contacts or In iCloud Contacts stops PM sending and receiving for this person; turning it on needs an account PM is sending for. If something isn't kept everywhere, PM says where it is, like In PM and Google, not iCloud. Show on map appears while a map mod that can show your people is running.",
+      "Everything PM holds about this person, in sections you can fold. Empty sections are hidden; Add details opens one in the editor. Star and labels change straight away. A photo comes from a linked account or a contact file, and PM only reads it. Sources shows where the details came from. For each synced account, turning off In Google Contacts or In iCloud Contacts stops PM sending and receiving for this person; turning it on needs an account PM is sending for. If something isn't kept everywhere, PM says where it is, like In PM and Google, not iCloud. Show on map appears while a map mod that can show your people is running.",
     ),
   },
   "people-time": {
@@ -339,6 +357,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Their relations"),
     body: say(
       "Who they are related to: a word for it, and a name. As you type the name, PM searches your people. Pick someone and their name becomes a link that follows when they are renamed, and their own page says it too (Sister of …), with nothing written there. Or keep the name as you typed it. PM may ask whether a name you typed earlier is someone in your People, and links nobody by itself. Google, Apple and exported files get the name only.",
+    ),
+  },
+  "people-notes": {
+    title: say("Their notes"),
+    body: say(
+      "Anything you want to remember about them, with headings, bold, highlights, links, lists and checklists. Each line stays a line, as address books show them. Google and Apple keep notes as plain text, so they get your words without the formatting: a list as lines that start with a dash, and a link as its words with the address behind. When a note is changed there, the lines that stayed the same keep their formatting here. Exported contact files hold both, and other apps read the plain words.",
     ),
   },
   "people-social": {
@@ -374,19 +398,19 @@ export const HELP: Record<string, HelpEntry> = {
   "people-merge": {
     title: say("Merging two people"),
     body: say(
-      "Puts both records into one, keeping details, labels, timeline and project links. Where the name, birthday, where and when you met, or notes differ, you choose which to keep and the other is dropped (notes can keep both). Undo shows for 30 seconds afterwards (Ctrl+Z, Cmd+Z on a Mac), and stops working if you change that person. To start, select two people and press Merge, or right-click one and choose Merge with.",
+      "Puts both records into one, keeping details, labels, timeline and project links. Where the name, birthday, where and when you met, or notes differ, you choose which to keep and the other is dropped (notes can keep both). Undo shows for 30 seconds afterwards (Ctrl+Z, Cmd+Z on a Mac), and stops working if you change that person. For 30 days, Separate at the end of their record makes them two people again. To start, select two people and press Merge, or right-click one and choose Merge with.",
     ),
   },
   "people-import": {
     title: say("Importing people"),
     body: say(
-      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out. From a Snapchat export you tick which friends become contacts and which saved chats become documents.",
+      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. Import the same file again and PM takes what changed in it, and asks where you changed the same thing. What a file leaves out stays in PM, and matches in Trash come back. Photos come along, but one that is only a web address is never opened. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out. From a LinkedIn, Instagram or Snapchat export, only who you choose becomes a contact or gets a link. Instagram gives no names, so you say who somebody is. Snapchat's saved chats can become documents. From the mail you sent, PM shows whom you write to without having them here: it looks only when you open that, keeps no list, and adds only who you tick.",
     ),
   },
   "people-export": {
     title: say("Exporting people"),
     body: say(
-      "Saves people to a vCard (.vcf) file, where you choose. Export everyone from the header, a label's people from the label, or ticked people from the selection bar. Include the timeline also saves people-timeline.csv. Trash and relation to you are left out. Re-importing the file into PM adds nobody twice. Copy as table writes no file: it copies the ticked people, or those shown, to paste into a spreadsheet, document or note.",
+      "Saves people to a vCard (.vcf) file, where you choose. Export everyone from the header, a label's people from the label, or ticked people from the selection bar. Include photos puts PM's copy of each photo in the file. Include the timeline also saves people-timeline.csv. Trash and relation to you are left out. Re-importing the file into PM adds nobody twice. Copy as table writes no file: it copies the ticked people, or those shown, to paste into a spreadsheet, document or note.",
     ),
   },
   "people-timeline": {
@@ -416,13 +440,13 @@ export const HELP: Record<string, HelpEntry> = {
   "people-changes": {
     title: say("Changes to check"),
     body: say(
-      "Things from Google, iCloud or Outlook Contacts that need your decision. If both sides changed the same detail, choose Keep PM's, Use Google's (or iCloud's or Outlook's), or Keep both for a whole item like a phone number. If a contact was deleted there, choose Keep in PM only, Move to Trash or Add back. PM also asks about changed or deleted lists and labels, and says when it can't send a change without losing something. Nothing is decided for you. Answers reach an account only while PM is sending to it.",
+      "Things from Google, iCloud or Outlook Contacts, or from a contact file you imported again, that need your decision. If both sides changed the same detail, choose Keep PM's, Use Google's (or the other side's), or Keep both for a whole item like a phone number. If a contact was deleted there, choose Keep in PM only, Move to Trash or Add back. PM also asks about changed or deleted lists and labels, and says when it can't send a change without losing something. Nothing is decided for you. Answers reach an account only while PM is sending to it.",
     ),
   },
   "settings-contacts": {
     title: "Google Contacts",
     body: say(
-      "Brings your Google contacts into People. Copy once copies them and drops the sign-in. Keep in sync checks every 15 minutes while PM is open, and when you open People or return. Paused stops reading and sending but keeps the sign-in; turning it back on asks first if changes are waiting to be sent. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Photos and a few rare fields stay in Google. Reconnect means Google signed PM out; your people are safe. Google's People API must be on in your Cloud project.",
+      "Brings your Google contacts into People. Copy once copies them and drops the sign-in. Keep in sync checks every 15 minutes while PM is open, and when you open People or return. Paused stops reading and sending but keeps the sign-in; turning it back on asks first if changes are waiting to be sent. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Photos come along and are only read, never changed there. A few rare fields stay in Google. Reconnect means Google signed PM out; your people are safe. Google's People API must be on in your Cloud project.",
     ),
   },
   "settings-outlook-contacts": {
@@ -446,7 +470,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-health-files": {
     title: say("Health files"),
     body: say(
-      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, notes and journals. Choose a newer export later to add what is new; nothing counts twice. Tick Keep the files in PM too and PM keeps the export itself, always encrypted, which makes your backups larger; you can save it as a file again or delete it. Remove takes away what PM has from one service's files, and the ones PM keeps; your own files stay where they are.",
+      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures, and your moods from Daylio. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, and notes and journals other than Daylio's. For Daylio it asks once which of five steps each of your moods is. Choose a newer export later to add what is new; nothing counts twice. Tick Keep the files in PM too and PM keeps the export itself, always encrypted, which makes your backups larger; you can save it as a file again or delete it. Remove takes away what PM has from one service's files, and the ones PM keeps; your own files stay where they are.",
     ),
   },
   "settings-outlook-mail": {
@@ -719,6 +743,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Permanently deletes the chat, its messages and anything it added to search. PM asks first. It can't be undone.",
     ),
   },
+  "chat-delete-memories": {
+    title: say("What PM remembers from this chat"),
+    body: say(
+      "What PM keeps about you outlives the chat it was said in, unless you tick this. You find it in Teach, where each can be deleted on its own.",
+    ),
+  },
   "sidebar-whats-new": {
     title: say("What's New"),
     body: say(
@@ -768,37 +798,63 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "teach-preferences": {
-    title: say("Preferences"),
+    title: say("What PM remembers"),
     body: say(
-      "How you like things filed, named and answered. PM uses the relevant ones in chat, sorting and your briefing.",
+      "Preferences, facts, decisions and plans of yours, in short notes. PM uses the ones that fit in chat, sorting and your briefing.",
     ),
   },
   "teach-pref": {
-    title: say("A preference"),
+    title: say("One thing PM remembers"),
     body: say(
-      "One rule, applying everywhere, to one project or to a situation. You can edit or delete it.",
+      "It says who said it, whom it is about and how long it holds. “Show it in the chat” opens the message it was said in. You can edit or delete it; deleting is for good.",
     ),
   },
-  "teach-pref-asked": {
-    title: say("What PM would like to remember"),
+  "teach-memory-search": {
+    title: say("Search what PM remembers"),
+    body: say("Type words of it, a project, a name or a kind, such as “decision”."),
+  },
+  "teach-memory-kind": {
+    title: say("Kind"),
     body: say(
-      "What PM picked up in your chats, or from a profile or another AI's memory you gave it. None of it is used before your yes. Edit one first if it isn't quite right; after a No, PM doesn't ask about it again.",
+      "A preference is how you like things. A fact is what is so, a decision what you settled on, a plan what you mean to do.",
+    ),
+  },
+  "teach-memory-person": {
+    title: say("About somebody"),
+    body: say(
+      "The contact it is about. PM keeps the link to the contact and not only the name, so it can't mix up two people with the same one.",
+    ),
+  },
+  "teach-memory-starts": {
+    title: say("Starts on"),
+    body: say("The first day PM should use it. Leave empty for from now on."),
+  },
+  "teach-pref-asked": {
+    title: say("What PM picked up"),
+    body: say(
+      "What PM picked up in your chats and the Focus box, or from a profile or another AI's memory you gave it. “Saved in PM” is kept already: Undo takes it back, Close only puts the note away. The rest isn't used before your yes; after a No, PM doesn't ask about it again.",
     ),
   },
   "teach-pref-nl": {
     title: say("In your own words"),
     body: say(
-      "Type a preference as a sentence and PM fills in the fields. Check them; nothing is stored until you save.",
+      "Type it as a sentence and PM fills in the fields. Check them; nothing is stored until you save.",
     ),
   },
   "teach-pref-ends": {
     title: say("Ends on"),
-    body: say("The last day PM should use this preference. Leave empty for no end."),
+    body: say("The last day PM should use it. Leave empty for no end."),
   },
   "teach-pref-ended": {
-    title: say("Ended preferences"),
+    title: say("What has ended"),
     body: say(
-      "Past their end date, so PM no longer uses them. Nothing is deleted: change or clear the date to bring one back.",
+      "Past their last day, or replaced by something newer, so PM no longer uses them. Nothing is deleted: change or clear the date to bring one back.",
+    ),
+  },
+  "teach-places": {
+    title: say("Your places"),
+    body: say(
+      "Home, work and other places you gave a name. Add one by its address, its town or a position from a map. PM looks it up on this computer.",
     ),
   },
   "settings-sidebar-placement": {
@@ -934,6 +990,12 @@ export const HELP: Record<string, HelpEntry> = {
       "WhatsApp can export a chat as a file, on your phone. PM shows what is in it, and a chat you tick becomes a document under To review, with a heading for each day. Export the same chat again later and only the new messages are added, at the end. Pictures stay out, and nobody is added to People.",
     ),
   },
+  "documents-notion": {
+    title: say("Notion pages"),
+    body: say(
+      "Notion can export your pages as a file. Choose the format HTML there. PM shows what is in it, and a page you tick becomes a document under To review, with everything in it. Formatting, tables, pictures and links between pages come along; other files go into a folder you choose. A database becomes a table, and its rows with a text of their own get a document each. Choose the same file again and only what isn't in PM comes, so a page you deleted comes back if you tick it. PM has no connection to Notion and changes nothing there.",
+    ),
+  },
   "documents-rebuild": {
     title: say("Rebuild"),
     body: say(
@@ -967,7 +1029,13 @@ export const HELP: Record<string, HelpEntry> = {
   "document-linked": {
     title: say("In step with the original"),
     body: say(
-      "This document is PM's own and has an original in Google Drive or OneDrive. What you save here goes into the original, and PM looks there every ten minutes, and when you open it, for what others changed. If the same was changed on both sides, PM does what you chose in Settings, Connectors. Pictures you add here stay in PM, and with a Google Doc dividing lines too. Ending the link leaves both as they are, and PM never deletes the original.",
+      "This document is PM's own and has an original in Google Drive or OneDrive. What you save here goes into the original, and PM looks there every ten minutes, and when you open it, for what others changed. If the same was changed on both sides, PM does what you chose in Settings, Connectors. Pictures you add here stay in PM, and with a Google Doc dividing lines too. Ending the link leaves both as they are, and PM never deletes the original. When you disconnect the account, PM asks whether to keep this document.",
+    ),
+  },
+  "document-parted": {
+    title: say("PM documents of this account"),
+    body: say(
+      "These documents are PM's own, and each stays in step with a file in the account you are disconnecting. Keep them, and they stay in PM without following the files. Connect the account again later, and a document's page offers to bring the two in step again. Delete them, and they go from PM with everything only they have. Your files in the cloud stay either way.",
     ),
   },
   "document-view": {
@@ -1033,7 +1101,19 @@ export const HELP: Record<string, HelpEntry> = {
   "document-editor-save": {
     title: say("Save and Save as"),
     body: say(
-      "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project waits under To review as Unsorted. You can close the document while it saves. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
+      "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project waits under To review as Unsorted. PM doesn't save by itself, but it keeps what you typed: close the document or PM and it is under Not saved yet in Documents, and there again when you open the document. Discard throws it away. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
+    ),
+  },
+  "document-editor-place": {
+    title: say("Window or full page"),
+    body: say(
+      "Shows the document as a full page in the Documents tab, so you can go to another tab and come back to it, or in a window over what you were doing. PM remembers which you like.",
+    ),
+  },
+  "documents-unsaved": {
+    title: say("Not saved yet"),
+    body: say(
+      "What you typed in the document editor and didn't save. Open goes on with it, Discard throws it away. Search and the assistant know only what was saved.",
     ),
   },
   "documents-add": {
@@ -1250,7 +1330,7 @@ export const HELP: Record<string, HelpEntry> = {
   "chat-composer": {
     title: say("Message box"),
     body: say(
-      "Type a question and press Enter. PM answers from the most relevant parts of your documents. Type @ to point at a project, label or milestone. If an earlier message didn't send, Enter queues this one and retries that first.",
+      "Type a question and press Enter. PM answers from the most relevant parts of your documents. Type @ to point at a project, label or milestone, or to search only one account's files. If an earlier message didn't send, Enter queues this one and retries that first.",
     ),
   },
   "chat-access": {
@@ -1268,7 +1348,7 @@ export const HELP: Record<string, HelpEntry> = {
   "chat-picked-up": {
     title: say("What PM picked up in this chat"),
     body: say(
-      "Something you said that PM could remember. It is only kept and used after your yes, and it waits in Teach too. After a yes, Undo takes it back.",
+      "Something you said that will still matter later. “Saved in PM” is kept already: Undo takes it back, and “That isn't about me” tells PM it got it wrong. Where PM isn't sure it asks, and keeps nothing before your yes. All of it is in Teach too.",
     ),
   },
   "chat-looked-in": {
@@ -1339,7 +1419,7 @@ export const HELP: Record<string, HelpEntry> = {
   "chat-thinking-toggle": {
     title: say("Thinking"),
     body: say(
-      "Shows what your own model thinks before answering, in a fold over the reply. On Ollama (0.12.5 or newer), turning it on makes the model think first, so replies take longer: close to a minute with gemma 4. On LM Studio and llama-server your server decides whether it thinks; this only shows or hides it. PM skips thinking in background work where it can, though LM Studio and llama-server do as your server is set up. The thinking isn't saved: it's gone when you restart PM and never reaches your vault, summaries or search.",
+      "Shows what your own model thinks before answering, in a fold over the reply. On Ollama (0.12.5 or newer), turning it on makes the model think first, so replies take longer: close to a minute with gemma 4. On LM Studio and llama-server your server decides whether it thinks; this only shows or hides it. A llama-server started with --reasoning-budget 0, as in PM's command, never thinks. PM skips thinking in background work where it can, though LM Studio and llama-server do as your server is set up. The thinking isn't saved: it's gone when you restart PM and never reaches your vault, summaries or search.",
     ),
   },
   "chat-thinking": {
@@ -1474,7 +1554,7 @@ export const HELP: Record<string, HelpEntry> = {
   "calendar-filters": {
     title: say("What this view shows"),
     body: say(
-      "Options thins a busy calendar. In Agenda, untick Show done to hide finished tasks, met milestones and past events; late and open work stays. Show events hides the events on the Runway. All-day (Month, Year and Agenda) hides timed events unless a milestone is linked to them. The button shows a number or a dot when something is hidden. Week and Day always show every event. PM remembers your choices; Reset General, in Settings → General, shows everything again.",
+      "Options thins a busy calendar. In Agenda, untick Show done to hide finished tasks, met milestones and past events; late and open work stays. Show events hides the events on the Runway. All-day (Month, Year and Agenda) hides timed events unless a milestone is linked to them. Once there are moods in PM, Colour days by mood shows them in Month and Year: a stronger colour is a better day. The button shows a number or a dot when something is hidden. Week and Day always show every event. PM remembers your choices; Reset General, in Settings → General, shows everything again.",
     ),
   },
   "calendar-description-format": {
@@ -1657,7 +1737,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-localai-models": {
     title: say("All models"),
     body: say(
-      "Every model PM knows, checked against your computer: whether it fits, its context, memory needed and estimated speed. Speeds are estimates until you use Measure speed, under Your machine. PM can download into Ollama on its usual port; for other servers each model says how. Local models cost nothing per use, so they aren't in Usage & cost.",
+      "Every model PM knows, checked against your computer: whether it fits, its context, memory needed and estimated speed. Speeds are estimates until you use Measure speed, under Your machine. PM can have Ollama, LM Studio (0.4 or newer) or a llama-server started without a model download them; for other servers each model says how. Local models cost nothing per use, so they aren't in Usage & cost.",
     ),
   },
   "settings-localai-downloaded": {
@@ -1682,6 +1762,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("ElevenLabs API key"),
     body: say(
       "ElevenLabs turns speech into words and reads aloud, and answers no chats, so its key is here and not under AI & Models. PM keeps it in your computer's keychain and tries it before it does, without sending any sound. ElevenLabs may train its models on what you send unless you turn that off in your account there, under Data use. Removing the key puts you back on this computer's own model.",
+    ),
+  },
+  "settings-voice-own": {
+    title: say("Only my voice"),
+    body: say(
+      "PM can learn your voice from six sentences you read aloud, and then leave out what somebody else says into a text box or to the assistant. What it left out is shown, with ‘That was me’ for when PM was wrong. It is no lock: a recording of you sounds like you, so your voice never opens PM and never allows anything. In a talk a spoken yes changes nothing while this is on, and you press the button. PM keeps numbers that describe your voice, encrypted on this computer only, and no sound. Where the app lock is on, PM asks whether it’s you before it learns a voice, forgets it or turns this off.",
     ),
   },
   "settings-voice-tidy": {
@@ -1814,6 +1900,18 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Help mode"),
     body: say(
       "While this is on, the areas PM can explain are coloured: hover one to see an explanation like this one. The ? at the top right of the window turns it on and off too.",
+    ),
+  },
+  "settings-safety": {
+    title: say("Safety check"),
+    body: say(
+      "Looks at a few things that people often leave open: whether this computer's disk is encrypted, whether PM locks, how old your last backup is, and apps, linked devices and keys that haven't been used for a while. It also lists the accounts PM is signed in to. It looks when you open this page, changes nothing and sends nothing. 'That's fine for me' keeps a point quiet until something about it changes. It says what it saw, never that you are safe.",
+    ),
+  },
+  "settings-alpha-releases": {
+    title: say("Alpha and beta releases"),
+    body: say(
+      "From version 4.0.0 on, everybody is offered PM's beta releases. Alpha releases come out more often, with the newest things in them, and have been tried out less. Switch this on to be offered those too: PM then tells you about whichever is newest. If you switch it off while you have an alpha, you keep it until a newer beta is out, because PM never goes back to an older version. It counts for this computer only.",
     ),
   },
   "settings-app-lock": {
@@ -1998,13 +2096,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-data": {
     title: say("Your data"),
     body: say(
-      "Your documents and chats (Markdown files) and PM's encrypted database live in the folder shown; 'Open data folder' opens it. In a private vault the files aren't encrypted unless you turn on 'Encrypt your files too', so rely on disk encryption; shared vaults always encrypt them. If you've moved or joined a vault, PM's settings folder is listed separately, so back up the right one. 'Wipe deleted data', on by default, overwrites what you delete from the database. 'Export' gives readable Markdown, or an encrypted .pmbackup that needs a passphrase.",
+      "Your documents and chats (Markdown files) and PM's encrypted database live in the folder shown; 'Open data folder' opens it. In a private vault the files aren't encrypted unless you turn on 'Encrypt your files too', so rely on disk encryption; shared vaults always encrypt them. If you've moved or joined a vault, PM's settings folder is listed separately, so back up the right one. 'Wipe deleted data', on by default, overwrites what you delete from the database. 'Clean up now' writes the database again with only what you still have, under a new key, so old pieces of it can't be read any more. 'Export' gives readable Markdown, or an encrypted .pmbackup that needs a passphrase.",
     ),
   },
   "settings-record": {
     title: say("What PM records"),
     body: say(
-      "PM notes what failed, what took over a second, when its window stood still and whether it closed properly, on this computer only. If you say yes to it, it also notes which tabs you use, what you have PM do, and when, but not your words or names. It never sends any of it. 'Make a report' puts the last days together as text you can read, then save or copy. The report to send has nothing private in it, so anyone can send it to get a fault fixed. The one for yourself can also have what you did in PM and what errors said, which can name your files, projects and accounts. It is kept for 90 days, then only as daily counts, and isn't in backups.",
+      "PM notes what failed, what took over a second, when its window stood still and whether it closed properly, on this computer only. If you say yes to it, it also notes which tabs you use, what you have PM do, and when, but not your words or names. PM sends it nowhere. Only when you ask on Focus why something went wrong, the AI model behind PM's assistant is told which part of PM failed and on which day, without your names or words. 'Make a report' puts the last days together as text you can read, then save or copy. The report to send has nothing private in it, so anyone can send it to get a fault fixed. The one for yourself can also have what you did in PM and what errors said, which can name your files, projects and accounts. It is kept for 90 days, then only as daily counts, and isn't in backups.",
     ),
   },
   // Help mode highlighted the most destructive surface in Settings and then showed nothing on hover
@@ -2248,7 +2346,7 @@ export const HELP: Record<string, HelpEntry> = {
   "focus-box": {
     title: say("Say what you mean"),
     body: say(
-      "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. It moves an event or fills in a new one too, and the Calendar does the rest. Say email Ann that Thursday works and the Mail tab opens with it written, for you to read and send. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
+      "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. It moves an event or fills in a new one too, and the Calendar does the rest. Say email Ann that Thursday works and the Mail tab opens with it written, for you to read and send. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: what it can do, how something works, where it is, why something went wrong, or what you wish it could do.",
     ),
   },
   "focus-talk": {

@@ -182,12 +182,7 @@ impl Taking<'_> {
     }
 
     fn thing(&mut self, thing: &Thing) -> Result<()> {
-        let kind = match marks::KINDS
-            .iter()
-            .map(|k| k.name)
-            .chain([CARD])
-            .find(|k| *k == thing.kind)
-        {
+        let kind = match super::tell::kinds().find(|k| *k == thing.kind) {
             Some(kind) if kind != CARD || self.board.is_some() => kind,
             _ => return Ok(()),
         };

@@ -20,6 +20,12 @@ function apart(why: NonNullable<LinkedTo["why"]>, home: DocumentElsewhere["home"
       { place, company: providerOf(home) },
     );
   }
+  if (why === "disconnected") {
+    return say(
+      "This one is on its own: the {company} account with the one in {place} isn’t connected. Connect it again in Settings › Connectors, and they can be brought in step.",
+      { place, company: providerOf(home) },
+    );
+  }
   if (why === "not_allowed") {
     return say("PM can’t change the one in {place} any more, so they aren’t in step now.", {
       place,
@@ -31,12 +37,14 @@ function apart(why: NonNullable<LinkedTo["why"]>, home: DocumentElsewhere["home"
 }
 
 export function OriginalNote({
-  of: { kind, why, looked_at, only_here },
+  of: { kind, why, asks, looked_at, only_here },
   home,
+  onFollow,
   onEnd,
 }: {
   of: LinkedTo;
   home: DocumentElsewhere["home"];
+  onFollow: () => void;
   onEnd: () => void;
 }) {
   const place = placeOf(home);
@@ -47,7 +55,7 @@ export function OriginalNote({
   return (
     <div className="text-xs text-ink3" data-help="document-linked">
       <p className="flex flex-wrap items-baseline gap-x-2">
-        <span className={why ? "text-st-due" : undefined}>
+        <span className={why && why !== "disconnected" ? "text-st-due" : undefined}>
           {why
             ? apart(why, home)
             : kind === "google_doc"
@@ -56,6 +64,15 @@ export function OriginalNote({
         </span>
         {looked_at && !why && (
           <span>{say("Last looked there {when}.", { when: formatWhen(looked_at) })}</span>
+        )}
+        {asks && (
+          <button
+            type="button"
+            className="text-accent-text hover:brightness-110"
+            onClick={onFollow}
+          >
+            {say("Let PM change it again…")}
+          </button>
         )}
         <button type="button" className="text-accent-text hover:brightness-110" onClick={onEnd}>
           {say("End the link…")}

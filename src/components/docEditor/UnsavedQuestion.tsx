@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // "Discard changes?", wherever PM is (#1135): the one dialog for everything that would lose what is
-// typed in the document editor (`beforeLosingText`, lib/docEditor/shown.ts), and the page's half of a
-// quit the backend holds. Mounted once in main.tsx, outside App, so it is there on the lock and vault
+// typed in the document editor because it couldn't be written down (`beforeLosingText`,
+// lib/docEditor/shown.ts), and the page's half of a quit the backend holds. Mounted once in main.tsx, outside App, so it is there on the lock and vault
 // screens too, and still there if App has stopped working.
 //
 // It goes inside whichever dialog is on top when it is asked, for the reasons LinkNotice gives: that
@@ -16,6 +16,7 @@ import {
   answerUnsavedAsk,
   editorHoldsText,
   editorShown,
+  keepWhatIsTyped,
   quitHeld,
   type UnsavedAsk,
   unsavedText,
@@ -66,6 +67,7 @@ export function UnsavedKept() {
 
 export function UnsavedQuestion() {
   useEffect(() => subscribeUntilCleanup(() => onQuitHeld(quitHeld)), []);
+  useEffect(keepWhatIsTyped, []);
   useEffect(() => {
     // One after the other: a "no longer" that overtook its "holds text" would leave a quit unasked.
     let sent = Promise.resolve();

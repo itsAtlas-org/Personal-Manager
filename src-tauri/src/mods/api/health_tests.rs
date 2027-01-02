@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use super::call_fixtures::{add_mod, call, code, first, second, unsigned, value};
 use super::test_support::TestHost;
 use super::*;
+use crate::health::moods::{self, Entry, Step};
 use crate::health::store::{take, Source, SourceKind};
 use crate::health::store_testing::{at, day};
 use crate::health::{Batch, DayFigure, Figure, Record, Sleep, What, Workout};
@@ -123,7 +124,37 @@ fn plant(host: &TestHost) {
     host.sql(|c| {
         take(c, &Source::google("ada@example.org"), &google, 1).unwrap();
         take(c, &Source::only(SourceKind::Strava), &strava, 1).unwrap();
+        plant_moods(c);
     });
+}
+
+/// The moods of the same days.
+fn plant_moods(c: &rusqlite::Connection) {
+    let entry = |on: &str, time: Option<&str>, name: &str| Entry {
+        day: day(on),
+        time: time.map(str::to_owned),
+        name: name.into(),
+        activities: Vec::new(),
+        title: None,
+        note: None,
+    };
+    let entries = [
+        Entry {
+            activities: vec!["reading".into(), "garden".into()],
+            title: Some("First warm day".into()),
+            note: Some("Sat outside until late.".into()),
+            ..entry("2026-03-02", Some("21:30"), "pretty good")
+        },
+        entry("2026-03-01", None, "meh"),
+    ];
+    let steps = [("pretty good", 4), ("meh", 3)].map(|(name, step)| Step {
+        name: name.into(),
+        step,
+    });
+    let tx = c.unchecked_transaction().unwrap();
+    let daylio = Source::only(SourceKind::Daylio);
+    moods::take_in(&tx, &daylio, &entries, &steps, 1).unwrap();
+    tx.commit().unwrap();
 }
 
 /// PM writes 8123.0 where the examples have 8123: one number to a page.

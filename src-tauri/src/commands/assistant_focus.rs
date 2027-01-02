@@ -39,11 +39,11 @@ use crate::retrieval::{Citation, RetrievedChunk};
 use crate::secret::Secret;
 use crate::speech::tone::{without_tones, Piece, Tones};
 use crate::speech::Speech;
-use crate::{chat, db, tags, AppState};
+use crate::{chat, tags, AppState};
 
 use super::assistant_changes::require_changes_window;
 use super::assistant_lookup::LookingUp;
-use super::conversations::{retrieve_grounding, web_sources, went_before, Connected};
+use super::conversations::{gate_line, retrieve_grounding, web_sources, went_before, Connected};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
 use super::web_search::plain_words;
@@ -226,7 +226,7 @@ struct Read {
     watched: Option<Gathered>,
     earlier: Vec<Exchange>,
     profile: Option<String>,
-    threshold: Option<f32>,
+    threshold: f32,
     /// The chats that looked something up for this box.
     web_chats: BTreeSet<i64>,
     /// The chats whose words stay out of this one.
@@ -247,6 +247,7 @@ struct Looked {
 struct May {
     mail: bool,
     health: bool,
+    moods: bool,
 }
 
 /// Whether an Ollama says that it hands this model on to its cloud, or to another computer. A server that doesn't
@@ -309,6 +310,7 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
 
     let (pinned, before, about_health, yes) = {
         let conn = state.conn()?;
+        let yes = HealthYes::read(&conn, &device)?;
         if !Switches::read(&conn, &device)?.on {
             return Err(Error::Other(
                 "The assistant is off on this computer. Turn it on in Settings, under Assistant."
@@ -322,8 +324,8 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
         (
             tags::resolve_mentions(&conn, &tags::parse_mentions(typed))?,
             went_before(&conn, others.map(|e| e.question.as_str()), None)?,
-            focus::is_about_health(typed, &earlier, today),
-            HealthYes::read(&conn, &device)?,
+            focus::is_about_health(typed, &earlier, today, yes.moods),
+            yes,
         )
     };
     let about_health = about_health && what_for.lets_health(&yes);
@@ -335,6 +337,7 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
     let may = May {
         mail: !matches!(what_for, Use::Web),
         health,
+        moods: health && yes.moods,
     };
     let files = retrieve_grounding(
         app,
@@ -516,6 +519,8 @@ pub(super) async fn answer(
             about_pm: None,
             web: web.map(|(_, from)| from),
             health,
+            // A look-up doesn't know whether its question was said aloud.
+            typed: !aloud && web.is_none(),
         },
         Utc::now(),
     )
@@ -543,6 +548,7 @@ fn read(
         contacts: switches.contacts,
         mail: may.mail,
         health: may.health,
+        moods: may.moods,
     };
     let today = daily::plan_day(now, zone, daily::choices(&conn)?.hour).to_string();
     Ok(Read {
@@ -551,7 +557,7 @@ fn read(
         watched: watch_lines::section(&conn, typed, before, now, zone)?,
         earlier,
         profile: preferences::preferences_preamble(&conn, PrefContext::global())?,
-        threshold: db::retrieval_confidence_threshold(&conn),
+        threshold: gate_line(&conn),
         web_chats: lookup::all(&conn)?,
         health: may.health,
         told_of_mail: match may.mail {
@@ -641,11 +647,16 @@ fn into_a_chat(state: &AppState, exchange: i64, now: chrono::DateTime<Utc>) -> R
         tx.commit()?;
         (chat_id, pairs)
     };
+    let last = pairs.last().map(|(_, _, message)| *message);
     for (question, answer, message) in pairs {
         // As in a chat, the rows are the backstop for a file that couldn't be written.
         if let Err(e) = chat::record_turn_pair(state, chat_id, &question, &answer, message) {
             eprintln!("chat: vault append for conversation {chat_id} failed ({e})");
         }
+    }
+    // What was typed in Focus is read by the assistant's own model only (`chat_prefs.rs`), not as part of a chat.
+    if let Some(last) = last {
+        crate::chat_prefs::came_from_focus(&*state.conn()?, chat_id, last)?;
     }
     Ok(chat_id)
 }
@@ -712,6 +723,7 @@ mod tests {
         };
         let yes = |on: bool, companies: &[Company]| HealthYes {
             on,
+            moods: false,
             companies: companies.to_vec(),
         };
         let goes = |model: &str, about: bool, yes: &HealthYes| {
@@ -734,6 +746,7 @@ mod tests {
         use crate::assistant::health_yes::Company;
         let yes = |on: bool, companies: &[Company]| HealthYes {
             on,
+            moods: false,
             companies: companies.to_vec(),
         };
         let by = |voice: Option<CloudProvider>| Use::Answer { voice };
@@ -772,6 +785,7 @@ mod tests {
                     about_pm: None,
                     web: None,
                     health: false,
+                    typed: false,
                 };
                 last = focus::keep(&conn, &new, now).unwrap().id;
             }
@@ -796,6 +810,17 @@ mod tests {
                 pair("assistant", "Nothing."),
             ]
         );
+        // Who reads chats for what is worth remembering doesn't read what was typed in Focus.
+        let unread: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM messages m JOIN chat_sessions s USING (conversation_id) \
+                  WHERE m.conversation_id = ?1 \
+                    AND m.id > IFNULL(s.prefs_covers_up_to_turn_id, 0)",
+                [chat],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(unread, 0);
         let access = crate::assistant::access::Answers::read(&conn, Some(chat)).unwrap();
         assert!(access.access().is_nothing());
         assert!(crate::chat::assert_user_turn_allowed(&conn, chat).is_ok());

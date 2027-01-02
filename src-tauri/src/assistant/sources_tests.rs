@@ -49,7 +49,16 @@ fn each_place_reads_what_it_did() {
             [
                 &work[..],
                 &files,
-                &[Passages, People, Pinboard, Mods, Preferences, Mail, Health],
+                &[
+                    Passages,
+                    People,
+                    Pinboard,
+                    Mods,
+                    Preferences,
+                    Mail,
+                    Health,
+                    Mood,
+                ],
                 &[Watched, Plan, Guide, Here, Public, Maker],
             ]
             .concat(),
@@ -117,6 +126,7 @@ fn each_kind_needs_the_yes_it_did() {
     assert_eq!(of_area(Some(Area::Learned)), [Preferences]);
     assert_eq!(of_area(Some(Area::Mail)), [Mail]);
     assert_eq!(of_area(Some(Area::Health)), [Health]);
+    assert_eq!(of_area(Some(Area::Mood)), [Mood]);
     // What has no yes of its own is for the assistant alone.
     for kind in of_area(None) {
         for place in [Place::Chat, Place::ProjectChat, Place::App] {
@@ -265,6 +275,10 @@ const TABLES: &[(Table, &[&str])] = &[
         &["saved_links"],
     ),
     (
+        Left("the person's own places, which the assistant may see only after a yes of its own (#1707, I-60)"),
+        &["own_places"],
+    ),
+    (
         Left("copies and edits of connected files, on their way to where the file lives"),
         &["file_copies", "document_edits", "document_versions"],
     ),
@@ -288,7 +302,7 @@ const TABLES: &[(Table, &[&str])] = &[
     ),
     (
         Left("where contacts come from, and which are not the same person"),
-        &["label_sources", "person_sources", "person_distinct_pairs"],
+        &["label_sources", "person_sources", "person_distinct_pairs", "person_merges", "person_photos"],
     ),
     (
         Left("a calendar's own state at its service"),
@@ -348,6 +362,10 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (
+        Left("what was typed in the document editor and not saved (I-43): the document itself is read"),
+        &["document_drafts"],
+    ),
+    (
         Left("the files of pictures in documents: names and two dates"),
         &["pictures"],
     ),
@@ -370,6 +388,16 @@ const TABLES: &[(Table, &[&str])] = &[
     (
         Left("the files the person's health figures came from, as they were"),
         &["health_files"],
+    ),
+    (
+        Of(&[Kind::Mood]),
+        &[
+            "mood_entries",
+            "mood_names",
+            "mood_groups",
+            "mood_activities",
+            "mood_words",
+        ],
     ),
 ];
 

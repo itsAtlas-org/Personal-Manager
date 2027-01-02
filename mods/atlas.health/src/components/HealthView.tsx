@@ -25,10 +25,12 @@ import { colourVars } from "../health/palette";
 import type { HealthStore } from "../health/store";
 import { figureName, figureText, placed, sourceName, timeText } from "../health/words";
 import { AwayAndHome, Trips } from "./Away";
+import { BetterDays } from "./BetterDays";
 import { BodyCard, type Measured } from "./Body";
 import { DayView } from "./DayView";
 import { Figures, type Looked } from "./Figures";
 import { Bedtimes } from "./LastNight";
+import { Moods, MoodSpread } from "./Moods";
 import { Sleep } from "./Sleep";
 import { Tile } from "./Tile";
 import { Workouts } from "./Workouts";
@@ -63,10 +65,10 @@ export function HealthView({ store }: { store: HealthStore }) {
     return (
       <main className="flex-1 p-4" aria-label={say("Health")}>
         <div className="max-w-prose space-y-2 text-sm text-ink2">
-          <p>{say("PM has no steps, sleep or workouts of yours yet.")}</p>
+          <p>{say("PM has no steps, sleep, workouts or moods of yours yet.")}</p>
           <p>
             {say(
-              "Open Settings, then Connectors. Connect Google Health there, or choose a file you exported from Strava, Whoop, Google Fit or Fitbit.",
+              "Open Settings, then Connectors. Connect Google Health there, or choose a file you exported from Strava, Whoop, Google Fit, Fitbit or Daylio.",
             )}
           </p>
         </div>
@@ -268,7 +270,12 @@ export function HealthView({ store }: { store: HealthStore }) {
                 look={look}
                 lines={3}
               />
+              <Moods look={look} lines={3} />
             </div>
+            {answer.span !== "week" && <MoodSpread look={look} />}
+            {answer.span === "year" && (
+              <BetterDays answer={said} from={before.from} to={of.to} as={as} />
+            )}
             {as === "table" ? (
               <Figures
                 title={say("Body")}

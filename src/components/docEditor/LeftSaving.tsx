@@ -6,13 +6,21 @@
 // saved, the text is only in PM's memory, so the notice stays until the document is open again and has no
 // × to lose it with.
 //
+// And for a moment after a document was closed with text in it that isn't saved: that PM kept it (#1137).
+//
 // Inside the topmost dialog while one is open, for the reasons LinkNotice gives.
 
 import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import type { DocumentSession } from "../../lib/docEditor/session";
-import { goBackTo, useLeftSaving } from "../../lib/docEditor/shown";
+import {
+  goBackTo,
+  noteRead,
+  openDraft,
+  useJustKept,
+  useLeftSaving,
+} from "../../lib/docEditor/shown";
 import { useTopmostModalDialog } from "../../lib/useDialogLayer";
 import { Button, Callout } from "../ui";
 import { Refusal } from "./Refusal";
@@ -52,6 +60,31 @@ function Left({ session }: { session: DocumentSession }) {
   );
 }
 
+function Kept() {
+  const draft = useJustKept();
+  if (!draft) return null;
+  const { title } = draft;
+  return (
+    <p className="pointer-events-auto flex max-w-full items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-panel py-1 pl-3 pr-1 text-xs text-ink2 shadow-lg">
+      <span className="min-w-0 truncate">
+        {say("“{title}” isn’t saved yet. PM keeps what you typed.", { title })}
+      </span>
+      <Button
+        variant="tertiary"
+        size="xs"
+        className="shrink-0"
+        aria-label={say("Open “{title}”", { title })}
+        onClick={() => {
+          noteRead();
+          void openDraft(draft);
+        }}
+      >
+        {say("Open")}
+      </Button>
+    </p>
+  );
+}
+
 export function LeftSaving() {
   const sessions = useLeftSaving();
   const dialog = useTopmostModalDialog();
@@ -63,6 +96,7 @@ export function LeftSaving() {
       {sessions.map((s) => (
         <Left key={s.key} session={s} />
       ))}
+      <Kept />
     </div>
   );
   return dialog ? createPortal(notice, dialog) : notice;

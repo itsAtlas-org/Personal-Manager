@@ -6,6 +6,7 @@ import { clearGoogleClient, setGoogleClient } from "../lib/ipc";
 import { GOOGLE_PAGES } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
 import { PageLink, SetupStep, SetupSteps, SignInSetup } from "./connectors/SignInSetup";
+import { PartedDocuments, useParting } from "./PartedDocuments";
 import { Button, ConfirmDialog, Input, SectionInfo } from "./ui";
 import { say, sayWith } from "../kit/lib/words";
 
@@ -32,6 +33,7 @@ export function GoogleCredentialBlock({
   const [clientSecret, setClientSecret] = useState("");
   const { busy, error, run } = useBusyRun();
   const [confirmClear, setConfirmClear] = useState(false);
+  const parting = useParting(confirmClear ? "gdrive:" : null);
 
   // The host refresh rides inside the mutation so its failure surfaces on the same error line.
   const saveCreds = () =>
@@ -42,9 +44,10 @@ export function GoogleCredentialBlock({
       await onChange();
     });
 
-  const clearCreds = () =>
+  const clearCreds = (settle: () => Promise<void>) =>
     run("clear", async () => {
       await clearGoogleClient();
+      await settle();
       await onChange();
     });
 
@@ -106,16 +109,18 @@ export function GoogleCredentialBlock({
         open={confirmClear}
         title={say("Clear Google credentials?")}
         danger
-        confirmLabel={say("Clear")}
+        confirmLabel={parting.choice === "delete" ? say("Clear and delete") : say("Clear")}
+        confirmDisabled={parting.looking}
         onConfirm={() => {
           setConfirmClear(false);
-          void clearCreds();
+          void clearCreds(parting.settle);
         }}
         onClose={() => setConfirmClear(false)}
       >
         {say(
           "This forgets your Google client ID + secret and signs out every connected Google service (Calendar, Drive, Contacts, Gmail), clearing its mirrored data. Google Drive backups are turned off and their sign-in is removed; the backups already in your Drive are kept. Your people stay in PM. They keep their links to their Google contacts, shown as Not syncing. Calendar subscriptions (iCal) are unaffected. You can re-enter the credentials anytime.",
         )}
+        <PartedDocuments of={parting} place="Google Drive" />
       </ConfirmDialog>
     </div>
   );

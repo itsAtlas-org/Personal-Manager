@@ -20,6 +20,7 @@ use serde_json::{Map, Value};
 
 use super::fold::{clean_multiline, clean_text, fold_key};
 use super::in_touch::Every;
+use super::note_blocks::{self, NoteBlock};
 use super::{
     compose_display_name, partial_date, DetailDraft, LeapDay, NameParts, Person, PersonDraft,
     DETAILS_MAX, DETAIL_KINDS, LABELS_PER_PERSON_MAX, NOTES_MAX, PARTS_MAX_BYTES, VALUE_MAX,
@@ -77,6 +78,10 @@ pub struct Card {
     pub keep_in_touch: Option<Every>,
     #[serde(default)]
     pub notes: String,
+    /// The formatting of the notes ([`super::note_blocks`]). Only PM's own file carries it
+    /// (`X-PM-NOTES`), on its way in and out: a person read as a card has none, and no copy of one does.
+    #[serde(skip)]
+    pub note_blocks: Vec<NoteBlock>,
     #[serde(default)]
     pub details: Vec<CardDetail>,
     #[serde(default)]
@@ -113,6 +118,7 @@ impl Card {
             met_on: p.met_on.clone(),
             keep_in_touch: p.in_touch.as_ref().map(|t| t.every),
             notes: p.notes.clone(),
+            note_blocks: Vec::new(),
             details: p
                 .details
                 .iter()
@@ -147,6 +153,7 @@ impl Card {
             met_where: self.met_where.clone(),
             met_on: self.met_on.clone(),
             notes: self.notes.clone(),
+            note_blocks: self.note_blocks.clone(),
             starred: false,
             details: self.details.iter().map(CardDetail::to_draft).collect(),
         }
@@ -180,6 +187,7 @@ impl Card {
         if was_cut {
             cuts.values += 1;
         }
+        self.note_blocks = note_blocks::fit(&self.note_blocks, &notes);
         self.notes = notes;
 
         let mut details: Vec<CardDetail> = Vec::with_capacity(self.details.len());

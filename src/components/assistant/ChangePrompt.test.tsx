@@ -23,6 +23,7 @@ const decide =
   vi.fn<(ids: number[], yes: boolean, anyway?: boolean) => Promise<AssistantOutcome[]>>();
 const revise = vi.fn<(id: number, change: AssistantChange) => Promise<AssistantEntry>>();
 const undo = vi.fn<(ids: number[], anyway?: boolean) => Promise<AssistantOutcome[]>>();
+const notMe = vi.fn<(id: number) => Promise<AssistantOutcome[]>>();
 const undoLast = vi.fn<() => Promise<AssistantOutcome[]>>();
 const setSmall = vi.fn<(atOnce: boolean) => Promise<AssistantSwitches>>();
 let changed: () => void = () => {};
@@ -33,6 +34,7 @@ vi.mock("../../lib/ipc", () => ({
     decide(ids, yes, anyway),
   reviseAssistantChange: (id: number, change: AssistantChange) => revise(id, change),
   undoAssistantChanges: (ids: number[], anyway?: boolean) => undo(ids, anyway),
+  notAboutMe: (id: number) => notMe(id),
   undoLastAssistantChange: () => undoLast(),
   setAssistantSmall: (atOnce: boolean) => setSmall(atOnce),
   listProjects: async () => ["Garden", "Kitchen"],
@@ -54,6 +56,7 @@ beforeEach(() => {
   for (const f of [waiting, log, revise, undoLast, setSmall]) f.mockReset();
   decide.mockReset().mockImplementation(async (ids) => done(ids));
   undo.mockReset().mockImplementation(async (ids) => done(ids));
+  notMe.mockReset().mockImplementation(async (id) => done([id]));
 });
 afterEach(() => {
   cleanup();
@@ -333,6 +336,78 @@ describe("the prompt", () => {
     press("Save");
     expect(await screen.findByText("Lives near Leeds")).toBeTruthy();
     expect(revise).toHaveBeenCalledWith(4, { ...change, value: "Lives near Leeds" });
+  });
+
+  const memory = (over: Partial<AssistantEntry>) =>
+    entry(4, {
+      change: {
+        kind: "add_memory",
+        value: "Mia likes tea",
+        project: null,
+        condition: null,
+        ends_on: null,
+      },
+      about: "Mia likes tea",
+      fields: [],
+      ...over,
+    });
+
+  it("shows what PM saved at once, with an undo and a way to say that PM got it wrong", async () => {
+    show({ proposed: { entries: [memory({ state: "applied" })], dropped: 0, offer: false } });
+    expect(screen.getByRole("group", { name: "Saved in PM Mia likes tea" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    press("That isn't about me");
+    await waitFor(() => expect(notMe).toHaveBeenCalledExactlyOnceWith(4));
+    expect(await screen.findByRole("group", { name: "Undone Mia likes tea" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(undo).not.toHaveBeenCalled();
+  });
+
+  it("doesn't offer that for what the person said yes to themselves", async () => {
+    show({ proposed: { entries: [memory({})], dropped: 0, offer: false } });
+    press("Yes");
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "That isn't about me" })).toBeNull();
+  });
+
+  it("asks who it is about before there is a yes, where two contacts have the name", async () => {
+    const which = [
+      { id: 11, name: "Mia Moore", hint: "Hill Bakery" },
+      { id: 12, name: "Mia Stone", hint: null },
+    ];
+    const waits = memory({ which });
+    revise.mockResolvedValue(
+      memory({ fields: [{ name: "person_id", from: null, to: "Mia Moore" }] }),
+    );
+    show({ proposed: { entries: [waits], dropped: 0, offer: false } });
+    expect(screen.getByRole("group", { name: "Who is it about?" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
+    expect(screen.getByRole("button", { name: "No" })).toBeTruthy();
+
+    press("Mia Moore (Hill Bakery)");
+    await waitFor(() =>
+      expect(revise).toHaveBeenCalledExactlyOnceWith(4, { ...waits.change, person: 11, which: [] }),
+    );
+    expect(await screen.findByRole("button", { name: "Yes" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Who is it about?" })).toBeNull();
+    expect(screen.getByText("Mia Moore")).toBeTruthy();
+  });
+
+  it("shows the old one beside the new one that would take its place", () => {
+    const value = "I live in York";
+    const change: AssistantChange = {
+      kind: "replace_memory",
+      id: 3,
+      value,
+      project: null,
+      condition: null,
+      ends_on: null,
+    };
+    const fields = [{ name: "value", from: "I live in Leeds", to: value }];
+    const one = memory({ change, about: "I live in Leeds", fields });
+    show({ proposed: { entries: [one], dropped: 0, offer: false } });
+    const prompt = screen.getByRole("group", { name: /^Change in PM\?/ });
+    expect(prompt.textContent).toContain("PM remembers: I live in Leeds → I live in York");
   });
 
   it("follows one that changes while it waits, and asks again", () => {

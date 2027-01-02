@@ -8,7 +8,7 @@
 //
 //   Day              Days shown, Hours
 //   Week             Hours
-//   Month, Year      Event kinds (All | All-day)
+//   Month, Year      Event kinds (All | All-day), Moods as a colour (only while PM has moods)
 //   Agenda, Runway   Layout, Event kinds, Show events, Show done
 //   Agenda, List     Layout, Event kinds, Show done
 //
@@ -88,6 +88,9 @@ export interface CalendarOptionsProps {
   /** Every event, or only the all-day ones (Month, Year and the Agenda). */
   eventKinds: EventKinds;
   onEventKindsChange: (kinds: EventKinds) => void;
+  /** Month and Year: whether the days have the colour of their mood. Null while PM has no moods. */
+  showMoods: boolean | null;
+  onToggleMoods: () => void;
 }
 
 const AGENDA_OPTIONS: SegOption<AgendaMode>[] = [
@@ -129,6 +132,7 @@ export function CalendarOptions(props: CalendarOptionsProps) {
   // The text table's Week and Day have no hours to scale.
   const hours = grid && !textTable;
 
+  const moods = (view === "month" || view === "year") && props.showMoods !== null;
   const kindsAct = !grid && !(runway && !showEvents);
   const out = leftOut({
     hideDone: agenda && hideDone,
@@ -233,7 +237,18 @@ export function CalendarOptions(props: CalendarOptionsProps) {
               />
             </Row>
           )}
-          {agenda && <div className="mx-2 my-1 border-t border-rule" />}
+          {(agenda || moods) && <div className="mx-2 my-1 border-t border-rule" />}
+          {moods && (
+            <Tick
+              label={say("Colour days by mood")}
+              checked={props.showMoods === true}
+              onToggle={props.onToggleMoods}
+              title={say(
+                "The average of a day's moods: the stronger the colour, the better the day. Days without a mood have none.",
+              )}
+              help="calendar-filters"
+            />
+          )}
           {runway && (
             <Tick
               label={say("Show events")}

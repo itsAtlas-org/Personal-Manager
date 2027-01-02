@@ -9,7 +9,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkoutSession } from "../../../../src/kit/healthData";
 import { HostError } from "../../../../src/kit/host";
-import { ANSWER, HOLIDAY, MONTHS, TODAY, TRIPS } from "../health/testing";
+import { ANSWER, HOLIDAY, MONTHS, MOODS, TODAY, TRIPS } from "../health/testing";
 import { connectPm } from "../lib/pm";
 import { memoryPm, refuse, type Answers, type MemoryPm } from "../testing";
 import { boot, NO_ANSWER, NOT_FRAMED } from "./boot";
@@ -24,7 +24,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const EMPTY = { first: null, last: null, sources: [], days: [], sessions: [] };
+const EMPTY = {
+  first: null,
+  last: null,
+  sources: [],
+  days: [],
+  sessions: [],
+  moods: [],
+  moodNames: [],
+};
 
 /** The page with a week on it, unless `settings` say something else. */
 async function open(
@@ -460,5 +468,92 @@ describe("when there is nothing to show", () => {
       expect(await boot(env)).toBeNull();
       expect(document.body.textContent).toBe(text);
     }
+  });
+});
+
+describe("with moods from Daylio", () => {
+  const moods = { "health.read": MOODS };
+
+  it("shows what was logged on the day, with its words and its note", async () => {
+    await open(null, moods);
+    const mood = card("Mood");
+    const entries = mood.getAllByRole("listitem");
+    expect(entries.map((e) => e.getAttribute("data-mood"))).toEqual(["5", "1"]);
+    expect(entries[0].textContent).toBe("splendid20:05reading, garden");
+    expect(entries[1].textContent).toBe("lowRainIt rained.\nAll day.");
+    expect(screen.queryByRole("region", { name: "How your moods are spread" })).toBeNull();
+    await press("Earlier");
+    await press("Earlier");
+    await press("Earlier");
+    expect(card("Mood").getAllByRole("listitem")[0].textContent).toBe("meh21:30");
+  });
+
+  it("names the lines of the chart in the person's words, and the steps nobody used by number", async () => {
+    await open({ span: "week" }, moods);
+    const chart = card("Mood").getByRole("group");
+    const lines = Array.from(chart.firstElementChild?.children ?? []).map((l) => l.textContent);
+    expect(lines).toEqual(["low", "2", "meh", "pretty good", "splendid"]);
+    fireEvent.keyDown(chart, { key: "Home" });
+    expect(card("Mood").getByText("3 of 5")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "How your moods are spread" })).toBeNull();
+  });
+
+  it("says how they are spread in a year, and each weekday's average", async () => {
+    await open({ span: "year" }, moods);
+    const spread = card("How your moods are spread");
+    const rows = (of: string) =>
+      Array.from(document.querySelectorAll(`[${of}]`)).map((r) =>
+        Array.from(r.children).flatMap((c) => c.textContent || []),
+      );
+    expect(rows("data-spread").map(([name]) => name)).toEqual([
+      "splendid",
+      "pretty good",
+      "meh",
+      "2",
+      "low",
+    ]);
+    expect(rows("data-weekday").slice(0, 2)).toEqual([
+      ["Mon", "3"],
+      ["Tue", "4"],
+    ]);
+    expect(spread.getByText(/entries$/)).toBeTruthy();
+  });
+
+  it("says what goes with better days in a year, as a chart and as a table", async () => {
+    const name = "What goes with better days";
+    await open({ span: "year" }, moods);
+    // No activity on most of them, so only the nights can be compared.
+    expect(card(name).getByText(/^PM compared 1 thing that has enough days/)).toBeTruthy();
+    cleanup();
+    await open({ span: "year" }, { "health.read": { ...MOODS, moods: MOODS.moods.slice(0, 9) } });
+    expect(card(name).getByText(/^There isn't enough to compare yet/)).toBeTruthy();
+    cleanup();
+    const garden = {
+      "health.read": {
+        ...MOODS,
+        moods: MOODS.moods.map((m, n) =>
+          n % 3 === 0
+            ? { ...m, step: 5, activities: ["garden", "tea"] }
+            : { ...m, step: 3, activities: n % 2 ? ["tea"] : ["office"] },
+        ),
+      },
+    };
+    await open({ span: "year" }, garden);
+    const rows = card(name).getAllByRole("listitem");
+    expect(rows[0].textContent).toMatch(/^garden5 of 5 on \d+ days with it, 3 on the others$/);
+    expect(card(name).getByText(/^From \d+ days with a mood since/)).toBeTruthy();
+    await press("Tables");
+    expect(card(name).getAllByRole("row")[1].textContent).toMatch(/^garden53\d+$/);
+    await press("Month");
+    expect(screen.queryByRole("region", { name })).toBeNull();
+  });
+
+  it("has a table that says the same, and no card where nothing was logged", async () => {
+    await open({ span: "week", as: "table" }, moods);
+    const rows = card("Mood").getAllByRole("row");
+    expect(rows.map((r) => r.textContent)).toContain("Thu 5 Mar3 of 52");
+    cleanup();
+    await open({ span: "week" });
+    expect(screen.queryByRole("region", { name: "Mood" })).toBeNull();
   });
 });
