@@ -100,7 +100,8 @@ release remain the open post-v1 work.
     `ChatAccessCard` (PM asking what a chat may see) and `ChatAccessButton` ("PM data", by the message box),
     `mail/` (the Mail tab: the inboxes, the list, one mail, and filing it: `useFiling`, `FolderPick`, `SortRead`),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
-    the session that holds unsaved text; ProseMirror, loaded when a document is opened),
+    the session that holds unsaved text, which `drafts.ts` writes to disk as it is typed; ProseMirror,
+    loaded when a document is opened),
     `docView/` (a document with its formatting, in the reader: `useDocumentView` asks for it, one view per
     kind of file draws it, and `src/lib/docView.ts` has the shapes and checks every colour, link and picture
     a file names before it is used),

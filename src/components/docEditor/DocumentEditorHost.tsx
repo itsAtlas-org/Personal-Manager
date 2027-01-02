@@ -1,16 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The document editor's dialog, mounted once in App (#1135). It draws whatever `editDocument` or
-// `newDocument` (lib/docEditor/shown.ts) opened, and loads the editor itself only then. One Modal for
-// all three states, so focus goes back to what opened it whichever way it ends.
+// The document editor as a window over PM, mounted once in App (#1135), or as a page in the Documents tab
+// (#1137), whichever the person chose. Both draw whatever `editDocument` or `newDocument`
+// (lib/docEditor/shown.ts) opened, and load the editor itself only then. As a window it is one Modal for all
+// its states, so focus goes back to what opened it whichever way it ends.
 
-import { lazy, Suspense, useId, useRef } from "react";
+import { lazy, type ReactNode, type RefObject, Suspense, useEffect, useId, useRef } from "react";
 
 import {
   allowEditing,
   closeEditor,
   editingSignIn,
+  type EditorShown,
+  openOnItsOwn,
+  useEditorCalls,
+  useEditorPlace,
   useEditorShown,
 } from "../../lib/docEditor/shown";
 import { providerOf } from "../../lib/docEditor/keptEdit";
@@ -25,19 +30,17 @@ const DocumentEditor = lazy(() =>
   import("./DocumentEditor").then((m) => ({ default: m.DocumentEditor })),
 );
 
-export function DocumentEditorHost() {
-  const shown = useEditorShown();
+/** What there is to say or to edit, whichever of the two it is in. */
+function Inside({
+  shown,
+  titleId,
+  closeRef,
+}: {
+  shown: Exclude<EditorShown, { state: "closed" }>;
+  titleId: string;
+  closeRef: RefObject<(() => void) | null>;
+}): ReactNode {
   const { openReaderById } = useReader();
-  const titleId = useId();
-  // What Escape and a press outside do while the editor is up: it may have something to ask.
-  const close = useRef<(() => void) | null>(null);
-  if (shown.state === "closed") return null;
-  const small =
-    shown.state === "failed" ||
-    shown.state === "asking" ||
-    shown.state === "turning" ||
-    (shown.state === "opening" && (shown.waitingFor ?? shown.doing) != null);
-
   const waiting = (title: string, doing = say("Opening…")) => (
     <div className="p-5">
       <div className="flex items-start gap-3">
@@ -58,15 +61,7 @@ export function DocumentEditorHost() {
   );
 
   return (
-    <Modal
-      open
-      onClose={() => (close.current ?? closeEditor)()}
-      labelledBy={titleId}
-      widthClassName={small ? "max-w-[44rem]" : "max-w-[66rem]"}
-      heightClassName={small ? undefined : "h-full"}
-      overflowClassName="overflow-hidden"
-      className="flex flex-col"
-    >
+    <>
       {shown.state === "opening" && shown.waitingFor ? (
         <div className="p-5">
           <h1 id={titleId} className="truncate font-head text-lg font-semibold text-ink">
@@ -116,7 +111,20 @@ export function DocumentEditorHost() {
           <Callout className="mt-3" body="ink">
             <Refusal text={shown.message} />
           </Callout>
-          <div className="mt-5 flex justify-end">
+          {shown.draft && (
+            <p className="mt-3 max-w-prose text-sm text-ink2">
+              {say("What you typed in it and didn’t save is still here.")}
+            </p>
+          )}
+          <div className="mt-5 flex justify-end gap-2">
+            {shown.draft && (
+              <Button
+                variant="secondary"
+                onClick={() => void openOnItsOwn(shown.draft!, shown.title)}
+              >
+                {say("Open it as a new document")}
+              </Button>
+            )}
             <Button variant="tertiary" onClick={closeEditor}>
               {say("Close")}
             </Button>
@@ -128,11 +136,105 @@ export function DocumentEditorHost() {
             key={shown.session.key}
             session={shown.session}
             titleId={titleId}
-            closeRef={close}
+            closeRef={closeRef}
             onRead={openReaderById}
           />
         </Suspense>
       )}
+    </>
+  );
+}
+
+interface Tabs<V extends string> {
+  /** The tab that is open, and the way to another. */
+  view: V | "documents";
+  onView: (view: V | "documents") => void;
+}
+
+/** The window, over whatever is open. */
+export function DocumentEditorHost<V extends string>({ view, onView }: Tabs<V>) {
+  const shown = useEditorShown();
+  const place = useEditorPlace();
+  const titleId = useId();
+  // What Escape and a press outside do while the editor is up: it may have something to do first.
+  const close = useRef<(() => void) | null>(null);
+  useTheTab(view, onView);
+  if (shown.state === "closed" || place === "page") return null;
+  const small =
+    shown.state === "failed" ||
+    shown.state === "asking" ||
+    shown.state === "turning" ||
+    (shown.state === "opening" && (shown.waitingFor ?? shown.doing) != null);
+  return (
+    <Modal
+      open
+      onClose={() => (close.current ?? closeEditor)()}
+      labelledBy={titleId}
+      widthClassName={small ? "max-w-[44rem]" : "max-w-[66rem]"}
+      heightClassName={small ? undefined : "h-full"}
+      overflowClassName="overflow-hidden"
+      className="flex flex-col"
+    >
+      <Inside shown={shown} titleId={titleId} closeRef={close} />
     </Modal>
+  );
+}
+
+/** As a page it is in the Documents tab: opened from elsewhere, PM goes there, and back once the document is
+ *  closed. */
+function useTheTab<V extends string>(view: Tabs<V>["view"], onView: Tabs<V>["onView"]): void {
+  const page = useEditorPlace() === "page";
+  const open = useEditorShown().state !== "closed";
+  const calls = useEditorCalls();
+  const { closeReader } = useReader();
+  const from = useRef<Tabs<V>["view"] | null>(null);
+  const answered = useRef(calls);
+  useEffect(() => {
+    if (answered.current === calls) return;
+    answered.current = calls;
+    if (!page || !open) return;
+    closeReader();
+    if (view === "documents") return;
+    from.current = view;
+    onView("documents");
+  }, [calls, page, open, view, onView, closeReader]);
+  // Been to another tab with the document open, they are at home in Documents.
+  const was = useRef(view);
+  useEffect(() => {
+    if (was.current === "documents" && view !== "documents") from.current = null;
+    was.current = view;
+  }, [view]);
+  useEffect(() => {
+    if (open) return;
+    const back = from.current;
+    from.current = null;
+    // Gone on to another tab meanwhile, they stay there.
+    if (page && back && view === "documents") onView(back);
+  }, [open, page, view, onView]);
+}
+
+/** The page, over the list of documents, which stays as it was under it. */
+export function DocumentEditorPage({ children }: { children: ReactNode }) {
+  const shown = useEditorShown();
+  const page = useEditorPlace() === "page";
+  const titleId = useId();
+  const close = useRef<(() => void) | null>(null);
+  const editing = page && shown.state !== "closed";
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col" inert={editing}>
+        {children}
+      </div>
+      {editing && (
+        <section
+          aria-labelledby={titleId}
+          data-editor-page
+          tabIndex={-1}
+          className="absolute inset-0 z-10 flex flex-col overflow-hidden bg-bg outline-none"
+        >
+          <Inside shown={shown} titleId={titleId} closeRef={close} />
+        </section>
+      )}
+    </div>
   );
 }

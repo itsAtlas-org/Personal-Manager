@@ -221,6 +221,8 @@ import type {
   RouteEdited,
   RouteStatusResult,
   Document,
+  DocumentDraft,
+  DocumentDrafts,
   DocumentEdit,
   ConnectedChange,
   ConnectedOpen,
@@ -1423,6 +1425,19 @@ export const saveDocumentText = (
   text: string,
   title: string | null = null,
 ) => invoke<DocumentWrite>("save_document_text", { docId, baseHash, text, title });
+
+/** What was typed in the editor and not saved. */
+export const listDocumentDrafts = () => invoke<DocumentDrafts>("list_document_drafts");
+
+export const readDocumentDraft = (id: string) =>
+  invoke<DocumentDraft | null>("read_document_draft", { id });
+
+/** `store` is the one `listDocumentDrafts` named: nothing goes into another vault. */
+export const keepDocumentDraft = (store: string, draft: DocumentDraft) =>
+  invoke<void>("keep_document_draft", { store, draft });
+
+/** Saved, or thrown away by the person. */
+export const forgetDocumentDraft = (id: string) => invoke<void>("forget_document_draft", { id });
 
 /** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
  *  tags and importance). An empty `project` leaves it Unsorted, where PM proposes a filing. An empty

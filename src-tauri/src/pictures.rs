@@ -9,8 +9,9 @@
 //! vault moves or its key changes, and is in the readable export, where the address finds the file
 //! (INVARIANTS.md I-15).
 //!
-//! Only the texts say which pictures are used. One that no text in the vault has named for [`KEEP_UNUSED`] is
-//! removed ([`tidy`]); until then Undo, an older copy of a document or a paste still finds it.
+//! Only the texts say which pictures are used, those typed and not saved yet too (`document_drafts.rs`). One
+//! that none has named for [`KEEP_UNUSED`] is removed ([`tidy`]); until then Undo, an older copy of a document
+//! or a paste still finds it.
 //!
 //! PM never fetches a picture from an address. What is added comes from the clipboard or from a file somebody
 //! chose, and is kept only when its first bytes are those of a kind PM shows.
@@ -213,9 +214,17 @@ pub(crate) fn tidy(state: &AppState, now: DateTime<Utc>) -> Result<usize> {
     if unseen > 0 || pictures.is_empty() {
         return Ok(0);
     }
-    let Some(named) = named_in_the_vault(&vault, &cipher)? else {
+    // What was typed and not saved first: saved meanwhile, it is in the vault by the time that is read.
+    let typed = crate::document_drafts::texts(&*state.conn()?)?;
+    let Some(mut named) = named_in_the_vault(&vault, &cipher)? else {
         return Ok(0);
     };
+    named.extend(
+        typed
+            .iter()
+            .flat_map(|text| named_in(text))
+            .map(String::from),
+    );
     let there: BTreeSet<String> = pictures
         .iter()
         .filter_map(|file| file.path.file_name()?.to_str())

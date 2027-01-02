@@ -91,6 +91,7 @@ mod db;
 mod direct_models;
 mod direct_providers;
 mod doc_vectors;
+mod document_drafts;
 mod document_picks;
 mod document_shapes;
 mod drive;
@@ -3047,6 +3048,10 @@ pub fn run() {
             commands::document_edit_text,
             commands::save_document_text,
             commands::create_document,
+            commands::list_document_drafts,
+            commands::read_document_draft,
+            commands::keep_document_draft,
+            commands::forget_document_draft,
             #[cfg(debug_assertions)]
             commands::dev_apply_change_event,
             commands::list_documents,

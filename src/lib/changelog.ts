@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.533.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The document editor can fill the whole page, and PM keeps what you typed even if you close it without saving.",
+    ],
+  },
+  {
     version: "3.532.0-alpha",
     date: "2027-01-01",
     highlights: [

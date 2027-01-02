@@ -362,6 +362,10 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (
+        Left("what was typed in the document editor and not saved (I-43): the document itself is read"),
+        &["document_drafts"],
+    ),
+    (
         Left("the files of pictures in documents: names and two dates"),
         &["pictures"],
     ),

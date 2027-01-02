@@ -1642,6 +1642,37 @@ export type DocumentWrite =
     }
   | { status: "refused"; because: DocumentRefusal; message: string };
 
+/** What was typed in the document editor and not saved, as PM keeps it. */
+export interface DocumentDraft {
+  /** Random, and the editor's. */
+  id: string;
+  /** Null for a document of its own: a new one, or one whose document is gone. */
+  document_id: number | null;
+  /** As its box has it. `renamed`: that isn't what the document is called. */
+  title: string;
+  renamed: boolean;
+  /** Null: where the document is filed, wherever that is by now. "" for Unsorted. */
+  project: string | null;
+  /** `page`: the blocks of a Word file or a Google Doc, as JSON. */
+  form: "text" | "page";
+  /** Names the version it was typed on, as `base_hash` does. */
+  mark: string | null;
+  body: string;
+}
+
+export interface DocumentDraftListed {
+  id: string;
+  document_id: number | null;
+  title: string;
+  typed_at: string;
+}
+
+export interface DocumentDrafts {
+  /** Names the vault they are in. */
+  store: string;
+  drafts: DocumentDraftListed[];
+}
+
 /** A connected document for the editor, as it is where it lives. */
 export interface ConnectedOpened {
   kind: DocumentElsewhere["kind"];

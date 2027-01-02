@@ -35,6 +35,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
     ...ipc,
+    listDocumentDrafts: vi.fn(async () => ({ store: "here", drafts: [] })),
     duplicateSnapshot: vi.fn(async () => null),
     getPref: vi.fn(async () => null),
     setPref: vi.fn(async () => {}),

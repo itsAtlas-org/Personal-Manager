@@ -32,6 +32,7 @@
 //!   files as the copies above). PM's may be the last one there is.
 //! - **Never taken out:** what is only on this computer of an edited document, an edit that wasn't sent yet
 //!   (`document_edits`) and a version that lost to another (`document_versions` of `what = 'lost'`).
+//! - **Never taken out:** what was typed in the document editor and not saved (`document_drafts`).
 //! - **Never taken out:** the spend of a mod that has been uninstalled keeps the mod's id
 //!   (`usage_log.mod_id`, I-29), so the history still says what spent the money. That includes a
 //!   test mod's id once it has been uninstalled: nothing left says how it was installed.

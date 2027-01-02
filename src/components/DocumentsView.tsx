@@ -131,6 +131,7 @@ import {
   newDocument,
   useEditorShown,
 } from "../lib/docEditor/shown";
+import { UnsavedTexts } from "./docEditor/UnsavedTexts";
 import { showLinkFailure } from "../lib/linkFailure";
 import { isAnyDialogOpen } from "../lib/useDialogLayer";
 import {
@@ -1156,6 +1157,7 @@ export function DocumentsView({
 
       <div className="flex-1 overflow-y-auto">
         <div className="px-6 py-6">
+          <UnsavedTexts />
           {rebuildNeeded && !busy && status?.state !== "error" && (
             <Banner tone="info">
               <div className="flex items-center justify-between gap-3">
