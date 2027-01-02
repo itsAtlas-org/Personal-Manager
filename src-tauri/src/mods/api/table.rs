@@ -26,7 +26,8 @@
 //! `people.relationsChanged`). API 1.18 adds how the person walked, slept and trained (`health.read` and the event
 //! `health.changed`). API 1.21 adds that what a mod keeps was changed from another device (`storage.changed`), and API 1.22 the trips one mod of Atlas's leaves for
 //! another (`trips.set` and `trips.read`). API 1.23 adds the things of a mod that PM's assistant may suggest to
-//! change (`assistant.things.set` and the event `assistant.asked`).
+//! change (`assistant.things.set` and the event `assistant.asked`), and API 1.25 the person's
+//! own places (`places.read`, `places.done` and the event `places.changed`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -460,6 +461,15 @@ pub const ROWS: &[Row] = &[
         (1, 22),
         experimental_call("trips.read", "trips.read", Class::Read, Family::General),
     ),
+    // The person's own places, by name and position, and that the page shows none of them any more, as `people.done`.
+    since(
+        (1, 25),
+        experimental_call("places.read", "places.read", Class::Read, Family::General),
+    ),
+    since(
+        (1, 25),
+        experimental_call("places.done", "places.read", Class::Read, Family::General),
+    ),
     // Events. Each carries the same narrow shape as the call it matches, or ids only (events.rs).
     // A document that landed, as `documents.list`'s DTO with every field.
     event("documents.added", Some("documents.meta"), Class::Read),
@@ -579,6 +589,11 @@ pub const ROWS: &[Row] = &[
         (1, 23),
         experimental_event("assistant.asked", None, Class::Local),
     ),
+    // The person changed the list of their own places: the frame asks `places.read` again.
+    since(
+        (1, 25),
+        experimental_event("places.changed", Some("places.read"), Class::Read),
+    ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
 ];
@@ -620,7 +635,7 @@ mod tests {
     use crate::mods::api::permissions;
     use crate::mods::package::{
         BESIDE_HEALTH_READ, BESIDE_PEOPLE_PICK, BESIDE_PEOPLE_PLACES, BESIDE_PEOPLE_RELATIONS,
-        HEALTH_READ, PEOPLE_PICK, PEOPLE_PLACES, PEOPLE_RELATIONS,
+        BESIDE_PLACES_READ, HEALTH_READ, PEOPLE_PICK, PEOPLE_PLACES, PEOPLE_RELATIONS, PLACES_READ,
     };
     use crate::mods::policy::MOD_API_VERSION;
     use std::collections::BTreeSet;
@@ -693,7 +708,7 @@ mod tests {
     /// (`package::CONTRIBUTIONS_BESIDE_PEOPLE`), and so it is with `focus.panel.set` and Focus, and with `assistant.things.set` and PM's assistant. `map.tile` takes three whole numbers inside the
     /// world and asks one website for that square, so what it can carry is where on Earth, and no words;
     /// `ui.openMapData` opens PM's own window, and the name it is given of an area is dropped for a mod that
-    /// shows people. `people.done`, `map.layers` and `map.layersDone` take nothing; `map.layer.set` would hand a
+    /// shows people. `people.done`, `map.layers`, `map.layersDone`, `places.read` and `places.done` take nothing; `map.layer.set` would hand a
     /// place to another mod, and its permission is not on the short list. `ui.openPerson` hands PM a uid PM gave it, for PM's own tab.
     #[test]
     fn the_calls_beside_people_places_are_these() {
@@ -719,6 +734,8 @@ mod tests {
                 "map.tile",
                 "people.done",
                 "people.places",
+                "places.done",
+                "places.read",
                 "storage.get",
                 "storage.set",
                 "theme.get",
@@ -729,7 +746,32 @@ mod tests {
         );
         assert_eq!(
             BESIDE_PEOPLE_PLACES,
-            ["storage", "ui.tab", "map.tiles", "map.layers"]
+            [
+                "storage",
+                "ui.tab",
+                "map.tiles",
+                "map.layers",
+                "places.read"
+            ]
+        );
+    }
+
+    /// The same for a mod that knows the person's own places: no call that `people.places` doesn't open beside itself.
+    #[test]
+    fn the_calls_beside_places_read_are_those_beside_people_places() {
+        let reachable = |about: &str, beside: &[&str]| -> Vec<&str> {
+            ROWS.iter()
+                .filter(|r| r.kind == Kind::Call && r.removed.is_none())
+                .filter(|r| {
+                    r.permission
+                        .is_none_or(|p| p == about || beside.contains(&p))
+                })
+                .map(|r| r.name)
+                .collect()
+        };
+        assert_eq!(
+            reachable(PLACES_READ, BESIDE_PLACES_READ),
+            reachable(PEOPLE_PLACES, BESIDE_PEOPLE_PLACES)
         );
     }
 
@@ -975,21 +1017,25 @@ mod tests {
                     | "ui.pickDocumentText"
                     | "ui.pickPeople"
                     | "trips.set"
-                    | "trips.read" => (Family::General, Kind::Call),
+                    | "trips.read"
+                    | "places.read"
+                    | "places.done" => (Family::General, Kind::Call),
                     "bookings.picked"
                     | "documents.picked"
                     | "people.relationsChanged"
                     | "health.changed"
                     | "document.text"
                     | "people.picked"
-                    | "storage.changed" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the fifty-four"),
+                    | "storage.changed"
+                    | "places.changed" => (Family::General, Kind::Event),
+                    other => panic!("{other} is experimental but isn't one of the fifty-seven"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
                 // `ai.kept` with 1.10, a map's layers with 1.12, the picks of bookings and documents with 1.13, who
                 // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17, health with 1.18,
-                // the picks of people and of a document's text with 1.20, `storage.changed` with 1.21, trips with 1.22 and a mod's things for the assistant with 1.23; the others
+                // the picks of people and of a document's text with 1.20, `storage.changed` with 1.21, trips with 1.22 and a mod's things for the assistant with 1.23,
+                // the person's own places with 1.25; the others
                 // were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
@@ -1009,6 +1055,7 @@ mod tests {
                     (_, Some("health.read")) => (1, 18),
                     (_, Some("people.pick" | "documents.words")) => (1, 20),
                     (_, Some("trips.share" | "trips.read")) => (1, 22),
+                    (_, Some("places.read")) => (1, 25),
                     _ => (1, 0),
                 };
                 assert_eq!(row.added, came, "{}", row.name);
@@ -1023,7 +1070,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these fifty-four, in table order (the Developer tab lists them so).
+        // Exactly these fifty-seven, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -1063,6 +1110,8 @@ mod tests {
                 "ui.pickPeople",
                 "trips.set",
                 "trips.read",
+                "places.read",
+                "places.done",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
@@ -1080,7 +1129,8 @@ mod tests {
                 "document.text",
                 "people.picked",
                 "storage.changed",
-                "assistant.asked"
+                "assistant.asked",
+                "places.changed"
             ]
         );
     }

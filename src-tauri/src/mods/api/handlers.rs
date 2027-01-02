@@ -15,10 +15,10 @@ use serde_json::Value;
 use super::{
     ai, booking_calls, calendar_calls, doc_storage, document_calls, documents, embeddings,
     file_calls, focus_calls, health_calls, layer_calls, limits, link_calls, map_calls,
-    milestone_calls, net_fetch, note_calls, overlay_calls, people_pick_calls, pick_calls,
-    picture_calls, place_calls, project_calls, relation_calls, search_calls, storage, surface,
-    sync_calls, task_calls, thing_calls, trip_calls, voice_calls, Authorised, Host, ModError,
-    PageAction, Reply,
+    milestone_calls, net_fetch, note_calls, overlay_calls, own_place_calls, people_pick_calls,
+    pick_calls, picture_calls, place_calls, project_calls, relation_calls, search_calls, storage,
+    surface, sync_calls, task_calls, thing_calls, trip_calls, voice_calls, Authorised, Host,
+    ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +106,9 @@ pub enum Method {
     // When they were away and where, from one mod of Atlas's to another, API 1.22.
     TripsSet,
     TripsRead,
+    // The person's own places, API 1.25.
+    PlacesRead,
+    PlacesDone,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -113,7 +116,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 66] = [
+    pub const ALL: [Method; 68] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -180,6 +183,8 @@ impl Method {
         Self::HealthRead,
         Self::TripsSet,
         Self::TripsRead,
+        Self::PlacesRead,
+        Self::PlacesDone,
     ];
 
     pub fn name(self) -> &'static str {
@@ -250,6 +255,8 @@ impl Method {
             Self::HealthRead => "health.read",
             Self::TripsSet => "trips.set",
             Self::TripsRead => "trips.read",
+            Self::PlacesRead => "places.read",
+            Self::PlacesDone => "places.done",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -345,6 +352,9 @@ pub(super) async fn run<H: Host>(
         Method::HealthRead => health_calls::read(host, auth, args).await,
         Method::TripsSet => trip_calls::set(host, auth, args).await,
         Method::TripsRead => trip_calls::read(host, auth, args).await,
+        Method::PlacesRead => own_place_calls::read(host, auth, args).await,
+        // The same mark as the people's and the layers'.
+        Method::PlacesDone => place_calls::done(host, auth, args).await,
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

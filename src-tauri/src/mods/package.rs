@@ -66,8 +66,8 @@ pub const LICENCE: &str = "AGPL-3.0-or-later";
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
 /// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, 1.12's `map.share` and
 /// `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
-/// 1.15's `pictures.save`, 1.17's `files.save`, 1.18's `health.read`, 1.20's `people.pick` and `documents.words`, and
-/// 1.22's `trips.share` and `trips.read` (first party's too).
+/// 1.15's `pictures.save`, 1.17's `files.save`, 1.18's `health.read`, 1.20's `people.pick` and `documents.words`,
+/// 1.22's `trips.share` and `trips.read`, and 1.25's `places.read` (first party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
@@ -103,6 +103,7 @@ pub const PERMISSIONS: &[&str] = &[
     "documents.words",
     "trips.share",
     "trips.read",
+    "places.read",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -138,6 +139,7 @@ pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
     "documents.words",
     "trips.share",
     "trips.read",
+    "places.read",
 ];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
@@ -154,6 +156,10 @@ pub const HEALTH_READ: &str = "health.read";
 /// hand, one thing at a time, and still no way to pass it on.
 pub const PEOPLE_PICK: &str = "people.pick";
 
+/// Where the person's own places are: home, work and what else they gave a name (#1707, INVARIANTS.md I-60). The same
+/// holds: no way to pass it on.
+pub const PLACES_READ: &str = "places.read";
+
 /// To leave places of the person's for the map of another mod of Atlas's, and to read what was left.
 pub const MAP_SHARE: &str = "map.share";
 pub const MAP_LAYERS: &str = "map.layers";
@@ -166,7 +172,13 @@ pub const CALENDAR_PICK: &str = "calendar.pick";
 
 /// All a manifest that asks for [`PEOPLE_PLACES`] may ask for beside it. A list of what may, not of
 /// what may not: a permission added later is shut out until someone puts it here on purpose.
-pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles", "map.layers"];
+pub const BESIDE_PEOPLE_PLACES: &[&str] = &[
+    "storage",
+    "ui.tab",
+    "map.tiles",
+    "map.layers",
+    "places.read",
+];
 
 /// The same for [`PEOPLE_RELATIONS`]: what a mod needs to be a tab, and nothing else. Neither list names the
 /// other permission, so no one mod knows both where people live and who they are to each other.
@@ -185,6 +197,16 @@ pub const BESIDE_PEOPLE_PICK: &[&str] = &[
     "calendar.read",
     "ai",
     "documents.words",
+];
+
+/// The same for [`PLACES_READ`]: what a map needs, and nothing that takes it further. Of the two that bring more places
+/// to it, neither leaves any.
+pub const BESIDE_PLACES_READ: &[&str] = &[
+    "storage",
+    "ui.tab",
+    "map.tiles",
+    "map.layers",
+    "people.places",
 ];
 
 /// The permissions that say something about people, those in the address book or the person's own body, each with
@@ -206,6 +228,7 @@ pub const ABOUT_PEOPLE: &[AboutPeople] = &[
         BESIDE_PEOPLE_PICK,
         CONTRIBUTIONS_BESIDE_PEOPLE_PICK,
     ),
+    (PLACES_READ, BESIDE_PLACES_READ, CONTRIBUTIONS_BESIDE_PEOPLE),
 ];
 /// The permission, what may be asked for beside it, and the contributions that may stand beside it.
 pub type AboutPeople = (
@@ -3519,6 +3542,7 @@ pub(crate) mod tests {
             BESIDE_PEOPLE_RELATIONS
         );
         assert_eq!(list(&table["besideHealthRead"]), BESIDE_HEALTH_READ);
+        assert_eq!(list(&table["besidePlacesRead"]), BESIDE_PLACES_READ);
         assert_eq!(list(&table["besidePeoplePick"]), BESIDE_PEOPLE_PICK);
         assert_eq!(
             list(&table["contributionsBesidePeoplePick"]),
@@ -3592,7 +3616,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// `people.places`, `people.relations`, `health.read`, then `people.pick`, beside every other permission PM has, one at a time: the
+    /// `people.places`, `people.relations`, `health.read`, `places.read`, then `people.pick`, beside every other permission PM has, one at a time: the
     /// few that may stay, and a refusal for each of the rest. Then beside one PM doesn't have yet, asked of the rule itself
     /// (`parse_manifest` turns an unknown id away before it): what may stand there is a list, so a
     /// permission added later is shut out until someone adds it on purpose.
@@ -3603,9 +3627,10 @@ pub(crate) mod tests {
         let later = table["aLaterPermission"].as_str().unwrap();
         assert!(!PERMISSIONS.contains(&later), "PM has it now: name another");
         for (about, few) in [
-            (PEOPLE_PLACES, 4),
+            (PEOPLE_PLACES, 5),
             (PEOPLE_RELATIONS, 2),
             (HEALTH_READ, 3),
+            (PLACES_READ, 5),
             (PEOPLE_PICK, 5),
         ] {
             let mut stay = Vec::new();

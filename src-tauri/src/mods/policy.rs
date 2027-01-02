@@ -16,7 +16,7 @@ use super::package::{self, ApiRange, Manifest, Publisher};
 use super::store;
 
 /// The mod API this PM serves, `(major, minor)` (spec §1.5, "API versioning"). Separate from PM's
-/// own version; its public name is 1.24. An additive change bumps the minor, a breaking one the major.
+/// own version; its public name is 1.25. An additive change bumps the minor, a breaking one the major.
 /// 1.1 added `reduceMotion` to the theme, 1.2 the map (`map.status`, `map.tile`, `ui.openMapData` and
 /// `map.changed`), 1.3 the people on it (`people.places`, `people.done`, `ui.openPerson` and
 /// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`), 1.5 the panel on
@@ -40,8 +40,9 @@ use super::store;
 /// 1.21 word that what the mod keeps was changed from another device (`storage.changed`), 1.22 the
 /// trips that one mod of Atlas's leaves for another (`trips.set` and `trips.read`), 1.23 the things of a
 /// mod that PM's assistant may suggest to move or to pause (`assistant.things.set` and `assistant.asked`),
-/// 1.24 the moods beside the figures (`moods` in `health.read`'s answer).
-pub const MOD_API_VERSION: (u16, u16) = (1, 24);
+/// 1.24 the moods beside the figures (`moods` in `health.read`'s answer), 1.25 the person's own places
+/// (`places.read`, `places.done` and `places.changed`).
+pub const MOD_API_VERSION: (u16, u16) = (1, 25);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.
 pub const SHOW_PLACE_API: (u16, u16) = (1, 4);
@@ -606,7 +607,7 @@ mod tests {
         assert_eq!(api_fit(range((1, 0), (1, 9)), host, 2), ApiFit::Retired);
         assert!(ApiFit::Fits.runs() && ApiFit::OlderMajor.runs());
         assert!(!ApiFit::NeedsNewerPm.runs() && !ApiFit::Retired.runs());
-        // Today's PM: 1.24 serves 1.0 to 1.24, and refuses 1.25.
+        // Today's PM: 1.25 serves 1.0 to 1.25, and refuses 1.26.
         let today =
             |min, target| api_fit(range(min, target), MOD_API_VERSION, MOD_API_OLDEST_MAJOR);
         assert_eq!(today((1, 0), (1, 0)), ApiFit::Fits);
@@ -634,7 +635,8 @@ mod tests {
         assert_eq!(today((1, 22), (1, 22)), ApiFit::Fits);
         assert_eq!(today((1, 23), (1, 23)), ApiFit::Fits);
         assert_eq!(today((1, 24), (1, 24)), ApiFit::Fits);
-        assert_eq!(today((1, 25), (1, 25)), ApiFit::NeedsNewerPm);
+        assert_eq!(today((1, 25), (1, 25)), ApiFit::Fits);
+        assert_eq!(today((1, 26), (1, 26)), ApiFit::NeedsNewerPm);
         assert_eq!(today((0, 9), (0, 9)), ApiFit::Retired);
     }
 

@@ -120,6 +120,9 @@ mod note_tests;
 mod overlay_calls;
 #[cfg(test)]
 mod overlay_tests;
+mod own_place_calls;
+#[cfg(test)]
+mod own_place_tests;
 pub mod people_mark;
 mod people_pick_calls;
 #[cfg(test)]

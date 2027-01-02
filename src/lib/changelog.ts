@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.516.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Tell PM your home, your work and other places in the Teach tab, and see them on the World Map.",
+    ],
+  },
+  {
     version: "3.515.0-alpha",
     date: "2027-01-01",
     highlights: [

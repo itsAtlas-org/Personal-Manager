@@ -275,6 +275,10 @@ const TABLES: &[(Table, &[&str])] = &[
         &["saved_links"],
     ),
     (
+        Left("the person's own places, which the assistant may see only after a yes of its own (#1707, I-60)"),
+        &["own_places"],
+    ),
+    (
         Left("copies and edits of connected files, on their way to where the file lives"),
         &["file_copies", "document_edits", "document_versions"],
     ),

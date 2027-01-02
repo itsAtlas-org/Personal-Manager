@@ -62,7 +62,7 @@ describe("permissionWords", () => {
     // The promise is package.rs's list: what may stand beside it, with nothing on it that sends.
     const beside = /pub const BESIDE_PEOPLE_PLACES: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
     const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(may).toEqual(["storage", "ui.tab", "map.tiles", "map.layers"]);
+    expect(may).toEqual(["storage", "ui.tab", "map.tiles", "map.layers", "places.read"]);
     // Everything else is one line, an id that is a property of every object included.
     const noted = PERMISSION_IDS.filter((id) => permissionNote(id) !== null);
     expect(noted).toEqual([
@@ -82,6 +82,7 @@ describe("permissionWords", () => {
       "people.pick",
       "documents.words",
       "trips.share",
+      "places.read",
     ]);
     expect(permissionNote("constructor")).toBeNull();
   });
@@ -93,6 +94,13 @@ describe("permissionWords", () => {
     const beside = /pub const BESIDE_PEOPLE_RELATIONS: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
     const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     expect(may).toEqual(["storage", "ui.tab"]);
+  });
+
+  it("says more under places.read, and only what the package check holds to", () => {
+    expect(permissionNote("places.read")).toMatch(/no internet access of its own and no AI/);
+    const beside = /pub const BESIDE_PLACES_READ: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
+    const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(may).toEqual(["storage", "ui.tab", "map.tiles", "map.layers", "people.places"]);
   });
 
   it("says more under health.read, and only what the package check holds to", () => {

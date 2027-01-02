@@ -8088,3 +8088,27 @@ export interface AskedLine {
 
 /** What the page tells of a line in the Focus box; mirrors `asked::Step::from_page`. */
 export type AskedStep = "picked" | "yes" | "no" | "handed" | "failed";
+
+/** One of the person's own places (`your_places.rs`, #1707). Where it is stays in Rust. */
+export type OwnPlaceKind = "home" | "work" | "other";
+export type OwnPlaceExact = "spot" | "postcode" | "town";
+export interface OwnPlace {
+  id: number;
+  name: string;
+  kind: OwnPlaceKind;
+  exact: OwnPlaceExact;
+  /** In words, once the list of towns is here. */
+  town: string | null;
+  /** "you", or the id of the mod that offered it. */
+  source: string;
+  confirmed: boolean;
+}
+
+/** What PM found for the words of where a place is. */
+export type FoundPlace =
+  | { what: "here"; exact: OwnPlaceExact; town: string | null }
+  /** A list may say: of this country, or of the world's towns where that is empty. */
+  | { what: "needs"; country: string }
+  | { what: "unknown" }
+  /** A position with no town near it, and the exact spot isn't to be kept. */
+  | { what: "no_town" };

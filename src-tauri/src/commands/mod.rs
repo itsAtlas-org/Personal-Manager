@@ -103,6 +103,7 @@ mod web_search;
 mod whatsapp;
 mod windows;
 mod work_log;
+mod your_places;
 
 pub use adds_up::*;
 pub use app_language::*;
@@ -189,6 +190,7 @@ pub use web_search::*;
 pub use whatsapp::*;
 pub use windows::*;
 pub use work_log::*;
+pub use your_places::*;
 
 // `resolve_zone` is called from `flags`, `milestones` and `projects` as
 // `crate::commands::resolve_zone`, so `shared` is re-exported too — at `pub(crate)`, which is

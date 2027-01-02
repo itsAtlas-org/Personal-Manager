@@ -19,12 +19,14 @@ import {
   MapAnswerError,
   readLayers,
   readMapStatus,
+  readOwnPlaces,
   readPlacesPage,
   readShowPlace,
   type MapArea,
   type MapBounds,
   type MapStatus,
   type MapTile,
+  type OwnPlace,
   type Place,
   type PlaceKey,
   type PlacesPage,
@@ -126,7 +128,7 @@ export async function setStored(key: string, value: unknown): Promise<void> {
 // --- the map --------------------------------------------------------------------------------------
 
 export { TOWN_ZOOM, readShowPlace };
-export type { MapStatus, Place, PlaceKey, SharedLayer };
+export type { MapStatus, OwnPlace, Place, PlaceKey, SharedLayer };
 export type Bounds = MapBounds;
 export type Area = MapArea;
 export type TileId = TileAddress;
@@ -216,17 +218,30 @@ export async function mapLayers(): Promise<SharedLayer[]> {
   return read("map.layers", readLayers, reply);
 }
 
-/** Tell PM that this page shows neither anybody nor where the person was any more, so that it may stream streets
- *  again. PM has one mark for both, and takes this from whoever may show either. */
+/** The person's own places, from the list PM keeps. Their home is among them, so PM streams no closer than a town
+ *  from here on, as after `peoplePlaces`. */
+export async function ownPlaces(): Promise<OwnPlace[]> {
+  const reply = await ask((host) => host.call("places.read"));
+  return read("places.read", readOwnPlaces, reply);
+}
+
+/** Tell PM that this page shows neither anybody, nor where the person was, nor their places any more, so that it may
+ *  stream streets again. PM has one mark for all, and takes this from whoever may show any of them. */
 export async function nothingPrivate(): Promise<void> {
-  const read = (call: string, reply: unknown) => {
-    if (!isRecord(reply) || reply.done !== true) throw new PmAnswerError(call);
-  };
-  try {
-    read("people.done", await ask((host) => host.call("people.done")));
-  } catch (error) {
-    if (!(error instanceof PmError) || error.code !== CODE.permissionOff) throw error;
-    read("map.layersDone", await ask((host) => host.call("map.layersDone")));
+  const ways: [string, (host: ModHost) => Promise<unknown>][] = [
+    ["people.done", (host) => host.call("people.done")],
+    ["map.layersDone", (host) => host.call("map.layersDone")],
+    ["places.done", (host) => host.call("places.done")],
+  ];
+  for (const [n, [call, send]] of ways.entries()) {
+    try {
+      const reply = await ask(send);
+      if (!isRecord(reply) || reply.done !== true) throw new PmAnswerError(call);
+      return;
+    } catch (error) {
+      const isNotAllowed = error instanceof PmError && error.code === CODE.permissionOff;
+      if (!isNotAllowed || n === ways.length - 1) throw error;
+    }
   }
 }
 

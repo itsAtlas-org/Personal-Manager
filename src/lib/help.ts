@@ -819,6 +819,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Past their end date, so PM no longer uses them. Nothing is deleted: change or clear the date to bring one back.",
     ),
   },
+  "teach-places": {
+    title: say("Your places"),
+    body: say(
+      "Home, work and other places you gave a name. Add one by its address, its town or a position from a map. PM looks it up on this computer.",
+    ),
+  },
   "settings-sidebar-placement": {
     title: say("Sidebar tabs"),
     body: say(

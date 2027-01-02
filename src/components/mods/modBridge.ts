@@ -157,6 +157,7 @@ export const MOD_EVENTS = [
   "documents.picked",
   "people.relationsChanged",
   "health.changed",
+  "places.changed",
   "document.text",
   "people.picked",
   "storage.changed",

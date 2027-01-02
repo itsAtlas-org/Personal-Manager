@@ -3299,6 +3299,24 @@ const MIGRATIONS: &[&str] = &[
         name        TEXT NOT NULL
     );
     "#,
+    // v122: the person's own places (`your_places.rs`, #1707, I-60): home, work and what else they gave a name.
+    // Truth, and nowhere else. One new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE own_places (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL,
+        kind       TEXT NOT NULL CHECK (kind IN ('home', 'work', 'other')),
+        lat        REAL NOT NULL CHECK (lat BETWEEN -90 AND 90),
+        lon        REAL NOT NULL CHECK (lon BETWEEN -180 AND 180),
+        exact      TEXT NOT NULL CHECK (exact IN ('spot', 'postcode', 'town')),
+        source     TEXT NOT NULL,                    -- 'you', or the id of the mod that offered it
+        confirmed  INTEGER NOT NULL,                 -- 0 = PM noticed it, and the person hasn't said yes yet
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3425,6 +3443,7 @@ mod tests {
              DROP TABLE tracked_sources;
              DROP TABLE filing_answers;
              DROP TABLE saved_links;
+             DROP TABLE own_places;
              ALTER TABLE corrections DROP COLUMN model;
              ALTER TABLE document_proposals DROP COLUMN pipeline_version;
              ALTER TABLE document_proposals DROP COLUMN known_project;
@@ -3789,7 +3808,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 121,
+            version, 122,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3843,7 +3862,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118, the links a person saved v119, moods v120, moods entered in PM v121)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118, the links a person saved v119, moods v120, moods entered in PM v121, the person's own places v122)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7638,6 +7657,19 @@ mod tests {
         }
         assert_eq!(sql.matches("CREATE TABLE").count(), 2);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+    }
+
+    #[test]
+    fn the_own_places_step_only_adds_a_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE own_places"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "ALTER ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE ").count(), 1);
     }
 
     #[test]

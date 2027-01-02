@@ -51,6 +51,7 @@ import {
   BESIDE_PEOPLE_RELATIONS,
   BESIDE_HEALTH_READ,
   BESIDE_PEOPLE_PICK,
+  BESIDE_PLACES_READ,
   CONTRIBUTIONS_BESIDE_PEOPLE,
   CONTRIBUTIONS_BESIDE_PEOPLE_PICK,
   FIRST_PARTY_PERMISSIONS,
@@ -98,6 +99,8 @@ const packageRs = (perms = PERMISSIONS, over = {}) =>
   rustList("BESIDE_HEALTH_READ", over.besideHealth ?? BESIDE_HEALTH_READ) +
   `pub const PEOPLE_PICK: &str = "${over.peoplePick ?? "people.pick"}";\n` +
   rustList("BESIDE_PEOPLE_PICK", over.besidePick ?? BESIDE_PEOPLE_PICK) +
+  `pub const PLACES_READ: &str = "${over.placesRead ?? "places.read"}";\n` +
+  rustList("BESIDE_PLACES_READ", over.besidePlacesRead ?? BESIDE_PLACES_READ) +
   rustList("CONTRIBUTIONS_BESIDE_PEOPLE", over.contributions ?? CONTRIBUTIONS_BESIDE_PEOPLE) +
   rustList(
     "CONTRIBUTIONS_BESIDE_PEOPLE_PICK",
@@ -360,6 +363,8 @@ describe("the manifest", () => {
       ["BESIDE_HEALTH_READ", { besideHealth: ["storage"] }],
       ["PEOPLE_PICK", { peoplePick: "people.choose" }],
       ["BESIDE_PEOPLE_PICK", { besidePick: ["storage"] }],
+      ["PLACES_READ", { placesRead: "places.all" }],
+      ["BESIDE_PLACES_READ", { besidePlacesRead: ["storage"] }],
       ["CONTRIBUTIONS_BESIDE_PEOPLE", { contributions: ["nav.tab"] }],
       ["CONTRIBUTIONS_BESIDE_PEOPLE_PICK", { contributionsPick: ["nav.tab"] }],
     ]) {
@@ -610,9 +615,11 @@ describe("rustConstants", () => {
     expect(c.besideHealthRead).toEqual(BESIDE_HEALTH_READ);
     expect(c.peoplePick).toBe("people.pick");
     expect(c.besidePeoplePick).toEqual(BESIDE_PEOPLE_PICK);
+    expect(c.placesRead).toBe("places.read");
+    expect(c.besidePlacesRead).toEqual(BESIDE_PLACES_READ);
     expect(c.contributionsBesidePeople).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE);
     expect(c.contributionsBesidePeoplePick).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE_PICK);
-    expect(c.api).toEqual([1, 24]);
+    expect(c.api).toEqual([1, 25]);
   });
 
   it("throws, loudly, when a constant is renamed", () => {
@@ -638,6 +645,8 @@ describe("rustConstants", () => {
       "BESIDE_HEALTH_READ",
       "PEOPLE_PICK",
       "BESIDE_PEOPLE_PICK",
+      "PLACES_READ",
+      "BESIDE_PLACES_READ",
       "CONTRIBUTIONS_BESIDE_PEOPLE",
       "CONTRIBUTIONS_BESIDE_PEOPLE_PICK",
     ]) {

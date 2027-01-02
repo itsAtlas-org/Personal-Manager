@@ -36,6 +36,7 @@
 //! search with a contact's name in it ([`name_check`], by `web_decide.rs` alone).
 
 pub mod address_format;
+pub mod address_text;
 pub mod at_meeting;
 pub mod birthdays;
 pub mod card;
