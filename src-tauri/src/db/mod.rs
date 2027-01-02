@@ -275,12 +275,15 @@ pub fn set_retrieval_k(conn: &Connection, k: usize) -> Result<()> {
 }
 
 /// The confidence-gate DEFAULT threshold — the minimum top-rerank score for PM to treat retrieved
-/// sources as authoritative. Calibrated on a full vault (2026-07-18): a clean gap separates genuinely-
-/// grounded answers (top rerank score ~ -6 and up) from no-source junk (~ -11), and this sits in it.
-/// Applied when the setting is ABSENT, so the gate is ON by default for every vault; a below-threshold
-/// top score makes PM hedge instead of fabricating around a weak match. A dev can override the value or
-/// disable the gate entirely (see the control in Developer mode); nothing else exposes it.
-pub const DEFAULT_CONFIDENCE_THRESHOLD: f32 = -8.5;
+/// sources as authoritative: the line of the reranker this vault searches with
+/// ([`crate::registry::weak_below`]). Applied when the setting is ABSENT, so the gate is ON by default
+/// for every vault; a below-threshold top score makes PM hedge instead of fabricating around a weak
+/// match. A dev can override the value or disable the gate entirely (see the control in Developer
+/// mode); nothing else exposes it.
+pub fn default_confidence_threshold(conn: &Connection) -> f32 {
+    let embedder = selected_embedder(conn).unwrap_or_else(|_| crate::registry::active_embedder());
+    crate::registry::weak_below(&crate::registry::reranker_for(&embedder))
+}
 
 /// The stored sentinel that DISABLES the gate — deliberately distinct from an absent row, which means
 /// "use the default". Written by the Developer-mode control when the gate is toggled off.
@@ -290,11 +293,11 @@ const CONFIDENCE_GATE_OFF: &str = "off";
 const RETRIEVAL_CONFIDENCE_THRESHOLD_KEY: &str = "retrieval_confidence_threshold";
 
 /// The EFFECTIVE confidence-gate threshold, or `None` when the gate is disabled. Resolution:
-/// - absent -> `Some(DEFAULT_CONFIDENCE_THRESHOLD)` — the gate is ON by default;
+/// - absent -> [`default_confidence_threshold`] — the gate is ON by default;
 /// - the `"off"` sentinel -> `None` — a dev has explicitly disabled it;
 /// - a finite number -> `Some(n)` — a dev override;
-/// - anything else (garbage / non-finite) -> `Some(DEFAULT_CONFIDENCE_THRESHOLD)` — never silently drop
-///   the safety gate.
+/// - anything else (garbage / non-finite) -> [`default_confidence_threshold`] — never silently drop the
+///   safety gate.
 ///
 /// When it returns a value, a retrieval whose TOP rerank score falls below it swaps in the
 /// low-confidence grounding instruction so PM hedges instead of grounding on a weak match. Query-time
@@ -305,13 +308,13 @@ pub fn retrieval_confidence_threshold(conn: &Connection) -> Option<f32> {
         .ok()
         .flatten()
     {
-        None => Some(DEFAULT_CONFIDENCE_THRESHOLD),
+        None => Some(default_confidence_threshold(conn)),
         Some(v) if v.as_str() == CONFIDENCE_GATE_OFF => None,
         Some(v) => Some(
             v.parse::<f32>()
                 .ok()
                 .filter(|t| t.is_finite())
-                .unwrap_or(DEFAULT_CONFIDENCE_THRESHOLD),
+                .unwrap_or_else(|| default_confidence_threshold(conn)),
         ),
     }
 }
@@ -440,6 +443,10 @@ pub fn open(path: &Path, key: &str) -> Result<Connection> {
     migrations::run(&conn)?;
     apply_wipe_on_delete(&conn, get_bool(&conn, WIPE_ON_DELETE_KEY, true)?)?;
     crate::marks::start(&conn)?;
+    // What couldn't be moved waits for the next time: it is no reason not to open the store.
+    if let Err(e) = crate::assistant::memories::move_waiting(&conn) {
+        eprintln!("PM: couldn't ask about what waited in preferences: {e}");
+    }
     Ok(conn)
 }
 
@@ -695,6 +702,39 @@ pub(crate) fn empty_wal(conn: &Connection, quitting: bool) -> Result<()> {
     Ok(())
 }
 
+/// Take every deleted word out of both indexes of words now, whole, whatever "Wipe deleted data" says and
+/// however lately that was done.
+pub(crate) fn merge_deleted_words_away(conn: &Connection) -> Result<()> {
+    sweep_again(conn)?;
+    set_setting(conn, WORDS_DUE_KEY, "new")?;
+    while merge_step(conn, false, false)? {}
+    Ok(())
+}
+
+/// Write the store at `from` over the open one, page by page, both under `key`. `conn` stays open and has its
+/// contents from then on, and the file is as long as that one. In one transaction: if it fails, or PM stops,
+/// there is the old one.
+pub(crate) fn put_in_place(conn: &mut Connection, from: &Path, key: &str) -> Result<()> {
+    use rusqlite::backup::{Backup, StepResult};
+    let from = open_to_look(from, key)?;
+    {
+        let copy = Backup::new(&from, conn)?;
+        loop {
+            match copy.step(4096)? {
+                StepResult::Done => break,
+                StepResult::More => {}
+                _ => {
+                    return Err(Error::Other(
+                        "the database is in use by another program".into(),
+                    ))
+                }
+            }
+        }
+    }
+    // Until then the old pages are still in the file.
+    empty_wal(conn, true)
+}
+
 /// Test-only: a keyed store with NO migrations run, at whatever `user_version` the file carries, for
 /// tests outside this module that must build or inspect an old (or newer) store without migrating it.
 #[cfg(test)]
@@ -717,10 +757,18 @@ pub(crate) fn open_at_version(path: &Path, key: &str, n: usize) -> Result<Connec
 #[cfg(test)]
 pub(crate) fn plant_a_word_a_merge_keeps(conn: &Connection) -> String {
     let word = "qzvxwkjhgfdsmnbp";
+    // Out of the way of what is there, and of what comes next.
+    let last: i64 = conn
+        .query_row(
+            "SELECT coalesce(max(rowid) + 1000, 0) FROM chunks_fts",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     let add = |rowid: i64, text: &str| {
         conn.execute(
             "INSERT INTO chunks_fts(rowid, content) VALUES (?1, ?2)",
-            rusqlite::params![rowid, text],
+            rusqlite::params![last + rowid, text],
         )
         .unwrap();
     };
@@ -739,7 +787,7 @@ pub(crate) fn plant_a_word_a_merge_keeps(conn: &Connection) -> String {
     add(3, "one");
     conn.execute(merge, []).unwrap();
     add(4, &words(100..300));
-    conn.execute("DELETE FROM chunks_fts WHERE rowid = 1", [])
+    conn.execute("DELETE FROM chunks_fts WHERE rowid = ?1", [last + 1])
         .unwrap();
     word.to_string()
 }
@@ -1210,15 +1258,15 @@ mod tests {
         let path = dir.path().join("gate.sqlite");
         let conn = open(&path, KEY).unwrap();
 
-        // Unset ⇒ the gate is ON at the calibrated default, so every vault is protected out of the box.
-        assert_eq!(
-            retrieval_confidence_threshold(&conn),
-            Some(DEFAULT_CONFIDENCE_THRESHOLD)
-        );
+        // Unset ⇒ the gate is ON at the line of the reranker in use, so every vault is protected out
+        // of the box.
+        assert_eq!(retrieval_confidence_threshold(&conn), Some(-8.5));
+        set_selected_embedder(&conn, "intfloat/multilingual-e5-large").unwrap();
+        assert_eq!(retrieval_confidence_threshold(&conn), Some(-6.0));
 
         // A dev override round-trips.
-        set_retrieval_confidence_threshold(&conn, Some(-6.0)).unwrap();
-        assert_eq!(retrieval_confidence_threshold(&conn), Some(-6.0));
+        set_retrieval_confidence_threshold(&conn, Some(-7.0)).unwrap();
+        assert_eq!(retrieval_confidence_threshold(&conn), Some(-7.0));
 
         // Disabling writes the "off" sentinel (NOT a delete), which resolves to None — a state distinct
         // from "absent", so it survives and does NOT fall back to the default.
@@ -1240,7 +1288,7 @@ mod tests {
         set_setting(&conn, RETRIEVAL_CONFIDENCE_THRESHOLD_KEY, "not-a-number").unwrap();
         assert_eq!(
             retrieval_confidence_threshold(&conn),
-            Some(DEFAULT_CONFIDENCE_THRESHOLD)
+            Some(default_confidence_threshold(&conn))
         );
     }
 
@@ -1671,7 +1719,10 @@ mod tests {
             "DROP INDEX idx_documents_version_key; \
              DROP INDEX idx_documents_replaced_by; \
              ALTER TABLE documents DROP COLUMN version_key; \
+             ALTER TABLE documents DROP COLUMN read_by; \
+             DROP TABLE looks_without_text; \
              ALTER TABLE documents DROP COLUMN replaced_by; \
+             ALTER TABLE documents DROP COLUMN written_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
              DROP TABLE mail_tidying_mails; \
@@ -1679,14 +1730,31 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE link_asks; \
+             DROP TABLE link_kinds; \
+             DROP TABLE link_peers; \
+             DROP TABLE link_me; \
+             DROP TABLE sync_clashes; \
+             DROP TABLE sync_aliases; \
              DROP INDEX idx_mail_messages_with; \
              DROP TABLE person_photos; \
              DROP TABLE person_merges; \
              DROP TABLE task_people; \
              DROP TABLE health_files; \
+             DROP TABLE tracked_rows; \
+             DROP TABLE tracked_sources; \
+             DROP TABLE filing_answers; \
+             DROP TABLE saved_links; \
+             DROP TABLE own_places; \
+             ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
+             DROP TABLE mood_entries; \
+             DROP TABLE mood_names; \
+             DROP TABLE mood_groups; \
+             DROP TABLE mood_activities; \
+             DROP TABLE mood_words; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \
              DROP TABLE health_sources; \
@@ -1725,6 +1793,7 @@ mod tests {
              DROP TABLE mod_secrets; \
              DROP TABLE mod_overlay; \
              DROP TABLE mod_focus_lines; \
+             DROP TABLE mod_things; \
              DROP TABLE focus_shown; \
              DROP TABLE entry_filings; \
              DROP TABLE work_names; \
@@ -1768,6 +1837,7 @@ mod tests {
              ALTER TABLE projects DROP COLUMN last_touched; \
              ALTER TABLE projects DROP COLUMN importance; \
              ALTER TABLE projects DROP COLUMN archived_at; \
+             DROP INDEX idx_calendar_events_special; \
              DROP INDEX idx_calendar_events_uid; \
              DROP INDEX idx_calendar_events_entity; \
              ALTER TABLE calendar_events DROP COLUMN kind_override; \
@@ -1796,6 +1866,8 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN event_label_id; \
              ALTER TABLE calendar_events DROP COLUMN start_zone; \
              ALTER TABLE calendar_events DROP COLUMN end_zone; \
+             ALTER TABLE calendar_events DROP COLUMN dial_in; \
+             ALTER TABLE calendar_events DROP COLUMN special_date; \
              DROP TABLE icloud_calendar_objects; \
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
@@ -1836,7 +1908,7 @@ mod tests {
              ALTER TABLE documents DROP COLUMN entity_id; \
              ALTER TABLE projects  DROP COLUMN entity_id; \
              ALTER TABLE usage_log DROP COLUMN cost_usd; \
-             DROP TABLE chunk_words; DROP TABLE document_texts; \
+             DROP TABLE chunk_words; DROP TABLE document_texts; DROP TABLE pictures; DROP TABLE document_links; \
              PRAGMA user_version = 9;",
         )
         .unwrap();
@@ -1965,7 +2037,10 @@ mod tests {
             "DROP INDEX idx_documents_version_key; \
              DROP INDEX idx_documents_replaced_by; \
              ALTER TABLE documents DROP COLUMN version_key; \
+             ALTER TABLE documents DROP COLUMN read_by; \
+             DROP TABLE looks_without_text; \
              ALTER TABLE documents DROP COLUMN replaced_by; \
+             ALTER TABLE documents DROP COLUMN written_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
              DROP TABLE mail_tidying_mails; \
@@ -1973,14 +2048,31 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE link_asks; \
+             DROP TABLE link_kinds; \
+             DROP TABLE link_peers; \
+             DROP TABLE link_me; \
+             DROP TABLE sync_clashes; \
+             DROP TABLE sync_aliases; \
              DROP INDEX idx_mail_messages_with; \
              DROP TABLE person_photos; \
              DROP TABLE person_merges; \
              DROP TABLE task_people; \
              DROP TABLE health_files; \
+             DROP TABLE tracked_rows; \
+             DROP TABLE tracked_sources; \
+             DROP TABLE filing_answers; \
+             DROP TABLE saved_links; \
+             DROP TABLE own_places; \
+             ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
+             DROP TABLE mood_entries; \
+             DROP TABLE mood_names; \
+             DROP TABLE mood_groups; \
+             DROP TABLE mood_activities; \
+             DROP TABLE mood_words; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \
              DROP TABLE health_sources; \
@@ -2019,6 +2111,7 @@ mod tests {
              DROP TABLE mod_secrets; \
              DROP TABLE mod_overlay; \
              DROP TABLE mod_focus_lines; \
+             DROP TABLE mod_things; \
              DROP TABLE focus_shown; \
              DROP TABLE entry_filings; \
              DROP TABLE work_names; \
@@ -2062,6 +2155,7 @@ mod tests {
              ALTER TABLE projects DROP COLUMN last_touched; \
              ALTER TABLE projects DROP COLUMN importance; \
              ALTER TABLE projects DROP COLUMN archived_at; \
+             DROP INDEX idx_calendar_events_special; \
              DROP INDEX idx_calendar_events_uid; \
              DROP INDEX idx_calendar_events_entity; \
              ALTER TABLE calendar_events DROP COLUMN kind_override; \
@@ -2090,6 +2184,8 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN event_label_id; \
              ALTER TABLE calendar_events DROP COLUMN start_zone; \
              ALTER TABLE calendar_events DROP COLUMN end_zone; \
+             ALTER TABLE calendar_events DROP COLUMN dial_in; \
+             ALTER TABLE calendar_events DROP COLUMN special_date; \
              DROP TABLE icloud_calendar_objects; \
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
@@ -2127,7 +2223,7 @@ mod tests {
              ALTER TABLE entities DROP COLUMN confidence; \
              ALTER TABLE entities DROP COLUMN user_confirmed; \
              ALTER TABLE usage_log DROP COLUMN cost_usd; \
-             DROP TABLE chunk_words; DROP TABLE document_texts; \
+             DROP TABLE chunk_words; DROP TABLE document_texts; DROP TABLE pictures; DROP TABLE document_links; \
              PRAGMA user_version = 10;",
         )
         .unwrap();

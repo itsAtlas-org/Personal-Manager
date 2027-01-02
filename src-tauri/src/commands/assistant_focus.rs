@@ -37,12 +37,13 @@ use crate::own_record::asked::{self, Step};
 use crate::preferences::{self, PrefContext};
 use crate::retrieval::{Citation, RetrievedChunk};
 use crate::secret::Secret;
+use crate::speech::tone::{without_tones, Piece, Tones};
 use crate::speech::Speech;
-use crate::{chat, db, tags, AppState};
+use crate::{chat, tags, AppState};
 
 use super::assistant_changes::require_changes_window;
 use super::assistant_lookup::LookingUp;
-use super::conversations::{retrieve_grounding, web_sources, went_before, Connected};
+use super::conversations::{gate_line, retrieve_grounding, web_sources, went_before, Connected};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
 use super::web_search::plain_words;
@@ -171,19 +172,20 @@ pub async fn focus_talk(window: tauri::Window) -> Result<Talk> {
 }
 
 /// Answer one line, streaming the words as they come. `None` when the person stopped it: nothing is kept
-/// then. `aloud`: it was said in a talk with PM, which reads the answer to them.
+/// then. `aloud`: it was said in a talk with PM, which reads the answer to them, in the tones that come with
+/// the words.
 #[tauri::command]
 pub async fn ask_in_focus(
     window: tauri::Window,
     text: String,
     aloud: bool,
-    on_words: Channel<String>,
+    on_words: Channel<Piece>,
 ) -> Result<Option<Exchange>> {
     require_changes_window(&window)?;
     let app = window.app_handle().clone();
     let typed = focus::typed(&text)?;
-    let say = |words: &str| {
-        let _ = on_words.send(words.to_owned());
+    let say = |piece: Piece| {
+        let _ = on_words.send(piece);
     };
     let how = How {
         web: None,
@@ -224,7 +226,7 @@ struct Read {
     watched: Option<Gathered>,
     earlier: Vec<Exchange>,
     profile: Option<String>,
-    threshold: Option<f32>,
+    threshold: f32,
     /// The chats that looked something up for this box.
     web_chats: BTreeSet<i64>,
     /// The chats whose words stay out of this one.
@@ -245,6 +247,7 @@ struct Looked {
 struct May {
     mail: bool,
     health: bool,
+    moods: bool,
 }
 
 /// Whether an Ollama says that it hands this model on to its cloud, or to another computer. A server that doesn't
@@ -307,6 +310,7 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
 
     let (pinned, before, about_health, yes) = {
         let conn = state.conn()?;
+        let yes = HealthYes::read(&conn, &device)?;
         if !Switches::read(&conn, &device)?.on {
             return Err(Error::Other(
                 "The assistant is off on this computer. Turn it on in Settings, under Assistant."
@@ -320,8 +324,8 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
         (
             tags::resolve_mentions(&conn, &tags::parse_mentions(typed))?,
             went_before(&conn, others.map(|e| e.question.as_str()), None)?,
-            focus::is_about_health(typed, &earlier, today),
-            HealthYes::read(&conn, &device)?,
+            focus::is_about_health(typed, &earlier, today, yes.moods),
+            yes,
         )
     };
     let about_health = about_health && what_for.lets_health(&yes);
@@ -333,6 +337,7 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
     let may = May {
         mail: !matches!(what_for, Use::Web),
         health,
+        moods: health && yes.moods,
     };
     let files = retrieve_grounding(
         app,
@@ -434,7 +439,7 @@ pub(super) async fn answer(
     app: &AppHandle,
     typed: &str,
     how: How<'_>,
-    say: &(impl Fn(&str) + Send + Sync),
+    say: &(impl Fn(Piece) + Send + Sync),
 ) -> Result<Exchange> {
     let How {
         web,
@@ -443,7 +448,9 @@ pub(super) async fn answer(
     } = how;
     let state = app.state::<AppState>();
     let speech = app.state::<Speech>();
-    let voice = aloud.then(|| speech.aloud().by.company()).flatten();
+    let voice = aloud.then(|| speech.aloud());
+    let tone = voice.as_ref().is_some_and(|v| v.takes_tone());
+    let voice = voice.and_then(|v| v.by.company());
     let Looked { plan, read, chunks } = look(app, typed, Use::Answer { voice }).await?;
     let health = read.health;
     let mut turn = Turn {
@@ -452,19 +459,24 @@ pub(super) async fn answer(
         profile: read.profile.as_deref(),
         web: web.map(|(text, _)| text),
         aloud,
+        tone,
     };
     let room: Room = turn.room(llm_gateway::prompt_ceiling_for(app, &plan));
     let (beside, tokens) = focus::beside(read.plan, read.watched, focus::passages(&chunks));
     let part = read.found.cited(beside, tokens, room);
     let messages = turn.messages(&part.text);
+    // All it was given to read: a word in brackets that stands there is a quotation, and no tone.
+    let given = messages.last().map_or("", |m| m.content.as_str());
 
+    let mut tones = Tones::new(given);
     let LlmOutcome { completion, meta } =
-        llm_gateway::stream_chat(app, &plan, &messages, None, false, |delta| {
-            if let ChatDelta::Answer(words) = delta {
-                say(words);
-            }
+        llm_gateway::stream_chat(app, &plan, &messages, None, false, |delta| match delta {
+            ChatDelta::Answer(words) if tone => tones.take(words, &mut |piece| say(piece)),
+            ChatDelta::Answer(words) => say(Piece::words(words)),
+            _ => {}
         })
         .await?;
+    tones.end(&mut |piece| say(piece));
 
     let model = completion
         .model
@@ -475,7 +487,11 @@ pub(super) async fn answer(
     let _hold = state.hold_vault_async().await?;
     let conn = state.conn()?;
     log_usage(&conn, "background", Some(&model), &completion.usage, &meta);
-    let written = completion.text.trim();
+    let written = match tone {
+        true => without_tones(&completion.text, given),
+        false => completion.text.clone(),
+    };
+    let written = written.trim();
     if written.is_empty() || completion.usage.refused {
         return Err(Error::Other(format!(
             "The assistant's reply can't be used: {}.",
@@ -530,6 +546,7 @@ fn read(
         contacts: switches.contacts,
         mail: may.mail,
         health: may.health,
+        moods: may.moods,
     };
     let today = daily::plan_day(now, zone, daily::choices(&conn)?.hour).to_string();
     Ok(Read {
@@ -538,7 +555,7 @@ fn read(
         watched: watch_lines::section(&conn, typed, before, now, zone)?,
         earlier,
         profile: preferences::preferences_preamble(&conn, PrefContext::global())?,
-        threshold: db::retrieval_confidence_threshold(&conn),
+        threshold: gate_line(&conn),
         web_chats: lookup::all(&conn)?,
         health: may.health,
         told_of_mail: match may.mail {
@@ -699,6 +716,7 @@ mod tests {
         };
         let yes = |on: bool, companies: &[Company]| HealthYes {
             on,
+            moods: false,
             companies: companies.to_vec(),
         };
         let goes = |model: &str, about: bool, yes: &HealthYes| {
@@ -721,6 +739,7 @@ mod tests {
         use crate::assistant::health_yes::Company;
         let yes = |on: bool, companies: &[Company]| HealthYes {
             on,
+            moods: false,
             companies: companies.to_vec(),
         };
         let by = |voice: Option<CloudProvider>| Use::Answer { voice };

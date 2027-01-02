@@ -13,6 +13,7 @@
 
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
+import { pictureIn } from "../pictures";
 import { docSchema as S, MARK_OF, type RawKind } from "./schema";
 import { endOf, markdownTree, startOf, type MdNode } from "./tree";
 
@@ -279,9 +280,13 @@ function inlineNodes(
         } else rawNodes(n, "ref", at, marks, out);
         break;
       }
-      case "image":
-        rawNodes(n, "image", at, marks, out);
+      case "image": {
+        const md = at.text.slice(startOf(n), endOf(n));
+        const picture = pictureIn(at.cell ? md.replace(/\\\|/g, "|") : md);
+        if (picture) out.push(S.nodes.picture.create(picture, null, marks));
+        else rawNodes(n, "image", at, marks, out);
         break;
+      }
       case "footnoteReference":
         rawNodes(n, "note", at, marks, out);
         break;

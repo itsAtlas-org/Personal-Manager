@@ -15,6 +15,12 @@ manifest := "src-tauri/Cargo.toml"
 # The sealed-frame regression app (Mods spec §1.4): its own crate and lock, never built into PM. Only
 # formatting is gated here; .github/workflows/sealed-frame.yml builds and runs it on three OSes.
 sealed_frame := "tests/sealed-frame/src-tauri/Cargo.toml"
+# The connection to a linked device: its own crate and lock, without PM in it. Its tests run two devices and a
+# relay on this computer.
+link := "link/Cargo.toml"
+
+# Whether a voice is the one this device has learned: its own crate and lock, without PM in it.
+voiceprint := "voiceprint/Cargo.toml"
 
 # Default: show the recipe list.
 default:
@@ -42,6 +48,8 @@ fmt:
     npx eslint . --fix || true
     cargo fmt --manifest-path {{manifest}}
     cargo fmt --manifest-path {{sealed_frame}}
+    cargo fmt --manifest-path {{link}}
+    cargo fmt --manifest-path {{voiceprint}}
     ruff check --fix sidecar
     ruff format sidecar
 
@@ -134,6 +142,12 @@ build-fixture:
 fetch-python:
     node scripts/fetch-python.mjs
 
+# How often PM's search finds the right passage, in four languages (#1708). By hand, never in `check`: it
+# downloads the search models and takes its time. tests/search-bench/README.md says how to use it.
+[positional-arguments]
+search-bench *args:
+    node scripts/search-bench.mjs "$@"
+
 # Refresh the curated local-model catalog (#296) from Hugging Face into
 # src-tauri/local_models.json. Dev-only + network-bound, so deliberately NOT part of
 # `check` (it must never make the PR gate flaky). Uses the @huggingface/gguf
@@ -153,15 +167,21 @@ generate-local-catalog:
 cargo-fmt:
     cargo fmt --check --manifest-path {{manifest}}
     cargo fmt --check --manifest-path {{sealed_frame}}
+    cargo fmt --check --manifest-path {{link}}
+    cargo fmt --check --manifest-path {{voiceprint}}
 
 clippy: fetch-python
     cargo clippy --all-targets --all-features --manifest-path {{manifest}} -- -D warnings
+    cargo clippy --all-targets --all-features --target-dir src-tauri/target/link --manifest-path {{link}} -- -D warnings
+    cargo clippy --all-targets --target-dir src-tauri/target/voiceprint --manifest-path {{voiceprint}} -- -D warnings
 
 cargo-check: fetch-python
     cargo check --all-targets --tests --manifest-path {{manifest}}
 
 rust-test: fetch-python
     cargo test --manifest-path {{manifest}}
+    cargo test --features trial --target-dir src-tauri/target/link --manifest-path {{link}}
+    cargo test --target-dir src-tauri/target/voiceprint --manifest-path {{voiceprint}}
 
 # Local-only test coverage for spotting blind spots (needs `cargo install cargo-llvm-cov`).
 # Deliberately NOT in `check` and never gated on a percentage — visibility, not a bar (T1-11).
@@ -182,6 +202,8 @@ ruff-fmt:
 # pretend engine (sidecar/test_pm_voice.py).
 sidecar-test:
     python sidecar/test_pm_sidecar.py
+    python sidecar/test_pm_ocr.py
+    python sidecar/test_pm_page.py
     python sidecar/test_pm_view.py
     python sidecar/test_pm_edit.py
     python sidecar/test_pm_speakers.py

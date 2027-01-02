@@ -66,6 +66,66 @@ fn about(id: &str, said: &Value) -> About {
     }
 }
 
+fn comments_in(said: &Value) -> u64 {
+    let all = |of: &Value| of.as_array().cloned().unwrap_or_default();
+    let open = all(&said["comments"]);
+    let open = open
+        .iter()
+        .filter(|one| one["resolved"] != true && one["deleted"] != true);
+    open.map(|one| {
+        let replies = all(&one["replies"]);
+        1 + replies.iter().filter(|r| r["deleted"] != true).count() as u64
+    })
+    .sum()
+}
+
+/// Whether an address a Google Doc gives for one of its pictures is Google's. It needs no sign-in, and is
+/// given none.
+fn is_a_picture_of_googles(url: &reqwest::Url) -> bool {
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && url.host_str().is_some_and(|host| {
+            let host = host.to_ascii_lowercase();
+            host == "docs.google.com" || host.ends_with(".googleusercontent.com")
+        })
+}
+
+/// A picture of a Google Doc. `None` when it is too large, or Google doesn't give it.
+pub(crate) async fn picture(address: &str, most: usize) -> Result<Option<Vec<u8>>> {
+    let Some(url) = reqwest::Url::parse(address)
+        .ok()
+        .filter(is_a_picture_of_googles)
+    else {
+        return Ok(None);
+    };
+    let to_google = |attempt: reqwest::redirect::Attempt<'_>| {
+        if attempt.previous().len() < 4 && is_a_picture_of_googles(attempt.url()) {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    };
+    let client = Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .timeout(std::time::Duration::from_secs(120))
+        .redirect(reqwest::redirect::Policy::custom(to_google))
+        .build()?;
+    let mut answer = client.get(url).send().await?;
+    if !answer.status().is_success() {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    while let Some(part) = answer.chunk().await? {
+        if bytes.len() + part.len() > most {
+            return Ok(None);
+        }
+        bytes.extend_from_slice(&part);
+    }
+    Ok(Some(bytes))
+}
+
 fn with_key(asked: RequestBuilder, key: Option<&str>) -> RequestBuilder {
     match key {
         Some(key) => asked.header("X-Goog-Drive-Resource-Keys", key),
@@ -135,6 +195,17 @@ async fn refused(answer: reqwest::Response) -> Error {
 }
 
 impl InDrive {
+    /// How many comments are still open, their answers included. At most a hundred threads are counted.
+    pub(crate) async fn comments(&self) -> Result<u64> {
+        let url = format!(
+            "{API}/drive/v3/files/{}/comments?pageSize=100&fields=comments(resolved,deleted,replies(deleted))",
+            self.id
+        );
+        Ok(comments_in(
+            &google::authorized_get(&self.token_key, &url).await?,
+        ))
+    }
+
     async fn about(&self) -> Result<About> {
         let url = format!(
             "{API}/drive/v3/files/{}?fields={ABOUT}&supportsAllDrives=true",
@@ -301,6 +372,30 @@ mod tests {
             (json!({ "trashed": true }), IN_THE_BIN),
         ] {
             assert_eq!(about("F", &more).locked, Some(why));
+        }
+    }
+
+    #[test]
+    fn open_comments_are_counted_with_their_answers() {
+        let said = json!({ "comments": [
+            { "replies": [{}, { "deleted": true }] }, { "resolved": true, "replies": [{}] }, { "deleted": true }, {},
+        ] });
+        assert_eq!(comments_in(&said), 3);
+        assert_eq!(comments_in(&json!({})), 0);
+    }
+
+    #[test]
+    fn a_picture_is_only_asked_of_google() {
+        let is = |url: &str| is_a_picture_of_googles(&reqwest::Url::parse(url).unwrap());
+        assert!(is("https://lh7-rt.googleusercontent.com/docsz/AD_4?key=x"));
+        for other in [
+            "http://lh7-rt.googleusercontent.com/x",
+            "https://googleusercontent.com.example.org/x",
+            "https://a@lh3.googleusercontent.com/x",
+            "https://lh3.googleusercontent.com:8443/x",
+            "https://127.0.0.1/x",
+        ] {
+            assert!(!is(other), "{other}");
         }
     }
 

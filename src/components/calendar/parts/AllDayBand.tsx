@@ -35,7 +35,7 @@ import {
   HANDLE_PARTS,
 } from "../../../lib/calendarDrag";
 import { declinedName, isDeclined } from "../../../lib/calendarEdit/rsvp";
-import { eventColour, eventFill, eventHover, inkOn } from "../../../theme/eventPalette";
+import { eventFill, eventHover, inkOn, ownColour } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
 import { DragGhost, type GhostView } from "./DragGhost";
 import { say } from "../../../kit/lib/words";
@@ -171,7 +171,7 @@ export function AllDayBand({
       >
         {placed.map((b) => {
           const color = colorOf(drawnSource(b.ev));
-          const own = eventColour(b.ev.color_id);
+          const own = ownColour(b.ev);
           const leftPct = (b.startDay / ndays) * 100;
           const widthPct = ((b.endDay - b.startDay + 1) / ndays) * 100;
           const clickable = !!onEventClick && !b.ev.inert;

@@ -35,7 +35,7 @@ import { saveAnswerAsNote } from "../lib/chatNote";
 import { copyViaHost, openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { chatMessageMenuItems } from "../lib/chatMessageMenu";
 import { normalizeTag, splitMentions } from "../lib/mentions";
-import { listMilestoneMentions, listTags } from "../lib/ipc";
+import { listAccountMentions, listMilestoneMentions, listTags } from "../lib/ipc";
 import { formatDate, shortModel } from "../lib/format";
 import { inOllamaCloud, namesACloudModel, OLLAMA_CLOUD, useServedList } from "../lib/ollamaCloud";
 import {
@@ -46,11 +46,14 @@ import {
   setRetrievalConfidenceThreshold,
 } from "../lib/ipc";
 import { Button, Collapsible, IconButton, VisuallyHidden } from "./ui";
+import { useWaitingChanges, WaitingChanges } from "./assistant/WaitingChanges";
 import { LiveThinkingBlock, ThinkingBlock } from "./ThinkingBlock";
 import { OnlineSource, SOURCE_LINK, WebSource } from "./WebSource";
 import { say, sayCommas, sayCount } from "../kit/lib/words";
 
 interface Props {
+  /** The conversation on screen, for what PM picked up in it and asks about (#1713). */
+  conversationId?: number | null;
   messages: Message[];
   /** Live assistant text while a reply streams in; null when idle. */
   streaming: string | null;
@@ -116,6 +119,7 @@ function resumeMarkerDate(messages: Message[], now: number): string | null {
 interface KnownMentions {
   tags: readonly string[];
   milestones: readonly string[];
+  accounts: readonly string[];
 }
 
 /**
@@ -129,10 +133,16 @@ interface KnownMentions {
 function MentionText({ text, known }: { text: string; known?: KnownMentions }) {
   // The tags go last: a later name wins the same spelling.
   const segments = useMemo(
-    () => splitMentions(text, [...(known?.milestones ?? []), ...(known?.tags ?? [])]),
+    () =>
+      splitMentions(text, [
+        ...(known?.milestones ?? []),
+        ...(known?.accounts ?? []),
+        ...(known?.tags ?? []),
+      ]),
     [text, known],
   );
   const tags = useMemo(() => new Set(known?.tags.map(normalizeTag)), [known]);
+  const accounts = useMemo(() => new Set(known?.accounts.map(normalizeTag)), [known]);
   if (segments.length === 1 && !segments[0].tag) return <>{text}</>;
   return (
     <>
@@ -146,7 +156,11 @@ function MentionText({ text, known }: { text: string; known?: KnownMentions }) {
                 ? say("Pinned {tag} for this message — it also searched that tag's documents", {
                     tag: seg.tag,
                   })
-                : say('Gave PM the milestone "{tag}" with this message', { tag: seg.tag })
+                : accounts.has(normalizeTag(seg.tag))
+                  ? say("Of your files, only those from {account} were searched", {
+                      account: seg.tag,
+                    })
+                  : say('Gave PM the milestone "{tag}" with this message', { tag: seg.tag })
             }
           >
             {seg.text}
@@ -665,12 +679,6 @@ function ConfidenceReadout({ confidence }: { confidence: GroundingConfidence }) 
   );
 }
 
-/** The gate's default threshold, mirrored from the backend (`db::DEFAULT_CONFIDENCE_THRESHOLD`) only to
- *  seed the control when a dev flips the gate back on. The backend is authoritative for the value
- *  actually applied — it uses this default whenever the setting is absent, so the gate is on for
- *  everyone without the frontend writing anything. */
-const DEFAULT_CONFIDENCE_THRESHOLD = -8.5;
-
 /** Developer-mode control (card #402) to tune the confidence gate live for calibration: the minimum top
  *  rerank score for PM to trust its grounding. ON by default at the calibrated threshold; a dev can
  *  change the number or switch the gate off. Off is an EXPLICIT toggle and the number box is disabled
@@ -680,14 +688,16 @@ function ConfidenceThresholdControl() {
   // `threshold`: null = gate off; a number = gate on at that score. `draft` mirrors the number box so a
   // dev can clear and retype without the committed value snapping around mid-edit.
   const [threshold, setThreshold] = useState<number | null>(null);
-  const [draft, setDraft] = useState(String(DEFAULT_CONFIDENCE_THRESHOLD));
+  const [draft, setDraft] = useState("");
+  // What the backend goes by until a number is set: seeds the box when the gate is flipped back on.
+  const [usual, setUsual] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     getSettings()
       .then((s) => {
         setThreshold(s.retrieval_confidence_threshold);
-        if (s.retrieval_confidence_threshold !== null)
-          setDraft(String(s.retrieval_confidence_threshold));
+        setUsual(s.default_confidence_threshold);
+        setDraft(String(s.retrieval_confidence_threshold ?? s.default_confidence_threshold));
       })
       .catch(() => {})
       .finally(() => setLoaded(true));
@@ -703,7 +713,7 @@ function ConfidenceThresholdControl() {
       commit(null); // switch the gate off
     } else {
       const n = Number(draft);
-      commit(draft.trim() !== "" && Number.isFinite(n) ? n : DEFAULT_CONFIDENCE_THRESHOLD);
+      commit(draft.trim() !== "" && Number.isFinite(n) ? n : usual);
     }
   };
   return (
@@ -722,7 +732,7 @@ function ConfidenceThresholdControl() {
         step="0.5"
         value={on ? draft : ""}
         disabled={!on}
-        placeholder={String(DEFAULT_CONFIDENCE_THRESHOLD)}
+        placeholder={usual === null ? undefined : String(usual)}
         aria-label={say("Confidence-gate threshold")}
         onChange={(e) => {
           const raw = e.target.value;
@@ -958,7 +968,32 @@ const MessageBlock = memo(function MessageBlock({
   );
 });
 
+/** What PM picked up in this chat and would like to remember (#1713), at its end, with a yes or a no for each. */
+function PickedUp({ conversation, onMore }: { conversation: number; onMore: () => void }) {
+  const changes = useWaitingChanges(
+    true,
+    ({ origin }) => origin.from === "chat" && origin.conversation === conversation,
+  );
+  const many = changes.entries.length;
+  const more = useRef(onMore);
+  more.current = onMore;
+  useEffect(() => {
+    if (many > 0) more.current();
+  }, [many]);
+  if (many === 0) return null;
+  return (
+    <ul
+      className="flex flex-col gap-2"
+      aria-label={say("What PM picked up in this chat")}
+      data-help="chat-picked-up"
+    >
+      <WaitingChanges {...changes} />
+    </ul>
+  );
+}
+
 export function ChatView({
+  conversationId,
   messages,
   streaming,
   unsavedReply,
@@ -991,7 +1026,11 @@ export function ChatView({
   // resolved (#276). Only ever used for display — a chat whose names fail to load renders its
   // messages exactly as it did before the feature. A milestone since renamed or deleted just reads as
   // the words that were typed.
-  const [knownTags, setKnownTags] = useState<KnownMentions>({ tags: [], milestones: [] });
+  const [knownTags, setKnownTags] = useState<KnownMentions>({
+    tags: [],
+    milestones: [],
+    accounts: [],
+  });
   // Read on mount and again for each new message with an `@`: the composer offers what was added
   // beside an open chat, so the sent message has to know it too.
   const lastMentioning = messages.reduce<number | null>(
@@ -1011,6 +1050,11 @@ export function ChatView({
         // inserted last week may not be the one it would insert now.
         const names = m.flatMap((x) => [x.title, x.name, x.qualified]);
         if (live) setKnownTags((k) => ({ ...k, milestones: names }));
+      })
+      .catch(() => {});
+    listAccountMentions()
+      .then((a) => {
+        if (live) setKnownTags((k) => ({ ...k, accounts: a.map((x) => x.name) }));
       })
       .catch(() => {});
     return () => {
@@ -1164,6 +1208,18 @@ export function ChatView({
           </div>
         )}
         <StreamAnnouncer streaming={streaming} />
+        {conversationId != null && (
+          <PickedUp
+            key={conversationId}
+            conversation={conversationId}
+            onMore={() => {
+              // In sight for who is at the end of the chat, and nobody is pulled there from further up.
+              const el = scrollRef.current;
+              if (el && el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight / 2)
+                endRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
+            }}
+          />
+        )}
         <div ref={endRef} />
       </div>
     </div>

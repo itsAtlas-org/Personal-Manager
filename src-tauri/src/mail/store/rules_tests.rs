@@ -462,7 +462,7 @@ fn pm_leaves_a_rule_that_runs_at_the_provider_to_it() {
 #[test]
 fn outlook_finds_letters_inside_a_word() {
     let (conn, _dir) = store();
-    super::super::link_outlook(&conn, "mia@example.org", false).unwrap();
+    super::super::link_outlook(&conn, "mia@example.org", false, false).unwrap();
     let outlook = "outlookmail:mia@example.org";
     conn.execute(
         "INSERT INTO mail_folders(id, source_id, path, name, role) VALUES (31, ?1, 'F1', 'Inbox', 'inbox')",

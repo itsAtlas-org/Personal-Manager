@@ -487,9 +487,12 @@ async fn an_account_pm_cannot_file_in_offers_nothing() {
     assert!(filed::groups(conn, &wanted).is_err());
     let refused = filed::must_file(conn, "other:sam").unwrap_err().to_string();
     assert!(refused.contains("Turn on filing"), "{refused}");
-    // Outlook is one: PM may only read it (I-47).
-    store::link_outlook(conn, "sam@example.org", false).unwrap();
-    assert!(filed::must_file(conn, &store::outlook_source_id("sam@example.org")).is_err());
+    // An Outlook account is another, until the same is turned on there (I-47).
+    let outlook = store::outlook_source_id("sam@example.org");
+    for files in [false, true] {
+        store::link_outlook(conn, "sam@example.org", files, false).unwrap();
+        assert_eq!(filed::must_file(conn, &outlook).is_ok(), files);
+    }
 }
 
 /// What was filed goes with the account, and says nothing in a folder's next life.
@@ -751,7 +754,7 @@ async fn a_mail_marked_unread_is_unread_where_it_is_filed() {
     assert!(is_unread(&store, room) && owed(&store).is_empty());
 }
 
-/// Which mailboxes can be told. Outlook's permission only reads, and Gmail's until filing is turned on.
+/// Which mailboxes can be told. Gmail's and Outlook's permission only reads until filing is turned on.
 #[tokio::test]
 async fn only_a_mailbox_pm_may_change_is_told() {
     let store = a_store();
@@ -767,6 +770,7 @@ async fn only_a_mailbox_pm_may_change_is_told() {
         filed::can_mark(&account)
     };
     assert!(can(Provider::Icloud, false) && can(Provider::Server, false));
-    assert!(can(Provider::Gmail, true) && !can(Provider::Gmail, false));
-    assert!(!can(Provider::Outlook, true));
+    for asks in [Provider::Gmail, Provider::Outlook] {
+        assert!(can(asks, true) && !can(asks, false));
+    }
 }

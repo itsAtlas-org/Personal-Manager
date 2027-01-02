@@ -6,6 +6,7 @@ import { clearMicrosoftClient, setMicrosoftClient } from "../lib/ipc";
 import { AZURE_FREE_URL, MICROSOFT_REGISTER_URL } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
 import { PageLink, SetupStep, SetupSteps, SignInSetup } from "./connectors/SignInSetup";
+import { PartedDocuments, useParting } from "./PartedDocuments";
 import { Button, ConfirmDialog, Input, SectionInfo } from "./ui";
 import { say, sayWith } from "../kit/lib/words";
 
@@ -32,6 +33,7 @@ export function MicrosoftCredentialBlock({
   const [clientId, setClientId] = useState("");
   const { busy, error, run } = useBusyRun();
   const [confirmClear, setConfirmClear] = useState(false);
+  const parting = useParting(confirmClear ? "onedrive:" : null);
 
   // The host refresh rides inside the mutation so its failure surfaces on the same error line.
   const saveCreds = () =>
@@ -43,10 +45,11 @@ export function MicrosoftCredentialBlock({
 
   // Refresh the host even when the clear fails part-way (a locked keychain stops it after some
   // accounts are gone), so both Microsoft sections show what is actually left.
-  const clearCreds = () =>
+  const clearCreds = (settle: () => Promise<void>) =>
     run("clear", async () => {
       try {
         await clearMicrosoftClient();
+        await settle();
       } finally {
         await onChange();
       }
@@ -98,16 +101,18 @@ export function MicrosoftCredentialBlock({
         open={confirmClear}
         title={say("Clear Microsoft client ID?")}
         danger
-        confirmLabel={say("Clear")}
+        confirmLabel={parting.choice === "delete" ? say("Clear and delete") : say("Clear")}
+        confirmDisabled={parting.looking}
         onConfirm={() => {
           setConfirmClear(false);
-          void clearCreds();
+          void clearCreds(parting.settle);
         }}
         onClose={() => setConfirmClear(false)}
       >
         {say(
           "This forgets your Microsoft client ID and signs out every connected OneDrive, Outlook Calendar, Outlook Contacts and Outlook Mail account, because they all sign in through it. OneDrive’s indexed items stay findable, and people from Outlook stay in PM. PM’s copies of your Outlook events and mail are deleted; your calendar and mailbox stay as they are. You can enter the client ID again anytime and reconnect.",
         )}
+        <PartedDocuments of={parting} place="OneDrive" />
       </ConfirmDialog>
     </div>
   );
