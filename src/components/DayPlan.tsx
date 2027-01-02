@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The day's plan as a page (#1444): what to do today with why, what you may have missed, what only you can
-// answer, and what the assistant would change, which the host passes in (PlanChanges.tsx). The model wrote the
+// answer, and what the assistant would change, which the host passes in (WaitingChanges.tsx). The model wrote the
 // words, which show as plain text; the order, the headings and the links are PM's. A row opens the first thing it
 // is about, and the others stand after it. At its end is one small button: the tick of a task to do today, or the
 // × of a point that is only worth knowing, which then stays away for a month (`assistant/daily.rs`), with Undo.

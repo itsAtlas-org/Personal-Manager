@@ -68,7 +68,7 @@ export function reminders(decks: readonly Deck[], now: number): Reminder[] {
   return decks
     .flatMap((deck) =>
       deck.items.flatMap((item): Reminder[] => {
-        if (item.stopped || item.kind === "point") return [];
+        if (item.stopped || (item.kind !== "person" && item.kind !== "date")) return [];
         const first = dayOf(item, today);
         const day = first !== null && item.seen === first ? dayOf(item, shifted(first, 1)) : first;
         if (day === null) return [];

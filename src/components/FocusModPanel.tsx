@@ -7,7 +7,8 @@
 //
 // A panel shaped `page` opens the mod's own page in place of its lines instead: a short quiz, say, to do and close
 // without leaving Focus. That is the sealed frame of the mod's tab (mods/ModFrame.tsx), behind the same notice, and it is
-// there from the press until the panel is closed or Focus is left, so nothing of the mod runs before.
+// there from the press until the panel is closed or Focus is left, so nothing of the mod runs before. The box is as tall
+// as the frame, which is as tall as its page says it needs (FOCUS_HEIGHT in mods/modBridge.ts).
 
 import { useState } from "react";
 
@@ -113,7 +114,7 @@ export function FocusModPanel({
       )}
       {here !== null && row && runs ? (
         <ModsDisclaimerGate reading={null}>
-          <div ref={showWhole} className="h-72 overflow-hidden rounded-lg border border-border">
+          <div ref={showWhole} className="overflow-hidden rounded-lg border border-border">
             <ModFrame
               modId={row.id}
               name={name}

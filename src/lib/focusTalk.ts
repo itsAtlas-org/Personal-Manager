@@ -20,14 +20,21 @@ import {
   stopLookup,
 } from "./ipc";
 import { formatDateOnly, writeTimes } from "./format";
-import type { FocusExchange, FocusTalk } from "./types";
+import type { AnswerPiece, FocusExchange, FocusTalk, Tone } from "./types";
 
-export interface TalkState extends FocusTalk {
-  /** The words so far, when this window asked. */
-  words: string;
+/** From which letter of an answer on it is said how. */
+export interface ToneAt {
+  at: number;
+  tone: Tone;
 }
 
-const NOTHING: TalkState = { exchanges: [], running: null, lookups: [], words: "" };
+export interface TalkState extends FocusTalk {
+  /** The words so far, when this window asked, and how they are said in a talk. */
+  words: string;
+  tones: ToneAt[];
+}
+
+const NOTHING: TalkState = { exchanges: [], running: null, lookups: [], words: "", tones: [] };
 
 let state = NOTHING;
 const readers = new Set<() => void>();
@@ -41,7 +48,7 @@ function set(next: Partial<TalkState>) {
 
 function take(talk: FocusTalk) {
   asked += 1;
-  set(talk.running === null ? { ...talk, words: "" } : talk);
+  set(talk.running === null ? { ...talk, words: "", tones: [] } : talk);
 }
 
 async function load() {
@@ -75,17 +82,26 @@ export function useFocusTalk(): TalkState {
   return useSyncExternalStore(subscribe, () => state);
 }
 
+function add(piece: AnswerPiece) {
+  const { words, tones } = state;
+  set(
+    piece.kind === "words"
+      ? { words: words + piece.text }
+      : { tones: [...tones, { at: words.length, tone: piece.tone }] },
+  );
+}
+
 /** Ask, and show the words as they come. False when it was stopped. `aloud`: the answer is read to them.
  *  `send` is how the line is asked, when it isn't the assistant's to answer from what PM holds. */
 export async function ask(
   text: string,
   aloud = false,
-  send: (onWords: (words: string) => void) => Promise<FocusExchange | null> = (onWords) =>
-    askInFocus(text, onWords, aloud),
+  send: (onPiece: (piece: AnswerPiece) => void) => Promise<FocusExchange | null> = (onPiece) =>
+    askInFocus(text, onPiece, aloud),
 ): Promise<boolean> {
-  set({ running: text, words: "" });
+  set({ running: text, words: "", tones: [] });
   try {
-    const exchange = await send((words) => set({ words: state.words + words }));
+    const exchange = await send(add);
     if (exchange) {
       const others = state.exchanges.filter((e) => e.id !== exchange.id);
       take({ ...state, exchanges: [exchange, ...others], running: null });
@@ -93,7 +109,7 @@ export async function ask(
     return exchange !== null;
   } finally {
     // Whatever happened, what PM says is on is what is on: another window may be asking.
-    set({ running: null, words: "" });
+    set({ running: null, words: "", tones: [] });
     void load();
   }
 }

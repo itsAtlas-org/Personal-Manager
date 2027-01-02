@@ -10,8 +10,8 @@
 // asked for until the tab is opened again, the place of the map is stored as a town and no closer: the map may
 // have been taken to somebody's door.
 //
-// Where the person was and flew (travels.ts) is held to all of that too: it shows where they live as well as an
-// address does. "Private" here is either of the two.
+// Where the person was and flew (travels.ts), and their own places, are held to all of that too: they show where the
+// person lives as well as an address does. "Private" here is any of the three.
 
 import type { HostEvent, ModHost } from "../../../../src/kit/host";
 import { TileDesk, type Clock } from "../map/tiles";
@@ -27,12 +27,14 @@ import {
   nothingPrivate,
   openMapData,
   openPerson,
+  ownPlaces,
   PmError,
   replaceStored,
   readShowPlace,
   TOWN_ZOOM,
   type Bounds,
   type MapStatus,
+  type OwnPlace,
   type PlaceKey,
   type SharedLayer,
 } from "./pm";
@@ -71,6 +73,8 @@ export interface Shown {
   showRoutes: boolean;
   /** Where they were, the warmer the more often. */
   showSpots: boolean;
+  /** Their own places: home, work, and what else they told PM. */
+  showOwn: boolean;
   /** The places they saved in Google Maps. */
   showSaved: boolean;
   /** The kinds of place that are left out while people are shown. */
@@ -78,23 +82,24 @@ export interface Shown {
 }
 
 /** What only the person's own eyes are for. */
-type Private = Pick<Shown, "showPeople" | "showRoutes" | "showSpots">;
+type Private = Pick<Shown, "showPeople" | "showRoutes" | "showSpots" | "showOwn">;
 
 export const showsTravels = ({
   showRoutes,
   showSpots,
 }: Pick<Private, "showRoutes" | "showSpots">): boolean => showRoutes || showSpots;
-const isPrivate = (shown: Private): boolean => shown.showPeople || showsTravels(shown);
+const isPrivate = (shown: Private): boolean =>
+  shown.showPeople || shown.showOwn || showsTravels(shown);
 
 /** All that is private is off the first time, and stays so until the person turns it on. */
 export const FIRST_SHOWN: Shown = {
   look: "streets",
   ...{ showAreas: true, showPeople: false, showRoutes: false, showSpots: false },
-  ...{ showSaved: false, hidden: [] },
+  ...{ showOwn: false, showSaved: false, hidden: [] },
 };
 
 function readShown(raw: unknown): Shown {
-  const { look, showAreas, showPeople, showRoutes, showSpots, showSaved, hidden } = (raw ??
+  const { look, showAreas, showPeople, showRoutes, showSpots, showOwn, showSaved, hidden } = (raw ??
     {}) as Record<string, unknown>;
   return {
     // Before 1.8 "plain" was written for everyone who changed anything, so it isn't taken for a choice.
@@ -103,6 +108,7 @@ function readShown(raw: unknown): Shown {
     showPeople: showPeople === true,
     showRoutes: showRoutes === true,
     showSpots: showSpots === true,
+    showOwn: showOwn === true,
     showSaved: showSaved === true,
     hidden: Array.isArray(hidden) ? KINDS.filter((kind) => hidden.includes(kind)) : [],
   };
@@ -143,6 +149,10 @@ export interface MapState extends Shown {
   travelsProblem: PmError | null;
   /** The one year of them that is shown, or null for all. */
   year: number | null;
+  /** Their own places, in PM's order. Null while they are off, and until PM has said. */
+  own: readonly OwnPlace[] | null;
+  /** Why PM couldn't say, the last time it was asked. */
+  ownProblem: PmError | null;
   /** The places they saved in Google Maps, as they were last brought in. */
   saved: readonly SavedPlace[];
   /** The one list of them that is shown, or null for all. */
@@ -214,6 +224,8 @@ export class MapStore {
     travels: null,
     travelsProblem: null,
     year: null,
+    own: null,
+    ownProblem: null,
     saved: [],
     savedList: null,
     asked: null,
@@ -227,6 +239,8 @@ export class MapStore {
   private askPeopleAgain = false;
   /** What PM said about the person's travels isn't all there is to know any more. */
   private hasOldTravels = true;
+  /** The same of their own places. */
+  private hasOldOwn = true;
   /** This page has asked for something private, so the map may have been anywhere. */
   private hasBeenPrivate = false;
   /** PM takes it that this mod shows something private. It remembers that from one time the tab is open to the next. */
@@ -291,7 +305,13 @@ export class MapStore {
     // The lists that people are placed by have a credit, which is in what PM says about the map.
     if (isAnything || name === "map.changed" || name === "people.changed") void this.refresh();
     if (isAnything) this.hasOldTravels = true;
-    if (isAnything || name === "people.changed") void this.refreshPeople();
+    if (isAnything || name === "places.changed") this.hasOldOwn = true;
+    if (
+      isAnything ||
+      name === "people.changed" ||
+      (name === "places.changed" && this.state.showOwn)
+    )
+      void this.refreshPeople();
     if (name === "map.showPlace") {
       const place = readShowPlace(payload);
       if (place) this.show(place);
@@ -393,6 +413,7 @@ export class MapStore {
         continue;
       }
       if (showsTravels(this.state) && this.hasOldTravels) await this.askTravels();
+      if (this.state.showOwn && this.hasOldOwn) await this.askOwn();
       if (this.state.showPeople) await this.askPeople();
       // Also when PM could answer neither.
       if (!this.askPeopleAgain) this.goOn();
@@ -432,6 +453,21 @@ export class MapStore {
       if (!showsTravels(this.state)) return;
       this.hasOldTravels = true;
       this.set({ travels: null, travelsProblem: pmError(error) });
+    }
+  }
+
+  private async askOwn(): Promise<void> {
+    this.mark();
+    this.hasOldOwn = false;
+    try {
+      const own = await ownPlaces();
+      if (!this.state.showOwn) return;
+      this.set({ own, ownProblem: null });
+      this.noted();
+    } catch (error) {
+      if (!this.state.showOwn) return;
+      this.hasOldOwn = true;
+      this.set({ own: null, ownProblem: pmError(error) });
     }
   }
 
@@ -506,13 +542,15 @@ export class MapStore {
 
   private choose(change: Partial<Shown>): void {
     this.set(change);
-    const { look, showAreas, showPeople, showRoutes, showSpots, showSaved, hidden } = this.state;
+    const { look, showAreas, showPeople, showRoutes, showSpots, showOwn, showSaved, hidden } =
+      this.state;
     const shown: Shown = {
       look,
       showAreas,
       showPeople,
       showRoutes,
       showSpots,
+      showOwn,
       showSaved,
       hidden: [...hidden],
     };
@@ -588,6 +626,14 @@ export class MapStore {
     if (did === showsTravels(this.state)) return;
     this.hasOldTravels = true;
     this.set({ travels: null, travelsProblem: null, year: null });
+    void this.refreshPeople();
+  }
+
+  /** Show the person's own places, or let go of them. */
+  setShowOwn(showOwn: boolean): void {
+    this.setPrivate({ showOwn });
+    this.hasOldOwn = true;
+    this.set({ own: null, ownProblem: null });
     void this.refreshPeople();
   }
 
@@ -686,13 +732,13 @@ export class MapStore {
   /** Try whatever failed once more, the one the page speaks of first (notice.ts). A window that didn't open is
    *  the person's to open again. */
   retry(): void {
-    const { statusProblem, windowProblem, peopleProblem, travelsProblem, missing, round } =
-      this.state;
+    const { statusProblem, windowProblem, missing, round } = this.state;
+    const { peopleProblem, travelsProblem, ownProblem } = this.state;
     if (statusProblem || windowProblem) {
       this.set({ statusProblem: null, windowProblem: null });
       void this.refresh();
-    } else if (peopleProblem || travelsProblem) {
-      this.set({ peopleProblem: null, travelsProblem: null });
+    } else if (peopleProblem || travelsProblem || ownProblem) {
+      this.set({ peopleProblem: null, travelsProblem: null, ownProblem: null });
       void this.refreshPeople();
     } else {
       this.set({ round: round + 1, missing: NOTHING_MISSING, drawProblem: null });

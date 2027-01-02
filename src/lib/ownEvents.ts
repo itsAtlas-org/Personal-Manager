@@ -11,7 +11,8 @@
 // is a field of its own on the copy the views draw, and its title, which an editor would save, is never
 // touched.
 
-import { dayKey, parseLocal } from "../kit/lib/calendar-layout";
+import { BIRTHDAY_CALENDAR_ID, dayKey, parseLocal } from "../kit/lib/calendar-layout";
+import { isGoogleBirthday } from "./birthdays";
 import type { CalendarEvent, CalendarOverlay, EventModMark } from "./types";
 
 /** Which mod an event belongs to, if any, for the groups in `overlays` whose source isn't in `hidden`. */
@@ -62,7 +63,7 @@ export function drawnTitle(ev: CalendarEvent): string {
   return `${mark.today ?? (ev.summary.trim() || mark.title)} · ${mark.label}`;
 }
 
-/** The calendar whose colour a view draws `ev` in. */
+/** The calendar whose colour a view draws `ev` in: a birthday has the birthdays', whichever it is on. */
 export function drawnSource(ev: CalendarEvent): string {
-  return ev.mod_mark?.source ?? ev.calendar_id;
+  return ev.mod_mark?.source ?? (isGoogleBirthday(ev) ? BIRTHDAY_CALENDAR_ID : ev.calendar_id);
 }

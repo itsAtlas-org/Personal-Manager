@@ -58,6 +58,8 @@ export interface Settings {
   /** The effective confidence-gate threshold — the minimum top rerank score for PM to trust its
    *  grounding — or null when a dev has disabled the gate. On by default; tuned in Developer mode (#402). */
   retrieval_confidence_threshold: number | null;
+  /** What the gate goes by until a dev sets another number: each reranker has its own. */
+  default_confidence_threshold: number;
   /** The cloud provider that EFFECTIVELY answers each role (settings.rs `Settings`), after the
    *  backend demotes a direct provider that isn't opted in. Everything that names "the model
    *  answering" (the composer chip, the sidebar footer, the context meter's switch button, the
@@ -323,9 +325,15 @@ export interface DirectProvidersState {
 /** What PM keeps of a connected file beside its search index and summary (Rust `kept_text::Keep`). */
 export type KeepOfFiles = "nothing" | "words" | "text";
 
+/** Which photos PM says what they show of: none, the ones it sees for the first time, or those it already
+ *  had too (Rust `readers::Describing`). */
+export type DescribingPhotos = "off" | "new" | "all";
+
 /** How PM reads files, and what it keeps of the connected ones (Rust `kept_text::Choices`). */
 export interface FileReadingChoices {
   scans: boolean;
+  photos: boolean;
+  describe: DescribingPhotos;
   sheet_rows: boolean;
   keep: KeepOfFiles;
 }
@@ -344,6 +352,8 @@ export interface FileChoices {
   unset: FileReadingChoices;
   found: number[][][];
   can_read_scans: boolean;
+  /** The model that describes photos is on this computer. */
+  can_describe: boolean;
   connected_files: number;
   reading_again: ReadingAgain;
 }
@@ -454,12 +464,65 @@ export interface VoiceOnlineChoice {
   speeds: [number, number] | null;
 }
 
+/** One of a company's voices. What kind it is stands in the company's own words, where it says so (Rust
+ *  `openrouter::AloudVoice`). */
+export interface VoiceOnline {
+  id: string;
+  name: string;
+  /** The ones it is at home in, in two letters. */
+  languages: string[];
+  gender: string | null;
+  age: string | null;
+  accent: string | null;
+  style: string | null;
+  goodFor: string | null;
+  about: string | null;
+  /** Where the company keeps a recording of it, which costs nothing to hear. */
+  recording: string | null;
+  /** Who shares it, for one of ElevenLabs' library that isn't among the account's own. */
+  owner: string | null;
+}
+
+/** What kind of voice is looked for in ElevenLabs' library (Rust `elevenlabs_speech::Wanted`). */
+export interface VoiceWanted {
+  search?: string;
+  language?: string;
+  gender?: string;
+  age?: string;
+  accent?: string;
+  style?: string;
+  goodFor?: string;
+  page?: number;
+}
+
+/** A voice that is heard before it is chosen (Rust `commands::voice::Trying`): the company's recording of it,
+ *  or the voice itself. */
+export type VoiceTrying = { recording: string } | { voice: VoiceAloudChange };
+
+/** How a sentence is said, by a voice that can (Rust `speech::tone::Tone`). */
+export type Tone =
+  | "warm"
+  | "cheerful"
+  | "excited"
+  | "calm"
+  | "gentle"
+  | "encouraging"
+  | "serious"
+  | "concerned"
+  | "apologetic"
+  | "curious"
+  | "playful";
+
+/** One more piece of an answer that is being written: words of it, or how those behind it are said (Rust
+ *  `speech::tone::Piece`). */
+export type AnswerPiece = { kind: "words"; text: string } | { kind: "tone"; tone: Tone };
+
 /** A company's model that reads aloud, and its voices (Rust `openrouter::AloudModel`). */
 export interface VoiceOnlineModel {
   id: string;
   name: string;
   maker: string | null;
-  voices: { id: string; name: string; languages: string[] }[];
+  voices: VoiceOnline[];
   languages: string[];
   speeds: [number, number] | null;
   usdPerThousand: number | null;
@@ -498,6 +561,11 @@ export interface VoiceStatus {
   model: string;
   /** The one that tells a meeting's voices apart. */
   speakers: VoiceWeights;
+  /** The one that knows the user's voice from others, whether PM has learned that voice here, and whether it
+   *  leaves out what others say into a text box or in a talk. */
+  ownVoice: VoiceWeights;
+  knowsVoice: boolean;
+  onlyMe: boolean;
   language: string;
   /** Who turns speech into words. */
   by: VoiceBy;
@@ -535,7 +603,15 @@ export interface DictationBegun {
   company: string | null;
   /** Whether words come while the user speaks, or only after. */
   live: boolean;
+  /** PM writes down only the user's own voice: a passage is among the words once it is over, and nobody
+   *  else's. */
+  checked: boolean;
 }
+
+/** How it went with a sentence that was read aloud, so that PM learns the voice (Rust `speech::whose::Read`):
+ *  on to the next one, too little of it was heard, PM knows the voice, or not all were read by one person. After
+ *  the last two it is over. */
+export type SentenceRead = "next" | "short" | "learned" | "mixed";
 
 /** What PM hears while the user speaks into a text box (Rust `speech::dictation::Event`). */
 export type DictationEvent =
@@ -544,6 +620,10 @@ export type DictationEvent =
   | { kind: "nothing"; hint: string }
   /** The passages that are done since the last time, and the one being said. */
   | { kind: "words"; done: string[]; text: string }
+  /** What is being said now, where PM can't tell before it is over whose voice it is. Not among the words. */
+  | { kind: "saying"; text: string }
+  /** A passage that isn't among the words, because it sounded like somebody else. */
+  | { kind: "another"; text: string }
   /** The last words are out, and a model tidies them up. Who reads them for that, or null when they stay on
    *  this computer. */
   | { kind: "tidying"; sent_to: string | null }
@@ -638,8 +718,8 @@ export interface LanguageOptions {
 }
 
 /** State of the optional biometric app-lock (a soft UI gate; the store is encrypted at
- *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled, or
- *  polkit on Linux) — the Settings toggle is disabled when it's false. */
+ *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled, a Mac with a
+ *  password, or polkit on Linux) — the Settings toggle is disabled when it's false. */
 export interface AppLockStatus {
   enabled: boolean;
   available: boolean;
@@ -647,8 +727,63 @@ export interface AppLockStatus {
   why_not: "needs_setup" | "no_service" | "always_yes" | "always_no" | null;
   /** Turning it on is refused until the person has verified once in this session (`unlockApp`). */
   prove_first: boolean;
-  /** The launch gate: enabled and not yet verified this session. Computed backend-side. */
+  /** Enabled, and not verified since the start or since PM locked itself. Computed backend-side. */
   locked: boolean;
+  rules: AppLockRules;
+}
+
+/** One thing the safety check looked at (`guard::checkup::Line`). */
+export interface SafetyLine {
+  topic: "disk" | "lock" | "backup" | "apps" | "devices" | "keys" | "developer";
+  state: "good" | "look" | "unknown";
+  why:
+    | "disk_closed"
+    | "disk_closing"
+    | "disk_paused"
+    | "disk_open"
+    | "disk_open_files_closed"
+    | "disk_unknown"
+    | "lock_on"
+    | "lock_off"
+    | "lock_never"
+    | "lock_unavailable"
+    | "backup_recent"
+    | "backup_old"
+    | "backup_never"
+    | "apps_used"
+    | "apps_unused"
+    | "devices_met"
+    | "devices_unmet"
+    | "keys_unused"
+    | "developer_on";
+  /** The apps, devices or companies it is about. */
+  names: string[];
+  /** How long ago the last backup was. */
+  days: number | null;
+  /** The person said that it's fine for them. */
+  answered: boolean;
+  /** Goes back with an answer as it came (`safetyAnswer`). */
+  mark: { why: string; of: string[] };
+}
+
+/** An account PM is signed in to. */
+export interface SafetySignIn {
+  provider: string;
+  account: string;
+  services: string[];
+}
+
+export interface SafetyCheckResult {
+  lines: SafetyLine[];
+  sign_ins: SafetySignIn[];
+}
+
+/** When PM locks itself while it runs (`autolock::Rules`). */
+export interface AppLockRules {
+  /** Minutes without input, or 0 for never. */
+  after_minutes: number;
+  /** When the computer sleeps, locks or turns its screen off. */
+  with_computer: boolean;
 }
 
 /** What a Linux system takes besides the password to open PM (`applock::Methods`). */
@@ -884,6 +1019,12 @@ export interface SizedVault extends OldVault {
  *  the operation itself succeeded and encryption still protects the vault. */
 export interface VaultOpOutcome {
   warnings: string[];
+}
+
+/** What "Clean up now" did: how long PM's database was and is, in bytes. */
+export interface CleanedUp extends VaultOpOutcome {
+  before: number;
+  after: number;
 }
 
 /** Result of joining a shared vault: whether this instance came up as the active writer
@@ -1328,6 +1469,14 @@ export interface TagSummary {
   documents: number;
 }
 
+/** A connected account as the `@` menu offers it. Named in a message, only its files are searched. */
+export interface AccountMention {
+  /** The address, which is also what goes after the `@`. */
+  name: string;
+  google: boolean;
+  microsoft: boolean;
+}
+
 /** A milestone as the `@` menu offers it (`milestones::mentions`, which owns what `name` is). */
 export interface MilestoneMention {
   id: number;
@@ -1362,6 +1511,9 @@ export interface Document {
   linked_projects: string[];
   /** The current version, when you marked this document as an old one (#1452). */
   newer_version?: { id: number; title: string } | null;
+  /** Who wrote it, where PM knows (#1712): "ai" for an answer saved from a chat. Null is not known, and never
+   *  a reason to take a text for your own words. */
+  written_by?: "user" | "ai" | "other" | null;
   tags: string[];
   importance: Importance;
   reviewed: boolean;
@@ -1431,6 +1583,8 @@ export interface DocumentElsewhere {
   home: "computer" | "google_drive" | "one_drive";
   /** PM may change files there. If not, `allowConnectedEditing` asks Google or Microsoft first. */
   allowed: boolean;
+  /** Its account's files become documents of PM's own when they are edited. */
+  turns?: boolean;
 }
 
 /** What the document editor opens with. */
@@ -1547,7 +1701,7 @@ export type EditSide = "here" | "there";
 export interface KeptState {
   /** PM sends it when it can; the person has to choose; the source doesn't take it. */
   state: "waiting" | "asks" | "stuck";
-  why: "gone" | "not_allowed" | "signed_out" | "refused" | "in_use" | null;
+  why: "gone" | "not_allowed" | "signed_out" | "disconnected" | "refused" | "in_use" | null;
 }
 
 /** A place that was changed on both sides. An empty text: it wasn't there, or was deleted. */
@@ -1581,6 +1735,60 @@ export interface DocumentVersions {
   home: DocumentElsewhere["home"];
   edit: (KeptState & { typed_at: string; clashes: EditClash[] }) | null;
   versions: EarlierVersion[];
+  /** For a document of PM's own that stays in step with the one there. */
+  linked?: LinkedTo | null;
+}
+
+/** How a document of PM's own and its original in Google Drive or OneDrive stand. */
+export interface LinkedTo {
+  kind: DocumentElsewhere["kind"];
+  /** When PM last looked there. */
+  looked_at: string | null;
+  /** Why PM can't reach it, if it can't. */
+  why: KeptState["why"];
+  /** Only the person's yes is missing for PM to change it. */
+  asks: boolean;
+  /** What is in PM's document and can't be in the other. */
+  only_here: { pictures: number; lines: number };
+}
+
+/** A document of PM's own that would have no way to its original any more once an account is disconnected. */
+export interface PartedDocument {
+  id: number;
+  title: string;
+  /** Something in it isn't in the file yet. */
+  unsent: boolean;
+}
+
+/** How many of each thing a file has that a document of PM's can't hold (`sidecar/pm_edit_holds.py`). */
+export type FileHolds = Partial<Record<FileHeld, number>>;
+export type FileHeld =
+  | "comments"
+  | "maybe_comments"
+  | "suggestions"
+  | "pictures"
+  | "joined"
+  | "nested"
+  | "margins"
+  | "notes"
+  | "formulas"
+  | "fields"
+  | "boxes"
+  | "contents"
+  | "tabs";
+
+type NotTurned = { status: "refused"; because: DocumentRefusal; message: string };
+
+export type BeforeTurning =
+  { status: "looked"; home: DocumentElsewhere["home"]; holds: FileHolds } | NotTurned;
+
+export type Turned = { status: "done"; document: Document } | NotTurned;
+
+/** An editor's text with what came from the original, and what is saved (`baseHash` for the next save). */
+export interface JoinedText {
+  text: string;
+  saved: string;
+  base_hash: string;
 }
 
 /**
@@ -1637,6 +1845,8 @@ export interface CopySettings {
   both_changed: "join" | "latest" | "apart" | "ask";
   /** How long PM keeps what a document said before an edit. */
   earlier: "a_month" | "three_months" | "for_good";
+  /** A Google Doc or a Word file becomes a document of PM's own when it is edited. */
+  turn: boolean;
 }
 
 interface CopyCount {
@@ -1671,6 +1881,10 @@ export interface ImageData {
   base64: string;
   mime: string;
 }
+
+/** What became of a picture that was to be added to a document. */
+export type PictureAdded =
+  { status: "kept"; name: string } | { status: "unknown_kind" } | { status: "too_large" };
 
 /** The AI's proposed organisation for a document, shown under To review in Documents. */
 export interface MetadataProposal {
@@ -1799,7 +2013,8 @@ export interface Preference {
   /** When it applies — the predicate text for a context preference (null for global/project). */
   condition: string | null;
   value: string;
-  /** "user" (explicitly stated) | "inferred" (distilled from the legacy blob / behaviour). */
+  /** "user" (written here or in Focus) | "chat" (said in a chat) | "imported" (from another AI) | "inferred" (PM
+   *  noticed it). */
   source: string;
   /** Revisable confidence in [0,1] (1.0 for user-stated; lower for inferred). */
   confidence: number;
@@ -1811,7 +2026,21 @@ export interface Preference {
   ends_on: string | null;
   /** That day has passed, in the person's zone: PM no longer uses it. */
   ended: boolean;
+  kind: MemoryKind;
+  /** Whom of the contacts it is about, and what they are called now. */
+  person_id: number | null;
+  person: string | null;
+  /** The first day it holds, or null since it was said. */
+  starts_on: string | null;
+  /** The one whose place it took. */
+  replaces: number | null;
+  /** The chat it was said in and the message, while that chat is there. */
+  conversation_id: number | null;
+  message_id: number | null;
 }
+
+/** What sort of thing PM remembers. */
+export type MemoryKind = "preference" | "fact" | "decision" | "plan";
 
 /** A preference without an id yet — what the natural-language parse returns (for the form to
  *  prefill) and the shape the structured add path builds. `project_name` is display-only; the
@@ -1824,6 +2053,7 @@ export interface DraftPreference {
   value: string;
   /** The last day it holds (`YYYY-MM-DD`), when an end was named. */
   ends_on: string | null;
+  kind?: MemoryKind | null;
 }
 
 // --- Personal Assistant: focus view & projects (Step 5, spec §4.1) ---
@@ -1837,6 +2067,35 @@ export type ProjectStatus = "due_soon" | "blocked" | "quick_win" | "take_a_look"
 
 /** A rough effort estimate for a project ("quick" → Quick win), or unset. */
 export type ProjectSize = "quick" | "standard" | "large" | null;
+
+/** A birthday a calendar keeps, by the event's iCal id (`people::birthdays`). */
+export interface BirthdayOnCalendar {
+  uid: string;
+  calendar_id: string;
+  /** Google took it from the contact, so the person's date is the one that counts. */
+  from_contact: boolean;
+  /** `MM-DD`. */
+  day: string;
+}
+
+/** Someone with a birthday, or whom a calendar's birthday belongs to. */
+export interface PersonBirthday {
+  id: number;
+  uid: string;
+  name: string;
+  /** `YYYY-MM-DD`, `--MM-DD` with no year, or null when PM doesn't know it. */
+  birthday: string | null;
+  leap_day: LeapDay | null;
+  is_me: boolean;
+  events: BirthdayOnCalendar[];
+}
+
+/** What the Calendar needs for birthdays, as `calendar_birthdays` answers. */
+export interface Birthdays {
+  people: PersonBirthday[];
+  /** Birthdays of nobody PM knows for sure, with who it could be by the name in the title. */
+  asks: { uid: string; person: number }[];
+}
 
 /** What the Calendar draws for one installed mod, as `calendar_overlays` answers. `source` is the
  *  calendar id its entries are drawn under and hidden by (`mod:<mod id>`; the Pinboard's stays
@@ -2170,7 +2429,8 @@ export type ProjectProposalEvent =
 // --- health ---
 
 /** Where health data came from (Rust `health::store::SourceKind`). */
-export type HealthSource = "google" | "health_connect" | "whoop" | "strava" | "google_export";
+export type HealthSource =
+  "google" | "health_connect" | "whoop" | "strava" | "google_export" | "daylio" | "pm";
 
 /** How much PM has of one source (Rust `health::store::Held`). */
 export interface HealthHeld {
@@ -2181,6 +2441,8 @@ export interface HealthHeld {
   workouts: number;
   /** Days with a figure. */
   days: number;
+  /** Entries of a mood. */
+  moods: number;
   /** The first and last day there is anything of, YYYY-MM-DD. */
   first: string | null;
   last: string | null;
@@ -2258,10 +2520,102 @@ export interface HealthAccount {
   held: HealthHeld | null;
 }
 
+/** A mood in a file, for the question which of five steps it is (Rust `health::moods::Named`). */
+export interface MoodName {
+  name: string;
+  entries: number;
+  /** 1 the lowest to 5 the best; null when nobody knows yet. */
+  step: number | null;
+  /** The person said so. */
+  said: boolean;
+}
+
+/** A day and the average of its moods, 1 to 5 (Rust `health::moods::DayMood`). */
+export interface MoodDay {
+  /** YYYY-MM-DD, where the person was. */
+  day: string;
+  average: number;
+}
+
+/** Something a day can be given (Rust `health::diary::Activity`). */
+export interface MoodActivity {
+  id: string;
+  name: string;
+  /** Not offered any more; the days that have it still say it. */
+  hidden: boolean;
+}
+
+export interface MoodGroup {
+  id: string;
+  name: string;
+  hidden: boolean;
+  activities: MoodActivity[];
+}
+
+/** What can be picked in the Moods tab (Rust `commands::mood_diary::Diary`). */
+export interface MoodDiary {
+  choices: {
+    /** The words for the steps 1 to 5. */
+    words: string[];
+    groups: MoodGroup[];
+  };
+  /** What the person had in another app and can't pick in PM yet, the one used most first. */
+  elsewhere: { activities: string[] };
+}
+
+/** One entry, wherever it came from (Rust `health::diary::Written`). */
+export interface MoodEntry {
+  id: string;
+  /** YYYY-MM-DD, where the person was. */
+  day: string;
+  /** HH:MM, by the person's clock. */
+  time: string | null;
+  /** 1 the lowest to 5 the best. */
+  step: number;
+  name: string;
+  activities: string[];
+  /** The ids of `activities`. Null for an entry from another app, which can't be changed here. */
+  picked: string[] | null;
+  title: string | null;
+  note: string | null;
+  from: HealthSource;
+}
+
+export interface MoodDraft {
+  /** Null for a new one. */
+  id: string | null;
+  day: string;
+  time: string | null;
+  step: number;
+  activities: string[];
+  note: string;
+}
+
+/** The question how a day was (Rust `commands::mood_reminder::Question`). */
+export interface MoodQuestion {
+  day: string;
+  /** The words for the steps 1 to 5. */
+  words: string[];
+}
+
+/** One change to what can be picked (Rust `health::diary::Change`). */
+export type MoodChange =
+  | { kind: "word"; step: number; name: string }
+  | { kind: "add_group"; name: string }
+  | { kind: "rename_group"; id: string; name: string }
+  | { kind: "move_group"; id: string; up: boolean }
+  | { kind: "remove_group"; id: string }
+  | { kind: "add_activity"; group: string; name: string }
+  | { kind: "rename_activity"; id: string; name: string }
+  | { kind: "move_activity"; id: string; group: string; at: number }
+  | { kind: "remove_activity"; id: string }
+  | { kind: "bring_back"; id: string };
+
 /** What chosen export files hold of one service (Rust `commands::health_files::HealthFile`). */
 export interface HealthFile extends Omit<HealthHeld, "read_at"> {
   /** What PM hasn't got of it, or what it has just taken. */
   taken: { new: number; changed: number; gone: number; days: number; left_out: number };
+  mood_names: MoodName[];
   /** Rows PM couldn't read. */
   unread: number;
 }
@@ -2447,11 +2801,11 @@ export interface MailAccount {
   folders: MailFolder[];
   last_synced_at: string | null;
   needs_reconnect: boolean;
-  /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on, and one at
+  /** Mail in it can be moved to a folder from PM. A Gmail or Outlook account's only once that was turned on, and one at
    *  another provider's only where its server can move a mail in one step. */
   can_file: boolean;
-  /** It is told when a mail was read in PM, or marked unread: not an Outlook one, and a Gmail one only once
-   *  filing was turned on. */
+  /** It is told when a mail was read in PM, or marked unread: a Gmail or Outlook one only once filing was
+   *  turned on. */
   can_mark: boolean;
   /** The person lets PM send from it. */
   can_send: boolean;
@@ -2691,10 +3045,66 @@ export interface MailLists {
   coming: boolean;
 }
 
+/** The mail under today's plan, of the accounts the assistant may read. */
+export interface MailToday {
+  /** Conversations with an unread mail that came in the last day. */
+  new: number;
+  you: number;
+  others: number;
+  /** Three at most, the one that has waited longest first. */
+  longest: { id: number; from: MailParty; subject: string; since: string }[];
+}
+
 /** Where a page of the list ended. */
 export interface MailAfter {
   received_at: string;
   id: number;
+}
+
+/** A conversation with somebody, on their page (#1506). Mirrors `WithMail` in src-tauri/src/mail/store/with.rs. */
+export interface MailWith {
+  /** The newest mail in it that is from them or to them. */
+  id: number;
+  received_at: string;
+  /** Its sender's words: shown as text, never as markup. */
+  subject: string;
+  from_them: boolean;
+  /** How many of its mails are from them or to them. */
+  mails: number;
+}
+
+/** Mirrors `MailWithPerson` in src-tauri/src/commands/mail_people.rs. */
+export interface MailWithPerson {
+  /** There is a mailbox to read. */
+  linked: boolean;
+  /** Mail shows on people's pages. One switch for all of them, off at first. */
+  shown: boolean;
+  entries: MailWith[];
+  next: MailAfter | null;
+}
+
+/** Mirrors `WrittenTo` in src-tauri/src/commands/mail_people.rs: whom the person writes to and doesn't have in
+ *  People. PM keeps none of it. */
+export interface WrittenTo {
+  /** There is a mailbox to look in. */
+  linked: boolean;
+  people: {
+    /** Nothing where no mail had one. */
+    name: string;
+    address: string;
+    /** How many they sent, and when the last one went. */
+    mails: number;
+    last: string;
+    known:
+      { is: "same_name"; who: { id: number; name: string } } | { is: "unsure" } | { is: "new" };
+  }[];
+}
+
+/** Somebody ticked, and the contact they are, or null for a new one. */
+export interface WrittenToPick {
+  name: string;
+  address: string;
+  onto: number | null;
 }
 
 /** A mail in a list. All of its words are its sender's: shown as text, never as markup. */
@@ -3982,6 +4392,20 @@ export interface Attendee {
   self: boolean;
 }
 
+/** A meeting's phone number, and what to type once it answers (Rust `calendar::DialIn`). Never logged. */
+export interface DialIn {
+  number: string;
+  codes: { kind: string; value: string }[];
+  /** A page with the numbers of other countries. */
+  more: string | null;
+}
+
+/** A Google Calendar event label (Rust `calendar_labels::ShownLabel`): a colour, which may have a name. */
+export interface EventLabel {
+  name: string | null;
+  color: string;
+}
+
 /** A mirrored calendar event (the agenda list + the detail popup). `start` is an ISO datetime, or a
  *  plain date for all-day events. The fields below `uid` are the richer detail the popup shows; they
  *  are populated per provider and default to empty on the assistant/focus read paths. */
@@ -4009,6 +4433,8 @@ export interface CalendarEvent {
   attendees?: Attendee[];
   /** A video-call join link (Meet / Teams). */
   conference_url?: string | null;
+  /** How to join the call by phone, when its provider says. Absent otherwise. */
+  dial_in?: DialIn | null;
   recurring?: boolean;
   /** How the series repeats, in words ("Weekly on Monday"): iCal rows only, as a Google or Outlook
    *  occurrence doesn't carry its series' rule. */
@@ -4033,6 +4459,9 @@ export interface CalendarEvent {
   /** Google's own colour for the event ("1"–"11"), and its label. */
   color_id?: string | null;
   event_label_id?: string | null;
+  /** From the listed rows only: that label's name and colour ("#rrggbb"), when PM knows its calendar's
+   *  list of them. Absent otherwise. */
+  label?: EventLabel | null;
   /** The zone the start is written in (Google `start.timeZone`) and the end's (v65, Google only): an
    *  IANA name the backend could parse, else null. Not the calendar's zone. */
   start_zone?: string | null;
@@ -4726,6 +5155,45 @@ export interface CalendarSynced {
   calendar_ids: string[];
 }
 
+/** One event of a calendar file, as the list shows it. */
+export interface CalendarFileEvent {
+  title: string;
+  start: string;
+  all_day: boolean;
+  /** How it repeats, in words. */
+  repeats: string | null;
+  /** How many of its dates were changed or taken out on their own. */
+  changed: number;
+}
+
+/** What is in a calendar file (.ics) the user picked. */
+export interface CalendarFile {
+  token: string;
+  name: string;
+  /** The first of them, by when they start. */
+  events: CalendarFileEvent[];
+  total: number;
+  left_out: { title: string; why: "time" | "repeat" | "cancelled" | "from_then_on" }[];
+  left_out_total: number;
+  /** How many have guests, who aren't brought along. */
+  with_guests: number;
+  /** How many name a time zone PM doesn't know. */
+  unknown_zones: number;
+  /** The file ends in the middle, or has more than PM reads. */
+  cut_short: boolean;
+}
+
+/** What came of bringing a calendar file in, all its runs into one calendar together. */
+export interface FileBroughtIn {
+  added: number;
+  there: number;
+  not_added: { title: string; why: string }[];
+  not_added_total: number;
+  /** Still to do: it was stopped, or stopped by itself (`problem`). */
+  waiting: number;
+  problem: string | null;
+}
+
 /** What a change check of the Google calendars did (`check_google_calendars`). */
 export interface CalendarCheck {
   /** Google calendars asked about. */
@@ -4815,6 +5283,14 @@ export interface EventMilestone {
 /** Which occurrences a choice of project is for; on an event that doesn't repeat they mean the same. */
 export type EventProjectReach = "every" | "only_this";
 
+/** Someone a task is for, or about (#1506): beside the task, never in `Task`, which a mod's frame gets.
+ *  Mirrors `TaskPerson` in src-tauri/src/people/on_tasks.rs. */
+export interface TaskPerson {
+  id: number;
+  uid: string;
+  name: string;
+}
+
 /** Someone the user put on an event, in PM alone. Mirrors `EventPerson` in src-tauri/src/people/on_events.rs. */
 export interface EventPerson {
   id: number;
@@ -4845,6 +5321,55 @@ export interface DueEventReminder {
   /** Days until it starts; 0 is today. */
   days_left: number;
   people: EventPerson[];
+}
+
+/** Somebody in People, as a reminder names them. Mirrors `Who` in src-tauri/src/adds_up.rs. */
+export interface AddsUpWho {
+  uid: string;
+  name: string;
+}
+
+/** One fact of a reminder that puts several together. Days are counted from today; an `href` is PM's own
+ *  address of the thing (`lib/targets`). Mirrors `Fact` there. */
+export type AddsUpFact =
+  | {
+      kind: "letter";
+      who: AddsUpWho;
+      waits: "you" | "them";
+      subject: string;
+      on: string;
+      days: number;
+      href: string;
+    }
+  | {
+      kind: "due";
+      title: string;
+      project: string | null;
+      on: string;
+      days: number;
+      begun: boolean;
+      href: string;
+    }
+  | { kind: "open"; title: string; href: string }
+  | {
+      kind: "meeting";
+      who: AddsUpWho;
+      title: string;
+      on: string;
+      start: string;
+      all_day: boolean;
+      days: number;
+      href: string;
+    }
+  | { kind: "more"; count: number }
+  | { kind: "booked"; minutes: number };
+
+/** Mirrors `Reminder` there. */
+export interface AddsUp {
+  key: string;
+  facts: AddsUpFact[];
+  /** Tomorrow is too late to do something about it. */
+  pressing: boolean;
 }
 
 /** A project's next linked meeting. Mirrors `NextMeeting` in src-tauri/src/projects.rs. */
@@ -6351,11 +6876,34 @@ export interface PersonSource {
   didnt_keep?: string[];
 }
 
+/** How often to be in touch (`people::in_touch::Every`): "P10D", "P6W", "P3M" or "P1Y". */
+export type TouchEvery = string;
+
+/** What is set for somebody to keep in touch with (`people::in_touch::InTouch`). Days are `YYYY-MM-DD`. */
+export interface InTouch {
+  every: TouchEvery;
+  /** The newest meeting, call, message or mail, or null. A note isn't one. */
+  last: string | null;
+  /** That was a mail, which the timeline doesn't show. */
+  mail: boolean;
+  /** The day it is time again, or was. */
+  due: string;
+}
+
+/** Somebody it is time to be in touch with (`people::in_touch::ReachOut`). */
+export interface ReachOut extends InTouch {
+  id: number;
+  uid: string;
+  display_name: string;
+}
+
 /** One person, everything (`people::Person`). */
 export interface Person {
   id: number;
   uid: string;
   display_name: string;
+  /** The number of their photo, another one whenever the photo changes. Absent reads as none. */
+  photo?: string | null;
   given_name: string;
   middle_name: string;
   family_name: string;
@@ -6369,6 +6917,8 @@ export interface Person {
   /** `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. */
   met_on: string | null;
   notes: string;
+  /** The notes in their blocks where any has formatting, else empty or absent. */
+  note_blocks?: NoteBlock[];
   starred: boolean;
   /** When they went to Trash, or null. */
   /** This person is the user. Absent reads as not. */
@@ -6381,6 +6931,8 @@ export interface Person {
   labels: PersonLabelRef[];
   /** The newest "met" entry's date, or null. */
   last_met: string | null;
+  /** How often to be in touch with them, when the user set it. */
+  in_touch?: InTouch | null;
   /** The first page of their timeline, newest first. */
   timeline: TimelinePage;
   sources: PersonSource[];
@@ -6388,6 +6940,9 @@ export interface Person {
   projects: string[];
   /** Whose record has them as a relation, by name (`people::links`). Read only: it is written there. */
   related_to?: RelatedTo[];
+  /** Who was merged into them in the last 30 days, newest first: each can be separated again. Empty for
+   *  somebody in Trash. */
+  merged?: MergedIn[];
   /** Where on the clock they are (`people::zone_hint`); null with no address or place. */
   zone_hint?: ZoneHint | null;
   /** The ids of the details a map of Atlas's own shows (`people.places`): each address that holds today,
@@ -6395,6 +6950,15 @@ export interface Person {
   on_map?: number[];
   /** Their own order of the record (`people::order`); absent or null is the usual one. */
   order?: PersonOrder | null;
+}
+
+/** A merge that can still be taken apart (`people::merge::apart::MergedIn`). */
+export interface MergedIn {
+  /** The merge, for `separatePeople`. */
+  id: number;
+  /** What the other person was called before it. */
+  name: string;
+  merged_at: string;
 }
 
 /** Someone who has this person as a relation. `label` is what this person is to them ("Sister"), or
@@ -6484,6 +7048,8 @@ export interface PersonRow {
   id: number;
   uid: string;
   display_name: string;
+  /** The number of their photo, another one whenever the photo changes. Absent reads as none. */
+  photo?: string | null;
   /** The primary email, else the primary phone. */
   primary: string | null;
   /** The first work organisation. */
@@ -6527,6 +7093,13 @@ export interface PersonDetailDraft {
   linked: number | null;
 }
 
+/** A part of somebody's notes (`people::note_blocks`): its plain words, and the same as Markdown where
+ *  they have formatting. */
+export interface NoteBlock {
+  text: string;
+  md?: string;
+}
+
 /** One person to create or save (`people::PersonDraft`): the whole record. Every field is
  *  required on purpose: Rust defaults an omitted one, and a save writes every column, so a
  *  draft that left out `notes` or `starred` would blank them on the stored person. */
@@ -6543,6 +7116,7 @@ export interface PersonDraft {
   met_where: string;
   met_on: string | null;
   notes: string;
+  note_blocks: NoteBlock[];
   starred: boolean;
   details: PersonDetailDraft[];
 }
@@ -6745,7 +7319,9 @@ export type PeopleFilter =
   | "Unlabelled"
   | { Label: number }
   /** Anyone who is any of these to you. */
-  | { Relations: string[] };
+  | { Relations: string[] }
+  /** Everyone linked to the project, by its own name. */
+  | { Project: string };
 
 /** How the list is ordered. */
 export type PeopleSort = "First" | "Last" | "RecentlyMet";
@@ -6880,7 +7456,9 @@ export interface PeopleImportPreview {
   no_name: number;
   /** Cards that repeated an earlier card's id. */
   repeated: number;
-  photos_skipped: boolean;
+  /** People whose photo comes along, and people whose photo PM leaves out. */
+  photos: number;
+  photos_left: number;
   /** False when the file was cut short or hit a limit. */
   complete: boolean;
   warnings: { kind: PeopleImportWarningKind; count: number }[];
@@ -6894,7 +7472,7 @@ export interface PeopleImportOptions {
   label?: string | null;
 }
 
-/** What PM knows of a friend in a Snapchat export (`people::from_snapchat::Known`). */
+/** What PM knows of a friend in a Snapchat export (`people::from_network::Known`, without its `unsure`). */
 export type SnapchatKnown =
   { is: "already" } | { is: "same_name"; who: { id: number; name: string } } | { is: "new" };
 
@@ -6910,19 +7488,112 @@ export interface SnapchatPreview {
   places: number;
 }
 
-/** A ticked friend: which one, and the contact they are, or null for a new person. */
-export interface SnapchatPick {
+/** The networks whose export is a list of people (`network_export::Network`). */
+export type PeopleNetwork = "linkedin" | "instagram";
+
+/** What a LinkedIn or Instagram export holds (`commands::network_export::NetworkPreview`). A row is named by its
+ *  place. `unsure` is a name that several contacts have, or several people in the export. */
+export interface NetworkPreview {
+  preview_id: string;
+  people: {
+    name: string;
+    username: string;
+    /** Their job and company, where the file says. */
+    about: string;
+    follows: "each_other" | "you" | "by_you" | null;
+    known: SnapchatKnown | { is: "unsure" };
+  }[];
+  /** Lines without a name or a link. */
+  unread: number;
+  /** The person's own jobs and schools are in the file too, and stay out. */
+  own: boolean;
+}
+
+/** Somebody ticked in an export: which one, and the contact they are, or null for a new person. */
+export interface ExportPick {
   n: number;
   onto: number | null;
 }
 
-/** What became of one chat (`commands::snapchat::ChatDone`). */
-export type SnapchatChatDone = "added" | "continued" | "nothing_new";
+/** What became of one chat of an export (`commands::chat_documents::ChatDone`). */
+export type ImportedChat = "added" | "continued" | "nothing_new";
+
+/** Which number of a WhatsApp chat's dates is which (`whatsapp::Order`). */
+export type WhatsappOrder = "day" | "month" | "year";
+
+/** One chat exported from WhatsApp (`commands::whatsapp::WhatsappChat`). */
+export interface WhatsappChat {
+  name: string;
+  group: boolean;
+  messages: number;
+  /** Of them, the ones with a picture or another file, which stays out. */
+  with_files: number;
+  /** How its dates can be read: one way, or two when nothing in the file settles it. `fresh` are the messages
+   *  that aren't in PM yet, `first` and `last` days, `YYYY-MM-DD`. */
+  readings: {
+    order: WhatsappOrder;
+    first: string;
+    last: string;
+    fresh: number;
+    standing: "new" | "goes_on" | "after_a_gap";
+  }[];
+  /** Who in it may be a contact. `n` is their place in the chat, `shown` what it calls them. */
+  people: { n: number; shown: string; who: { id: number; name: string } }[];
+}
+
+/** What the chosen WhatsApp files hold (`commands::whatsapp::WhatsappPreview`). */
+export interface WhatsappPreview {
+  preview_id: string;
+  chats: WhatsappChat[];
+  /** Files with no chat in them. */
+  others: number;
+}
+
+/** Why a site said nothing of a link (`saved_links::look::Trouble`). */
+export type LinkTrouble = "unreachable" | "not_there" | "refused" | "not_a_page";
+
+/** What PM found out about a link (`commands::saved_links::ReadLink`). Other people's words. */
+export interface ReadLink {
+  url: string;
+  site: "youtube" | "instagram" | "closed" | "page";
+  title: string | null;
+  by: string | null;
+  text: string | null;
+  trouble: LinkTrouble | null;
+  /** The document that has this link already. */
+  saved: { document_id: number; title: string } | null;
+}
+
+/** A page the browser's extension handed over (`open_anywhere::handed::Handed`). Any website can make one up:
+ *  it only fills in the window. */
+export interface HandedPage {
+  url: string;
+  title: string;
+  /** What was marked on the page. */
+  text: string;
+}
+
+/** A link to save (`commands::saved_links::LinkToSave`). */
+export interface LinkToSave {
+  url: string;
+  title: string;
+  by: string;
+  note: string;
+  text: string;
+  from: "paste" | "share" | "browser";
+}
+
+/** What became of it (`commands::saved_links::SavedLink`). */
+export interface SavedLink {
+  document_id: number;
+  title: string;
+  done: "saved" | "note_added" | "already_there";
+}
 
 /** A person PM kept its own values for, and which (`people::import::KeptNote`). */
 export interface PeopleImportKept {
   name: string;
-  /** "name", "birthday", "where you met", "notes" or "some details (over the limit)". */
+  /** "name", "birthday", "where you met", "notes", "how often to be in touch" or "some details (over the limit)". */
   fields: string[];
 }
 
@@ -6936,6 +7607,9 @@ export interface PeopleImportResult {
   /** Names of people who came back from Trash. */
   restored: string[];
   kept: PeopleImportKept[];
+  /** Questions now open, where the file and the user changed the same thing ("Changes to check"). Absent
+   *  from an import that only fills in. */
+  asked?: number;
   /** People in this import who now have a possible duplicate. */
   review: number;
   /** New people with no look-alike: the ones "Also add these people to Google Contacts" adds. */
@@ -7016,6 +7690,8 @@ export type HealthCompany = CloudProviderId | "ollama";
 /** Mirrors `HealthYes` in src-tauri/src/assistant/health_yes.rs. */
 export interface HealthYes {
   on: boolean;
+  /** The moods they logged too. */
+  moods: boolean;
   companies: HealthCompany[];
 }
 
@@ -7067,6 +7743,8 @@ export interface DayPlanState {
   /** The hour a day begins at. */
   hour: number;
   limit_usd: number | null;
+  /** Mail shows under it, and it may name the mails that have waited longest. */
+  mail: boolean;
   spent_usd: number;
   unpriced: number;
   /** What a run now is likely to take; null when no model is set up. */
@@ -7132,6 +7810,8 @@ export interface AssistantPart {
 export type WorkLogPart = "waiting" | "working" | "other" | "quiet" | "finished" | "notes";
 
 export interface WorkLog {
+  /** Names the log, for reading it again and for stopping it. */
+  file: string;
   /** Null when the document has left PM. */
   document: { id: number; title: string } | null;
   /** The app that did the work, as the document says. */
@@ -7169,6 +7849,68 @@ export interface Watch {
   error: string | null;
   /** Whether its new entries are filed in projects. */
   sorting: WatchSorting;
+}
+
+/** Which column of a list is what (#1706), by the columns' names. */
+export interface TrackedMapping {
+  title: string;
+  status: string | null;
+  date: string | null;
+  project: string | null;
+  /** A status as the list has it, and PM's word for it. */
+  statuses: Record<string, MilestoneStatus>;
+}
+
+/** A tab of a spreadsheet, for choosing what its columns are. What is in it is outside text. */
+export interface TrackedPart {
+  part: string;
+  rows: number;
+  /** PM couldn't read all of it. */
+  cut: boolean;
+  columns: TrackedColumn[];
+  guess: TrackedMapping | null;
+  /** PM tracks it already, with these choices. */
+  tracked: { id: number; project: string; mapping: TrackedMapping } | null;
+}
+
+export interface TrackedColumn {
+  name: string;
+  examples: string[];
+  /** How many cells say something, and how many of them name a day. */
+  filled: number;
+  dates: number;
+  /** Its different values, or none when there are too many for a status. */
+  values: { value: string; rows: number; progress: MilestoneStatus }[];
+}
+
+/** What a reading came to. */
+export interface TrackedTaken {
+  made: number;
+  changed: number;
+  gone: number;
+}
+
+/** A list PM tracks, as a project's page shows it. */
+export interface TrackedList {
+  id: number;
+  name: string;
+  part: string;
+  project: string;
+  /** The spreadsheet in PM, while it is there. */
+  document: number | null;
+  read_at: string | null;
+  error: string | null;
+  rows: TrackedRow[];
+}
+
+/** One of its milestones in this project. */
+export interface TrackedRow {
+  milestone: number;
+  /** The row isn't in the list any more. */
+  gone: boolean;
+  /** What the row says, where the milestone says something else. */
+  status: MilestoneStatus | null;
+  due: string | null;
 }
 
 /** What PM does with a new entry: nothing, suggest a project and wait for the user, or file it at once. */
@@ -7235,16 +7977,17 @@ export interface EntryDecision {
   project: string | null;
 }
 
-/** What was filed in a project, and what the work log says about it. */
+/** What was filed in a project, and what each work log says about it. */
 export interface EntriesInProject {
   entries: EntryFiling[];
+  /** One for each app that says something about it. */
   work: {
     app: string | null;
     document: number;
     updated: string | null;
     /** `text` is what stands after the name. */
     lines: { name: string; part: WorkLogPart; text: string; since: string | null }[];
-  } | null;
+  }[];
   projects: string[];
 }
 
@@ -7285,7 +8028,30 @@ export type AssistantChange =
   | { kind: "quiet_milestone"; id: number }
   | { kind: "resolve_flag"; id: number }
   | { kind: "quiet_flag"; id: number }
+  /** Something to remember about the person. */
+  | ({ kind: "add_memory" } & NewMemory)
+  /** It takes the place of `id`, which stays with the days it held. */
+  | ({ kind: "replace_memory"; id: number } & NewMemory)
+  | { kind: "edit_memory"; id: number; value: string | null; ends_on: string | null }
+  /** A thing of a mod's, which the mod changes after the yes. */
+  | { kind: "move_thing"; id: number; day: string }
+  | { kind: "pause_thing"; id: number; paused: boolean }
   | EventChange;
+
+/** What a new memory says. */
+export interface NewMemory {
+  value: string;
+  project: string | null;
+  condition: string | null;
+  what?: MemoryKind | null;
+  /** Whom of the contacts it is about; `which`: those the name in it fits, to choose from before the yes. */
+  person?: number | null;
+  which?: number[];
+  starts_on?: string | null;
+  ends_on: string | null;
+  chat?: number | null;
+  message?: number | null;
+}
 
 /** What the Calendar tab did with an event because a line in the Focus box asked for it (#1447): only for the
  *  list of what was changed. */
@@ -7321,12 +8087,32 @@ export interface AssistantAppTalk {
   local: boolean;
 }
 
+/** The mod that makes a change, and how far that is: null while the person hasn't said yes. `waits` and `off` (the
+ *  mod is switched off): it hasn't yet. `moved` and `gone`: the thing was changed or removed in the mod
+ *  meanwhile, so nothing was done. */
+export interface AssistantCarrier {
+  mod: string;
+  name: string;
+  how: "waits" | "off" | "made" | "moved" | "gone" | null;
+}
+
 /** One change, from the day it was suggested until long after it was undone. */
 export interface AssistantEntry {
   id: number;
   batch: number;
   origin: {
-    from: "focus" | "report" | "notice" | "chat" | "app" | "pick" | "elsewhere";
+    from:
+      | "focus"
+      | "report"
+      | "notice"
+      | "chat"
+      | "app"
+      | "pick"
+      | "import"
+      | "profile"
+      /** What PM noticed by itself in what the person typed, in `conversation` or the Focus box. */
+      | "noticed"
+      | "elsewhere";
     conversation: number | null;
     message: number | null;
   };
@@ -7336,19 +8122,26 @@ export interface AssistantEntry {
   small: boolean;
   state: "proposed" | "applied" | "undone" | "rejected";
   change: AssistantChange;
-  /** The task, milestone or event it is about. */
+  /** The task, milestone, event or thing to remember it is about. */
   about: string;
+  /** The contacts a memory may be about, where its name fits several, each with what tells them apart. The person
+   *  says which before their yes. */
+  which?: { id: number; name: string; hint: string | null }[];
   project: string | null;
   fields: AssistantField[];
   /** The whole of the thing as it would be, or became; null once deleted. */
   becomes: Record<string, string | number | boolean | null> | null;
   reason: string;
+  /** The reason is a model's words. */
+  by_model: boolean;
   based_on: string[];
   /** While it waits: what is different since it was suggested. */
   since: AssistantField[];
   /** When it was decided, or suggested while it waits. */
   at: string;
   undone_at: string | null;
+  /** Null where PM makes the change itself. */
+  carrier: AssistantCarrier | null;
 }
 
 /** How one change of a yes, a no or an undo went. `changed`: the thing isn't as it was, so nothing was
@@ -7463,3 +8256,120 @@ export interface AskedLine {
 
 /** What the page tells of a line in the Focus box; mirrors `asked::Step::from_page`. */
 export type AskedStep = "picked" | "yes" | "no" | "handed" | "failed";
+
+/** One of the person's own places (`your_places.rs`, #1707). Where it is stays in Rust. */
+export type OwnPlaceKind = "home" | "work" | "other";
+export type OwnPlaceExact = "spot" | "postcode" | "town";
+export interface OwnPlace {
+  id: number;
+  name: string;
+  kind: OwnPlaceKind;
+  exact: OwnPlaceExact;
+  /** In words, once the list of towns is here. */
+  town: string | null;
+  /** "you", or the id of the mod that offered it. */
+  source: string;
+  confirmed: boolean;
+}
+
+/** What PM found for the words of where a place is. */
+export type FoundPlace =
+  | { what: "here"; exact: OwnPlaceExact; town: string | null }
+  /** A list may say: of this country, or of the world's towns where that is empty. */
+  | { what: "needs"; country: string }
+  | { what: "unknown" }
+  /** A position with no town near it, and the exact spot isn't to be kept. */
+  | { what: "no_town" };
+
+/** Where a place is that a mod offers: longitude, then latitude. */
+export interface OfferedAt {
+  at: readonly [number, number];
+  exact: OwnPlaceExact;
+}
+
+/** PM's word on a mod's places: one for each, in their order. */
+export interface OfferedViews {
+  /** The list of the world's towns is here. */
+  towns: boolean;
+  /** The town it is in, and what the person calls the one they have there already. */
+  places: { town: string | null; known: string | null }[];
+}
+
+/** One the person ticked, with what they made of it. */
+export interface TickedPlace {
+  name: string;
+  kind: OwnPlaceKind;
+  place: OfferedAt;
+  spot: boolean;
+}
+
+/** A page of Notion named in an outcome (Rust `notion::bring::Named`). */
+export interface NotionNamed {
+  title: string;
+  /** Its document, by its lasting name. */
+  doc: string | null;
+  why: string | null;
+}
+
+/** How far bringing pages over is, and what came of it (Rust `notion::bring::Progress`). */
+export interface NotionProgress {
+  done: number;
+  known: number;
+  now: string | null;
+  added: number;
+  /** In PM already. */
+  same: number;
+  /** Rows that are only in their database's table. */
+  inside: number;
+  pictures: number;
+  files: number;
+  failed: NotionNamed[];
+  failed_in_all: number;
+  /** Files that pages name and that aren't in the export. */
+  missed: number;
+  missed_in: NotionNamed[];
+}
+
+/** How the last run ended (Rust `notion::run::Outcome`). */
+export interface NotionOutcome {
+  ended: "done" | "stopped" | "failed" | "closed";
+  at: string;
+  why: string | null;
+  progress: NotionProgress;
+}
+
+/** A page at the top of an export (Rust `notion::run::RootRow`). */
+export interface NotionRoot {
+  /** Its place among all pages, which names it to Rust. */
+  n: number;
+  title: string;
+  database: boolean;
+  /** How many documents it and everything in it becomes, and how many of them are in PM. */
+  documents: number;
+  there: number;
+  /** Rows that are only a line in a table. */
+  rows: number;
+}
+
+/** An export to choose from (Rust `notion::run::Shown`). */
+export interface NotionExport {
+  id: string;
+  pages: NotionRoot[];
+  /** Files that no page names. */
+  unnamed: number;
+}
+
+/** What PM is doing with a Notion export (Rust `notion::run::Status`). */
+export interface NotionStatus {
+  doing: "nothing" | "reading" | "bringing";
+  /** How many of how many pages are read. */
+  read: number;
+  of: number;
+  progress: NotionProgress;
+  /** Why the last file couldn't be read. */
+  trouble: string | null;
+  export: NotionExport | null;
+  last: NotionOutcome | null;
+  /** Where files go that aren't pictures. */
+  folder: string | null;
+}

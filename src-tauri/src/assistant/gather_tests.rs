@@ -207,13 +207,13 @@ fn fill(conn: &Connection, mark: &str) {
     );
     run(
         conn,
-        "INSERT INTO preferences(scope, value, user_confirmed) VALUES ('global', ?1, 1)",
+        "INSERT INTO preferences(scope, value, source, user_confirmed) VALUES ('global', ?1, 'user', 1)",
         [named("preference")],
     );
 }
 
-/// The sections that have lines in a [`fill`]ed vault: all but mail, which PM doesn't read yet, and the
-/// flags, which only a check writes.
+/// The sections that have lines in a [`fill`]ed vault: all but mail, which needs a linked account
+/// (`mail_today_tests.rs` has one), and the flags, which only a check writes.
 fn with_lines() -> impl Iterator<Item = Kind> {
     Kind::ALL
         .into_iter()
@@ -757,4 +757,60 @@ fn the_fingerprint_moves_with_the_facts_and_the_model_and_with_nothing_else() {
     assert_ne!(of(&without, "a"), first);
     task(&conn, "One more", None, None, FRESH);
     assert_ne!(of(&later, "a"), first);
+}
+
+#[test]
+fn the_plan_is_told_which_document_an_ai_wrote() {
+    let (_d, conn) = store();
+    fill(&conn, "Blue");
+    document(
+        &conn,
+        77,
+        "Bread answer",
+        "Blue project",
+        "",
+        "2026-12-29 09:00:00",
+    );
+    run(
+        &conn,
+        "UPDATE documents SET written_by = 'ai' WHERE id = 77",
+        [],
+    );
+    let part = what_changed(&conn);
+    let marked = line(&part, Kind::Documents, "Bread answer");
+    assert!(
+        marked.contains("written by an AI, not by the user"),
+        "{marked}"
+    );
+    assert_eq!(part.text.matches("written by").count(), 1);
+}
+
+/// Who a task is for (#1506, I-40): with contacts switched off for the assistant, its picture doesn't change.
+#[test]
+fn the_plan_knows_who_a_task_is_for_where_contacts_may_be_read() {
+    let (_d, conn) = store();
+    conn.execute("INSERT INTO tasks(title) VALUES ('Order the tiles')", [])
+        .unwrap();
+    let task = conn.last_insert_rowid();
+    let off = Ask {
+        contacts: false,
+        ..ask(Mode::Everything)
+    };
+    let text = |ask: &Ask| {
+        let parts = gather(&conn, ask).unwrap();
+        parts.into_iter().map(|p| p.text).collect::<String>()
+    };
+    let before = text(&off);
+    crate::tasks::put_two_people_on(&conn, &[task]);
+    assert_eq!(text(&off), before);
+
+    let on = text(&ask(Mode::Everything));
+    assert!(
+        on.contains("for or about Ada Example and Ben Example"),
+        "{on}"
+    );
+    assert!(
+        on.contains("on an open task; open tasks for or about them: Order the tiles"),
+        "{on}"
+    );
 }

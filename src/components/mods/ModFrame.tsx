@@ -118,6 +118,7 @@ import {
   readPeopleWanted,
   readFileToSave,
   readPicture,
+  readPlacesOffered,
   readTaskEditorRequest,
   type ModPageHooks,
   type ModSource,
@@ -128,6 +129,7 @@ import { FrameVoice } from "./frameVoice";
 import { TierBadge } from "./TierBadge";
 import {
   EventPump,
+  FOCUS_HEIGHT,
   FloodGate,
   INTERNAL_MESSAGE,
   MAX_IN_FLIGHT,
@@ -177,6 +179,9 @@ export function ModFrame(props: ModFrameProps) {
   // Another mod is another frame: remount, so no session, state or element carries over.
   return <SealedFrame key={props.modId} {...props} />;
 }
+
+/** How long a page on Focus takes to have what it shows, from the first height it says. */
+const OPENING_MS = 1500;
 
 /** Why PM stopped a frame. */
 type StopReason = "navigated" | "flooded";
@@ -431,6 +436,19 @@ function performPageAction(
       }
       return { opened: true };
     }
+    case "places.offer": {
+      // PM's own list of them, for the person to tick. What comes of it the mod isn't told.
+      if (!ctx.hooks.offerPlaces) {
+        throw new Error("places.offer: nothing to open the list with");
+      }
+      if (!ctx.hooks.offerPlaces(ctx.source, session, readPlacesOffered(args))) {
+        throw new PageRefusal(
+          "rateLimited",
+          say("PM can't open the list of places now: something else is open."),
+        );
+      }
+      return { opened: true };
+    }
     case "ui.savePicture": {
       // The system's own window for saving, one at a time. The frame hears how it ended, not where the picture went.
       const { name, png } = readPicture(args);
@@ -626,8 +644,20 @@ function SealedFrame({
   useLayoutEffect(() => {
     onClosedRef.current = onClosed;
   });
-  const [height, setHeight] = useState<number | null>(null);
+  const [asked, setHeight] = useState<number | null>(null);
+  const height = onFocus ? Math.min(asked ?? FOCUS_HEIGHT.start, FOCUS_HEIGHT.most) : asked;
   const frameRef = useRef<HTMLIFrameElement>(null);
+  // On Focus the page is long, and what just grew may reach below the window: it is seen whole while it opens, which
+  // takes a page a step or two ("Opening…", then what it has), and after that only while the person is in it.
+  const opening = useRef(0);
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!onFocus || asked === null || frame === null) return;
+    opening.current ||= Date.now() + OPENING_MS;
+    if (Date.now() < opening.current || document.activeElement === frame) {
+      frame.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [onFocus, asked]);
   const liveRef = useRef<Live | null>(null);
 
   // First-use questions (see the header). `asking` is what is on screen, oldest first; the calls
@@ -1020,7 +1050,10 @@ function SealedFrame({
           sandbox="allow-scripts"
           allow=""
           title={name}
-          className={cn("block w-full border-0", height === null ? "min-h-0 flex-1" : "flex-none")}
+          className={cn(
+            "block w-full scroll-my-3 border-0",
+            height === null ? "min-h-0 flex-1" : "flex-none",
+          )}
           style={height === null ? undefined : { height }}
           onLoad={onLoad}
         />

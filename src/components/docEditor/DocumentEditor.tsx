@@ -8,6 +8,9 @@
 // Nothing typed is lost without being asked about: Close, Escape, a press outside and "Open original" all
 // come through `leave`. The question itself is UnsavedQuestion's, which a quit asks too.
 
+import { deleteSelection } from "prosemirror-commands";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { open as pick } from "@tauri-apps/plugin-dialog";
 import {
   type CSSProperties,
   type RefObject,
@@ -15,6 +18,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
@@ -22,11 +26,14 @@ import {
 
 import { apiOff } from "../../lib/docEditor/apiOff";
 import {
+  changePicture,
   closeLinkPanel,
   COMMANDS,
   formatState,
+  insertPictures,
   linkTarget,
   openLinkPanel,
+  pictureSelected,
   removeLink,
   setColour,
   setLink,
@@ -35,6 +42,7 @@ import {
   plainColour,
   type PlainLink,
   plainLinkTarget,
+  plainPictures,
   plainState,
   plainTable,
   removePlainLink,
@@ -56,12 +64,16 @@ import {
   closeEditor,
   editingSignIn,
   editorHoldsText,
+  takeDrops,
+  turnDocument,
   useUnsavedAsk,
 } from "../../lib/docEditor/shown";
 import { providerOf } from "../../lib/docEditor/keptEdit";
+import { canTurn } from "../../lib/docEditor/turning";
 import { useDocZoom } from "../../lib/docZoom";
 import { insertTable } from "../../lib/docEditor/tables";
-import { IS_MAC } from "../../lib/setupGuide";
+import { addPictures, PICTURE_ENDINGS } from "../../lib/pictures";
+import { IS_MAC, PLATFORM } from "../../lib/setupGuide";
 import { stopSignInsFor } from "../../lib/signInPages";
 import { LinkPanel } from "../calendar/edit/LinkPanel";
 import { SignInWait } from "../SignInWait";
@@ -72,12 +84,15 @@ import { EngineNote } from "./EngineNote";
 import { EditorToolbar, type ToolbarHandle, type ToolbarKey } from "./EditorToolbar";
 import { FindPanel } from "./FindPanel";
 import { IntoView } from "./IntoView";
+import { PicturePanel } from "./PicturePanel";
 import { type PlainDocHandle, PlainDocEditor } from "./PlainDocEditor";
 import { Refusal } from "./Refusal";
 import { type RichDocHandle, RichDocEditor } from "./RichDocEditor";
 import { SaveAsDialog } from "./SaveAsDialog";
 import { openToolbarMenu } from "./toolbarMenus";
-import { say } from "../../kit/lib/words";
+import { say, sayCount } from "../../kit/lib/words";
+
+const NO_PICTURES = say("PM can't add a picture to this file. It can to documents written in PM.");
 
 const TOO_LONG = say(
   "This is over 2 MB of text, which is the most PM can save in one document. Take some out, or move part of it to another document.",
@@ -193,6 +208,55 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
     const at = document.activeElement;
     if (at === dialog || !dialog?.contains(at)) (editor.current ?? plain.current)?.focus();
   }, [asking, notice, engine, titleId]);
+
+  const { holdsPictures } = session;
+  /** Why a picture wasn't added. */
+  const [refused, setRefused] = useState<string | null>(null);
+  const picture = rich && pictureSelected(rich.state);
+
+  /** Put these where the cursor is, once the vault has them. */
+  async function addThem(from: readonly (Blob | string)[]) {
+    if (!from.length) return;
+    setRefused(null);
+    if (!holdsPictures) {
+      setRefused(NO_PICTURES);
+      return;
+    }
+    const added = await addPictures(from);
+    setRefused(added.refused);
+    if (!added.names.length) return;
+    if (session.rich) editor.current?.run(insertPictures(added.names));
+    else plain.current?.run((_text, from, to) => plainPictures(from, to, added.names));
+    saying(sayCount(added.names.length, "Picture added", "{n} pictures added"));
+  }
+  async function choosePictures() {
+    const chosen = await pick({
+      multiple: true,
+      filters: [{ name: say("Pictures"), extensions: PICTURE_ENDINGS }],
+    }).catch(() => null);
+    if (chosen?.length) await addThem(chosen);
+    else (editor.current ?? plain.current)?.focus();
+  }
+
+  // Files dropped on the window. Tauri has them, and the page never hears of them.
+  const taking = holdsPictures && !asking;
+  const onDropped = useEffectEvent((paths: string[], at: { x: number; y: number }) => {
+    if (!taking || !paths.length) return;
+    // Only Windows counts in the screen's own pixels.
+    const scale = PLATFORM === "windows" ? window.devicePixelRatio : 1;
+    editor.current?.cursorAt(at.x / scale, at.y / scale);
+    void addThem(paths);
+  });
+  useEffect(() => {
+    takeDrops(taking);
+    return () => takeDrops(false);
+  }, [taking]);
+  useEffect(() => {
+    const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === "drop") onDropped(payload.paths, payload.position);
+    });
+    return () => void unlisten.then((stop) => stop());
+  }, []);
 
   const canSave = session.canSave;
   // Nothing to make a document of yet.
@@ -333,7 +397,8 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
             ? editor.current?.run(setColour(which, colour))
             : plain.current?.run((text, from, to) => plainColour(text, from, to, which, colour)),
       });
-    } else if (key === "table") editor.current?.tableMenu(button);
+    } else if (key === "picture") void choosePictures();
+    else if (key === "table") editor.current?.tableMenu(button);
     else if (rich) editor.current?.run(COMMANDS[key]);
     else plain.current?.press(key);
   }
@@ -351,6 +416,17 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
     if (search) closeFind();
     setCursor({ from: 0, to: 0 });
     session.showMarkdown(on);
+  }
+
+  /** The file becomes a document of PM's, with what was typed: that is saved first. */
+  async function turn() {
+    if (session.dirty()) {
+      await session.save();
+      if (session.dirty() || !session.landed) return;
+    }
+    const { row } = session;
+    closeEditor();
+    if (row) await turnDocument(row, "editor");
   }
 
   const status =
@@ -380,6 +456,17 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           <div className="mr-2" data-help="document-editor-zoom">
             <ZoomControl zoom={zoom.zoom} setZoom={zoom.setZoom} />
           </div>
+          {session.elsewhere && canTurn(session.policy.elsewhere) && (
+            <Button
+              variant="secondary"
+              size="xs"
+              data-help="document-turn"
+              disabled={busy}
+              onClick={() => void turn()}
+            >
+              {say("Turn into a PM document…")}
+            </Button>
+          )}
           {!session.elsewhere && !session.onlyText && (
             <>
               <span id={`${titleId}-md`} className="text-sm text-ink3">
@@ -431,6 +518,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
               autoFocus={!switched}
               onToolbar={() => toolbar.current?.focus()}
               onLink={() => editor.current?.run(openLinkPanel)}
+              onPictures={(pasted) => void pasted.then(addThem)}
               onSay={saying}
             />
           </div>
@@ -443,6 +531,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
               autoFocus={!switched}
               onToolbar={() => toolbar.current?.focus()}
               onLink={toggleLink}
+              onPictures={(pasted) => void pasted.then(addThem)}
               zoom={zoom.zoom}
               found={spots.length ? { text: shownPlain, spots, now: nth - 1 } : null}
               onSelect={(from, to) =>
@@ -459,6 +548,19 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
               provider={providerOf(session.permitting)}
               onCancel={() => stopSignInsFor(editingSignIn(session.permitting!))}
             />
+          </div>
+        )}
+
+        {refused && (
+          <div className="shrink-0 border-t border-border px-5 py-3">
+            <IntoView when={refused}>
+              <Callout tone="warning" body="ink" className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 basis-64">{refused}</span>
+                <Button variant="tertiary" size="xs" onClick={() => setRefused(null)}>
+                  {say("Dismiss")}
+                </Button>
+              </Callout>
+            </IntoView>
           </div>
         )}
 
@@ -562,6 +664,18 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         </div>
       )}
 
+      {picture && !link && (
+        <PicturePanel
+          key={`${picture.pos} ${picture.node.attrs.name}`}
+          alt={picture.node.attrs.alt as string}
+          width={picture.node.attrs.width as number | null}
+          onAlt={(alt, more) => editor.current?.apply(changePicture({ alt }, more))}
+          onWidth={(width) => editor.current?.run(changePicture({ width }))}
+          onDelete={() => editor.current?.run(deleteSelection)}
+          onLeave={toText}
+        />
+      )}
+
       {search && (
         <FindPanel
           key={search.n}
@@ -604,7 +718,8 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         <div className="min-w-0 flex-1 basis-80">
           <EditorToolbar
             ref={toolbar}
-            onlyText={session.onlyText}
+            set={session.onlyText ? "words" : "all"}
+            pictures={holdsPictures}
             now={now}
             linking={linking}
             finding={search != null}

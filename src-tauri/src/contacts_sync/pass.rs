@@ -322,8 +322,8 @@ async fn send<W: PeopleWire>(wire: &W, plan: &RequestPlan) -> std::result::Resul
 
 // --- the contact groups ---------------------------------------------------------------------------------
 
-/// List the account's contact groups and apply them as labels. A full listing (no token yet, or an
-/// expired one) also notes the linked groups it didn't list as deleted in Google. When everyone has to
+/// List the account's contact groups and apply them as labels. A full listing (no token yet, an
+/// expired one, or a group whose name PM never noted: [`groups::names_to_learn`]) also notes the linked groups it didn't list as deleted in Google. When everyone has to
 /// be listed again for what it found ([`GroupStats::relist`]), the people's token goes with the
 /// groups' changes, so a pass that stops here still owes that listing.
 async fn sync_groups<S: Store, W: PeopleWire>(
@@ -334,7 +334,8 @@ async fn sync_groups<S: Store, W: PeopleWire>(
     lists: &ListsChoice,
     cur: &mut Cursor,
 ) -> std::result::Result<GroupStats, Stop> {
-    let mut full = cur.groups_token.is_none();
+    let mut full =
+        cur.groups_token.is_none() || store.with(|conn| groups::names_to_learn(conn, acct))?;
     loop {
         let mut entries: Vec<GroupEntry> = Vec::new();
         let mut listed: HashSet<String> = HashSet::new();
