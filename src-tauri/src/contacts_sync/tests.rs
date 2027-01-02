@@ -1507,7 +1507,8 @@ async fn a_pm_label_name_outlives_an_unchanged_group_and_a_case_only_rename_appl
             [],
         )
         .unwrap();
-        c.execute("UPDATE label_sources SET etag = 'ge-g1-family'", [])
+        let read = json!({ "etag": "ge-g1-family", "seen": "family" }).to_string();
+        c.execute("UPDATE label_sources SET etag = ?1", [read])
             .unwrap();
     });
     let cased = Script::new(vec![
@@ -1519,6 +1520,104 @@ async fn a_pm_label_name_outlives_an_unchanged_group_and_a_case_only_rename_appl
     ]);
     env.pass(&cased).await;
     assert_eq!(env.text("SELECT name FROM contact_labels"), "Family");
+}
+
+/// The group "Family" with a version of its own, as Google gives it when something else of it changed.
+fn family_at(version: &str) -> Value {
+    let mut group = user_group("g1", "Family");
+    group["etag"] = json!(version);
+    group
+}
+
+fn call_it_kin(env: &Env) {
+    env.store.read(|c| {
+        let sql = "UPDATE contact_labels SET name = 'Kin', name_key = 'kin'";
+        c.execute(sql, []).unwrap();
+    });
+}
+
+/// A label called something else in PM only (the account isn't sent to, or its other account renamed it)
+/// keeps that name when Google's group changes in any way but its name. Renamed there, Google's stands.
+#[tokio::test]
+async fn a_pm_label_name_outlives_a_group_that_changed_without_its_name() {
+    let env = env();
+    let first = Script::new(vec![
+        Step::groups(Answer::Json(groups_page(
+            vec![family_at("v1")],
+            Some("gt0"),
+        ))),
+        Step::full(Answer::Json(page(vec![], None, Some("s0")))),
+    ]);
+    env.pass(&first).await;
+    call_it_kin(&env);
+    let mut relatives = family_at("v4");
+    relatives["name"] = json!("Relatives");
+    for (group, name) in [
+        (family_at("v2"), "Kin"),
+        (family_at("v3"), "Kin"),
+        (relatives, "Relatives"),
+    ] {
+        let next = Script::new(vec![
+            Step::groups_since("gt0", Answer::Json(groups_page(vec![group], Some("gt0")))),
+            Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
+        ]);
+        env.pass(&next).await;
+        next.finished();
+        assert_eq!(env.text("SELECT name FROM contact_labels"), name);
+    }
+}
+
+/// PM used to keep a Google group's version alone. Such a group is read once more with all the others, so
+/// its name is known before its version next moves; then PM asks for the changes only, as before.
+#[tokio::test]
+async fn a_group_noted_without_its_name_is_listed_once_more() {
+    let env = env();
+    let first = Script::new(vec![
+        Step::groups(Answer::Json(groups_page(
+            vec![family_at("v1")],
+            Some("gt0"),
+        ))),
+        Step::full(Answer::Json(page(vec![], None, Some("s0")))),
+    ]);
+    env.pass(&first).await;
+    env.store.read(|c| {
+        c.execute("UPDATE label_sources SET etag = 'v1'", [])
+            .unwrap();
+    });
+    call_it_kin(&env);
+    let changes = || Step::since("s0", Answer::Json(page(vec![], None, Some("s0"))));
+    let again = Script::new(vec![
+        Step::groups(Answer::Json(groups_page(
+            vec![family_at("v1")],
+            Some("gt1"),
+        ))),
+        changes(),
+    ]);
+    env.pass(&again).await;
+    again.finished();
+    let moved = Script::new(vec![
+        Step::groups_since(
+            "gt1",
+            Answer::Json(groups_page(vec![family_at("v2")], Some("gt1"))),
+        ),
+        changes(),
+    ]);
+    env.pass(&moved).await;
+    moved.finished();
+    assert_eq!(env.text("SELECT name FROM contact_labels"), "Kin");
+
+    // One deleted at Google is in no listing: it is no reason to ask for them all every time.
+    let gone = json!({ "resourceName": "contactGroups/g1", "metadata": { "deleted": true } });
+    let since = |groups| Step::groups_since("gt1", Answer::Json(groups_page(groups, Some("gt1"))));
+    env.pass(&Script::new(vec![since(vec![gone]), changes()]))
+        .await;
+    env.store.read(|c| {
+        c.execute("UPDATE label_sources SET etag = 'v2'", [])
+            .unwrap();
+    });
+    let quiet = Script::new(vec![since(vec![]), changes()]);
+    env.pass(&quiet).await;
+    quiet.finished();
 }
 
 #[tokio::test]

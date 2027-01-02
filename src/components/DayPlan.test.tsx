@@ -289,6 +289,7 @@ describe("what the plan would change", () => {
     since: [],
     at: "2026-12-29T05:00:00Z",
     undone_at: null,
+    carrier: null,
   });
   const strip = (about: string) =>
     screen.findByRole("group", { name: new RegExp(` in PM\\?? ${about}$`) });

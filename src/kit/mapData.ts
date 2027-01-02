@@ -8,7 +8,8 @@
 // `ui.openMapData` is asked to open on is checked and not used. `people.*` and `ui.openPerson` came with
 // 1.3 and answer MOD-1001 before it. `map.showPlace` came with 1.4, and an older PM simply never sends it.
 // `map.layer.set`, `map.layers` and `map.layersDone` came with 1.12: what one mod of Atlas's, Travel, leaves for
-// the map of another.
+// the map of another. `places.read` and `places.done` came with 1.25: the person's own places,
+// and `places.offer` with 1.26, for a mod that knows some of them from a file.
 // An area or a country only fills in PM's window: downloading is the
 // person's own press there. A mod is built and tested on `fakeMapData.ts`, which stands in for all of it,
 // and `tests/map-data-fixtures.json` holds the examples that the readers here and PM's Rust side
@@ -27,11 +28,15 @@ import type { ModHost } from "./host";
 import { say } from "./lib/plainWords";
 
 /** The permissions these calls need. Only a first-party mod may ask for any of them, and one that asks
- *  for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers` beside it and nothing else. */
+ *  for `people.places` may ask for `storage`, `ui.tab`, `map.tiles`, `map.layers` and `places.read` beside it and nothing else. For
+ *  `places.read` the same list holds, the other way round. */
 export const MAP_PERMISSION = "map.tiles";
 export const PLACES_PERMISSION = "people.places";
 export const SHARE_PERMISSION = "map.share";
 export const LAYERS_PERMISSION = "map.layers";
+export const OWN_PLACES_PERMISSION = "places.read";
+/** Travel and World Map have it, to offer places for the person's own list. */
+export const OFFER_PERMISSION = "places.offer";
 
 /** Every call and event, by name. */
 export const MAP_CALL = {
@@ -49,18 +54,28 @@ export const MAP_CALL = {
    *  mod's map to town level only, as after `people.places`. */
   layers: "map.layers",
   /** `people.done` under this permission: the page shows no layer and nobody any more. There is one mark for
-   *  both, so say either only when neither is on the map. */
+   *  all, so say any of them only when none is on the map. */
   layersDone: "map.layersDone",
+  /** The person's own places ([`OwnPlace`]). They show where the person lives, so from here on PM streams this mod's
+   *  map to town level only, as after `people.places`. */
+  ownPlaces: "places.read",
+  /** `people.done` under this permission, with the one mark they all share. */
+  ownPlacesDone: "places.done",
+  /** Open PM's own window with places that may be the person's ([`PlacesOffered`]). Nothing is kept until they tick it
+   *  there, and the page is told only that it opened. */
+  offerPlaces: "places.offer",
 } as const;
 /** `map.changed`: read `map.status` again. The person changed a setting or an area changed, or this page
  *  asked for people, or said it shows none any more, and how close PM streams changed with that
  *  (`MapStatus.streamMaxZoom`). `people.changed`: ask for the places again. `map.showPlace`: the person
  *  pressed "Show on map" on somebody's record in PM, so open on that place ([`readShowPlace`]). It can come
- *  before the page asked for anything, and again while the page is open: the newest counts. */
+ *  before the page asked for anything, and again while the page is open: the newest counts. `places.changed`:
+ *  ask for the person's own places again. */
 export const MAP_EVENT = {
   mapChanged: "map.changed",
   peopleChanged: "people.changed",
   showPlace: "map.showPlace",
+  ownPlacesChanged: "places.changed",
 } as const;
 
 /** The zooms PM has squares for. */
@@ -242,7 +257,42 @@ export interface SharedLayer extends MapLayer {
   name: string;
 }
 
-/** An event as this contract needs it. `map.changed` and `people.changed` carry `{}`: "ask again".
+export const OWN_PLACE_KINDS = ["home", "work", "other"] as const;
+export type OwnPlaceKind = (typeof OWN_PLACE_KINDS)[number];
+/** How exactly PM knows where it is: to the spot, or somewhere in a postcode or a town. */
+export const OWN_PLACE_EXACT = ["spot", "postcode", "town"] as const;
+export type OwnPlaceExact = (typeof OWN_PLACE_EXACT)[number];
+
+/** One of the person's own places, from the list PM keeps. */
+export interface OwnPlace {
+  id: string;
+  /** Their own word for it: one line, drawn as plain text. */
+  name: string;
+  kind: OwnPlaceKind;
+  at: LayerPosition;
+  exact: OwnPlaceExact;
+}
+
+/** One that may be the person's own, from a file they gave a mod. */
+export interface PlaceOffered {
+  /** One line to call it by until they give it another. */
+  name: string;
+  kind: OwnPlaceKind;
+  at: LayerPosition;
+  exact: OwnPlaceExact;
+  /** How many nights and days they were there, where the mod knows. */
+  nights?: number;
+  days?: number;
+}
+
+export interface PlacesOffered {
+  places: readonly PlaceOffered[];
+}
+
+/** The most places in one offer, the longest name in characters, and the most nights or days. */
+export const OFFER_LIMITS = { places: 500, nameChars: 80, times: 50_000 } as const;
+
+/** An event as this contract needs it. `map.changed`, `people.changed` and `places.changed` carry `{}`: "ask again".
  *  `map.showPlace` carries a [`PlaceKey`]. */
 export interface MapHostEvent {
   name: string;
@@ -449,6 +499,28 @@ export function readLayers(value: unknown): SharedLayer[] {
   });
 }
 
+/** `places.read`'s answer. */
+export function readOwnPlaces(value: unknown): OwnPlace[] {
+  const broken = () => new MapAnswerError(MAP_CALL.ownPlaces);
+  if (!isRecord(value) || !Array.isArray(value.places)) throw broken();
+  return value.places.map((raw: unknown) => {
+    if (!isRecord(raw)) throw broken();
+    const { id, name, kind, at, exact } = raw;
+    if (
+      !isId(id) ||
+      !isId(name) ||
+      !isOneOf(kind, OWN_PLACE_KINDS) ||
+      !isOneOf(exact, OWN_PLACE_EXACT) ||
+      !Array.isArray(at) ||
+      at.length !== 2 ||
+      !isLonLat(at[0], at[1])
+    ) {
+      throw broken();
+    }
+    return { id, name, kind, at: [at[0] as number, at[1] as number], exact };
+  });
+}
+
 const SINCE = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
 
 function readPlace(v: unknown): Place | null {
@@ -494,4 +566,36 @@ export function readShowPlace(payload: unknown): PlaceKey | null {
   const { person, kind, id } = payload;
   if (!isId(person) || !isId(id) || (kind !== "address" && kind !== "now")) return null;
   return { person, kind, id };
+}
+
+/** What `places.offer` takes, or null for anything else: PM's own page reads it with this too. */
+export function readOffered(value: unknown): PlaceOffered[] | null {
+  if (!isRecord(value) || !Array.isArray(value.places)) return null;
+  const { places: most, nameChars, times } = OFFER_LIMITS;
+  if (value.places.length === 0 || value.places.length > most) return null;
+  const isTimes = (v: unknown): v is number | undefined => v === undefined || isCount(v, times + 1);
+  const places: PlaceOffered[] = [];
+  for (const raw of value.places as unknown[]) {
+    if (!isRecord(raw)) return null;
+    const { name, kind, at, exact, nights, days } = raw;
+    if (
+      !isId(name) ||
+      [...name].length > nameChars ||
+      !isOneOf(kind, OWN_PLACE_KINDS) ||
+      !isOneOf(exact, OWN_PLACE_EXACT) ||
+      !Array.isArray(at) ||
+      at.length !== 2 ||
+      !isLonLat(at[0], at[1]) ||
+      !isTimes(nights) ||
+      !isTimes(days)
+    ) {
+      return null;
+    }
+    places.push({
+      ...{ name, kind, at: [at[0] as number, at[1] as number], exact },
+      ...(nights === undefined ? {} : { nights }),
+      ...(days === undefined ? {} : { days }),
+    });
+  }
+  return places;
 }

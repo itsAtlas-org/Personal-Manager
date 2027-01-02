@@ -13,8 +13,8 @@
 //! `assistant/letters.rs` and `assistant/memories.rs` ([`about_whom`], #1714) may name it, each for its own functions. A mod and the MCP server still get nothing from here.
 //!
 //! **Not everybody.** An address book can hold thousands of people. The assistant gets those in the events
-//! of the next days, with a birthday soon, seen or added since the last look, or linked to a project that
-//! is going on. Chat gets those the question names or describes, and a plain list of names when it asks for
+//! of the next days, with a birthday soon, seen or added since the last look, those it is time to be in touch
+//! with (#1689), or linked to a project that is going on. Chat gets those the question names or describes, and a plain list of names when it asks for
 //! one. The others are only counted. Nobody in Trash is either.
 //!
 //! No contact value reaches a log or an error, and nothing here has a `Debug`.
@@ -26,7 +26,9 @@ use rusqlite::{params, Connection};
 
 use super::fold::{email_key, fold_key};
 use super::partial_date::born_on_in;
-use super::{links, me, name_check, LeapDay, KIND_EMAIL, KIND_NICKNAME, KIND_TO_YOU};
+use super::{
+    in_touch, links, me, name_check, on_tasks, LeapDay, KIND_EMAIL, KIND_NICKNAME, KIND_TO_YOU,
+};
 use crate::assistant::question::is_written_as_a_name;
 use crate::error::Result;
 
@@ -34,6 +36,8 @@ use crate::error::Result;
 const BIRTHDAY_DAYS: u64 = 14;
 /// The most people one bundle reads in full.
 const PEOPLE_MOST: usize = 60;
+/// The most of them that are only there because it is time to be in touch, the longest overdue first.
+const REACH_OUT_MOST: usize = 10;
 /// The most people a question gets in full, and of those the most that no name picked out.
 const ASKED_MOST: usize = 12;
 const DESCRIBED_MOST: usize = 8;
@@ -41,7 +45,14 @@ const DESCRIBED_MOST: usize = 8;
 const DETAILS_MOST: usize = 24;
 const MEETINGS_MOST: usize = 3;
 const VALUE_MOST: usize = 160;
+/// The most open tasks on one person's line, and the most people named on a task's.
+const TASKS_MOST: usize = 6;
+const ON_TASK_MOST: usize = 4;
 const NOTES_MOST: usize = 300;
+
+/// Says when there was last a mail with each of these addresses. Whether that may be known is for whoever
+/// passes it: one that may not know it finds none (I-47).
+type LastMail<'a> = &'a dyn Fn(&[&str]) -> Result<HashMap<String, String>>;
 
 /// What is going on, which decides who matters.
 pub struct Now<'a> {
@@ -51,8 +62,11 @@ pub struct Now<'a> {
     pub titles: &'a [String],
     /// The projects that aren't archived.
     pub projects: &'a [String],
+    /// The open tasks a line may name, by id and title, in their order.
+    pub tasks: &'a [(i64, String)],
     /// The last look, as PM stores an instant. `None` is a first look.
     pub since: Option<&'a str>,
+    pub last_mail: LastMail<'a>,
 }
 
 /// One person who matters, as a line.
@@ -93,6 +107,9 @@ pub struct Asked<'a> {
     pub project: Option<&'a str>,
     /// The projects a line may name.
     pub projects: &'a [String],
+    /// The open tasks a line may name, as in [`Now`].
+    pub tasks: &'a [(i64, String)],
+    pub last_mail: LastMail<'a>,
 }
 
 /// How the address book is listed.
@@ -140,9 +157,14 @@ pub fn who_matters(conn: &Connection, now: &Now<'_>) -> Result<People> {
     let rows = everybody(conn)?;
     let you = me::me(conn)?;
     let guests = guests_of(conn, now.guests)?;
+    let mail = in_touch::Mail::look(conn, None, now.last_mail)?;
     let named = named_in(conn, &rows, now.titles)?;
     let projects = projects_of(conn, now.projects)?;
+    let tasks = tasks_of(conn, now.tasks)?;
     let seen = seen_since(conn, now.since)?;
+    let mut overdue = in_touch::reach_out_on(conn, &now.today.to_string(), &mail)?;
+    overdue.truncate(REACH_OUT_MOST);
+    let overdue: HashSet<i64> = overdue.into_iter().map(|r| r.id).collect();
 
     let mut chosen: Vec<(u8, String, &Row)> = Vec::new();
     for row in &rows {
@@ -175,8 +197,14 @@ pub fn who_matters(conn: &Connection, now: &Now<'_>) -> Result<People> {
         } else if now.since.is_some_and(|since| row.added.as_str() >= since) {
             because(2, "added since the last look".into());
         }
+        if overdue.contains(&row.id) {
+            because(2, "it is time to be in touch with them".into());
+        }
         if projects.contains_key(&row.id) {
             because(3, "on a project".into());
+        }
+        if tasks.contains_key(&row.id) {
+            because(3, "on an open task".into());
         }
         if rank < u8::MAX {
             chosen.push((rank, why.join(", "), row));
@@ -197,7 +225,7 @@ pub fn who_matters(conn: &Connection, now: &Now<'_>) -> Result<People> {
             },
             uid: row.uid.clone(),
             name: row.name.clone(),
-            line: line_of(conn, row, &why, theirs)?,
+            line: line_of(conn, row, &why, theirs, tasks.get(&row.id), &mail)?,
         });
     }
     Ok(People { known, others })
@@ -208,6 +236,8 @@ pub fn asked_about(conn: &Connection, asked: &Asked<'_>) -> Result<People> {
     let rows = everybody(conn)?;
     let you = me::me(conn)?;
     let theirs = projects_of(conn, asked.projects)?;
+    let tasks = tasks_of(conn, asked.tasks)?;
+    let mail = in_touch::Mail::look(conn, None, asked.last_mail)?;
     let nicknames = values_of(conn, KIND_NICKNAME)?;
 
     let mut why: HashMap<i64, (u8, String)> = HashMap::new();
@@ -278,7 +308,7 @@ pub fn asked_about(conn: &Connection, asked: &Asked<'_>) -> Result<People> {
             project: None,
             uid: row.uid.clone(),
             name: row.name.clone(),
-            line: line_of(conn, row, words, projects)?,
+            line: line_of(conn, row, words, projects, tasks.get(&row.id), &mail)?,
         });
     }
     for (row, _, words) in over {
@@ -293,7 +323,7 @@ pub fn asked_about(conn: &Connection, asked: &Asked<'_>) -> Result<People> {
     }
     if let Some(order) = asked.list {
         let rest = rows.iter().filter(|r| !told.contains(&r.id)).collect();
-        let listed = listed(conn, rest, order, asked.today)?;
+        let listed = listed(conn, rest, order, asked.today, &mail)?;
         told.extend(listed.iter().map(|(id, _)| *id));
         let by_id: HashMap<i64, &Row> = rows.iter().map(|r| (r.id, r)).collect();
         known.extend(listed.into_iter().map(|(id, line)| Known {
@@ -308,6 +338,27 @@ pub fn asked_about(conn: &Connection, asked: &Asked<'_>) -> Result<People> {
         others: rows.len() - told.len(),
         known,
     })
+}
+
+/// Who each task is for or about, by name, for the task's own line (#1506). Nobody in Trash.
+pub fn named_on_tasks(conn: &Connection) -> Result<HashMap<i64, String>> {
+    let on = on_tasks::by_task(conn, None)?;
+    Ok(on
+        .into_iter()
+        .map(|(task, people)| {
+            let names: Vec<&str> = people.iter().map(|p| p.name.as_str()).collect();
+            (task, some_of(&names, ON_TASK_MOST, " and "))
+        })
+        .collect())
+}
+
+/// The first few, each cut to a line's size, and how many more there are.
+fn some_of(all: &[&str], most: usize, between: &str) -> String {
+    let mut said: Vec<String> = all.iter().take(most).map(|t| cut(t, 80)).collect();
+    if all.len() > most {
+        said.push(format!("{} more", all.len() - most));
+    }
+    said.join(between)
 }
 
 /// How many people there are, and nothing of any of them.
@@ -691,6 +742,7 @@ fn listed(
     rows: Vec<&Row>,
     order: Order,
     today: NaiveDate,
+    mail: &in_touch::Mail,
 ) -> Result<Vec<(i64, String)>> {
     let name = |r: &Row| cut(&r.name, 80);
     match order {
@@ -716,11 +768,12 @@ fn listed(
             let mut stmt = conn.prepare(
                 "SELECT ip.person_id, max(substr(i.on_date, 1, 10)) FROM interaction_people ip \
                    JOIN interactions i ON i.id = ip.interaction_id \
-                  WHERE i.kind <> 'note' GROUP BY ip.person_id",
+                  WHERE i.kind <> ?1 GROUP BY ip.person_id",
             )?;
             let seen: HashMap<i64, String> = stmt
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .query_map([in_touch::KIND_NOTE], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<std::result::Result<_, _>>()?;
+            let asked: HashSet<i64> = rows.iter().map(|r| r.id).collect();
             let mut dated: Vec<(&String, &Row)> = rows
                 .into_iter()
                 .filter_map(|r| Some((seen.get(&r.id)?, r)))
@@ -729,10 +782,24 @@ fn listed(
             if order == Order::LastSeen {
                 dated.reverse();
             }
-            Ok(dated
-                .into_iter()
-                .map(|(day, r)| (r.id, format!("{}: last seen or spoken to {day}", name(r))))
-                .collect())
+            let mut out: Vec<(i64, String)> = Vec::new();
+            // Those the user asked PM to keep an eye on come first, also with nothing logged.
+            if order == Order::LongestAgo {
+                for r in in_touch::reach_out_on(conn, &today.to_string(), mail)? {
+                    if asked.contains(&r.id) {
+                        let words = touch_words(&r.in_touch);
+                        out.push((r.id, format!("{}: {words}", cut(&r.display_name, 80))));
+                    }
+                }
+            }
+            let first: HashSet<i64> = out.iter().map(|(id, _)| *id).collect();
+            out.extend(
+                dated
+                    .into_iter()
+                    .filter(|(_, r)| !first.contains(&r.id))
+                    .map(|(day, r)| (r.id, format!("{}: last seen or spoken to {day}", name(r)))),
+            );
+            Ok(out)
         }
     }
 }
@@ -834,6 +901,24 @@ fn projects_of(conn: &Connection, going_on: &[String]) -> Result<HashMap<i64, Ve
     Ok(out)
 }
 
+/// The titles of those of `open` each person is on, in the order given.
+fn tasks_of<'a>(
+    conn: &Connection,
+    open: &'a [(i64, String)],
+) -> Result<HashMap<i64, Vec<&'a str>>> {
+    let mut out: HashMap<i64, Vec<&str>> = HashMap::new();
+    if open.is_empty() {
+        return Ok(out);
+    }
+    let on = on_tasks::by_task(conn, None)?;
+    for (task, title) in open {
+        for person in on.get(task).into_iter().flatten() {
+            out.entry(person.id).or_default().push(title);
+        }
+    }
+    Ok(out)
+}
+
 /// Who has something on their timeline that was written down since the last look.
 fn seen_since(conn: &Connection, since: Option<&str>) -> Result<HashSet<i64>> {
     let Some(since) = since else {
@@ -863,7 +948,14 @@ fn cut(text: &str, most: usize) -> String {
 }
 
 /// Everything PM knows of one person, the most useful first, since a small model gets only the start.
-fn line_of(conn: &Connection, row: &Row, why: &str, projects: &[String]) -> Result<String> {
+fn line_of(
+    conn: &Connection,
+    row: &Row,
+    why: &str,
+    projects: &[String],
+    tasks: Option<&Vec<&str>>,
+    mail: &in_touch::Mail,
+) -> Result<String> {
     let details = details_of(conn, row.id)?;
     let mut said: Vec<String> = Vec::new();
     let to_you: Vec<&str> = details
@@ -891,7 +983,16 @@ fn line_of(conn: &Connection, row: &Row, why: &str, projects: &[String]) -> Resu
             cut(&projects.join(", "), VALUE_MOST)
         ));
     }
+    if let Some(tasks) = tasks {
+        said.push(format!(
+            "open tasks for or about them: {}",
+            some_of(tasks, TASKS_MOST, "; ")
+        ));
+    }
     said.extend(meetings_of(conn, row.id)?);
+    if let Some(touch) = in_touch::of(conn, row.id, mail)? {
+        said.push(touch_words(&touch));
+    }
     if let Some(born) = &row.born_on {
         said.push(format!("born {born}"));
     }
@@ -913,6 +1014,20 @@ fn line_of(conn: &Connection, row: &Row, why: &str, projects: &[String]) -> Resu
         said.push(format!("notes: {}", cut(&row.notes, NOTES_MOST)));
     }
     Ok(format!("{}: {}", cut(&row.name, 80), said.join("; ")))
+}
+
+/// How often the user wants to be in touch, and when it is time.
+fn touch_words(t: &in_touch::InTouch) -> String {
+    let last = match &t.last {
+        Some(day) if t.mail => format!("last time {day} by mail"),
+        Some(day) => format!("last time {day}"),
+        None => "nothing logged yet".to_owned(),
+    };
+    format!(
+        "the user wants to be in touch {}, {last}, next by {}",
+        t.every.in_words(),
+        t.due
+    )
 }
 
 /// What they are to somebody else, from that person's record.

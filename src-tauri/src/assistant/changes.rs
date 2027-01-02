@@ -23,6 +23,10 @@
 //! I-22) and then says so ([`note_event`]); an undo answers which event goes back where
 //! ([`Outcome::InCalendar`]), the Calendar tab does that too, and then says so ([`event_undone`]).
 //!
+//! **A thing of a mod is changed by the mod** (`mods::things`): PM keeps what the person said yes to, and the mod
+//! makes it when it next runs. Until then the row says that it waits (`carried`), never that it is done, and an
+//! undo just takes the wish back ([`settle_carried`]).
+//!
 //! **Who may skip the question.** A lone small change ([`Change::is_small`]) from a line typed in the Focus
 //! box, whose texts are the person's own words, once they said so ([`super::Small`]). The caller says where a
 //! batch comes from, never the model, and whether the words are theirs is worked out here from the line
@@ -40,6 +44,7 @@ use crate::calendar::{self, CalendarEvent};
 use crate::error::{Error, Result};
 use crate::milestones::ops::{self, Aftermath};
 use crate::mods::package::tidy_user_line;
+use crate::mods::things::{self, How, Part, Settled};
 use crate::tasks::{self, TaskFields};
 use crate::{entities, flags, milestones, preferences, projects};
 
@@ -276,6 +281,38 @@ pub enum Change {
         calendar: String,
         at: When,
     },
+    /// Ask a mod for another day for one of its things: a day of its own, or when it comes up next.
+    MoveThing {
+        id: i64,
+        day: String,
+    },
+    /// Ask a mod to leave a thing be for now, or to go on with it.
+    PauseThing {
+        id: i64,
+        paused: bool,
+    },
+}
+
+/// What became of a change that a mod has to make: `assistant_changes.carried`.
+mod carried {
+    /// The mod is asked and hasn't yet, or, on an undone row, hasn't taken it back yet.
+    pub const WAITS: &str = "waits";
+    pub const MADE: &str = "made";
+    /// The thing was changed in the mod meanwhile, so nothing was done.
+    pub const MOVED: &str = "moved";
+    /// The mod had it no more.
+    pub const GONE: &str = "gone";
+    /// It waits and the mod is switched off. Worked out when a row is read, never stored.
+    pub const OFF: &str = "off";
+}
+
+/// The mod that makes a change, and how far that is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Carrier {
+    pub r#mod: String,
+    pub name: String,
+    /// One of [`carried`]'s; `None` while the person hasn't said yes.
+    pub how: Option<String>,
 }
 
 /// What a new memory says.
@@ -364,6 +401,8 @@ enum Thing {
     Flag,
     Memory,
     Event,
+    /// A thing of a mod's.
+    Mods,
 }
 
 impl Change {
@@ -414,6 +453,18 @@ impl Change {
                 (Thing::Memory, Some(*id))
             }
             Change::MoveEvent { .. } | Change::AddEvent { .. } => (Thing::Event, None),
+            Change::MoveThing { id, .. } | Change::PauseThing { id, .. } => {
+                (Thing::Mods, Some(*id))
+            }
+        }
+    }
+
+    /// Which part of a mod's thing it asks for.
+    fn part(&self) -> Option<Part> {
+        match self {
+            Change::MoveThing { .. } => Some(Part::Day),
+            Change::PauseThing { .. } => Some(Part::Paused),
+            _ => None,
         }
     }
 }
@@ -472,6 +523,8 @@ pub struct Entry {
     pub undone_at: Option<String>,
     /// The contacts a memory may be about, where its name fits several, each with what tells them apart.
     pub which: Vec<crate::people::Named>,
+    /// The mod that makes it, where one does.
+    pub carrier: Option<Carrier>,
     /// The id of its task or milestone, once there is one.
     #[serde(skip)]
     target: Option<i64>,
@@ -488,7 +541,7 @@ impl Entry {
         match self.change.target().0 {
             Thing::Task => Some((true, self.target?)),
             Thing::Milestone => Some((false, self.target?)),
-            Thing::Flag | Thing::Memory | Thing::Event => None,
+            Thing::Flag | Thing::Memory | Thing::Event | Thing::Mods => None,
         }
     }
 }
@@ -548,6 +601,7 @@ fn seen(conn: &Connection, thing: Thing, id: i64) -> Result<Option<Value>> {
         Thing::Flag => {
             flags::get(conn, id)?.map(|f| Ok(serde_json::json!({ "reminder": f.state })))
         }
+        Thing::Mods => things::stored(conn, id)?.map(serde_json::to_value),
         Thing::Memory => preferences::stored(conn, id)?.map(serde_json::to_value),
         // It has no number of PM's ([`Change::target`]).
         Thing::Event => None,
@@ -557,7 +611,7 @@ fn seen(conn: &Connection, thing: Thing, id: i64) -> Result<Option<Value>> {
 
 /// What the person is shown of a change, in this order, and what counts as the thing having moved on. The
 /// rest of a row (its place in the list, when it was finished) follows from these.
-const SHOWN: [&str; 21] = [
+const SHOWN: [&str; 24] = [
     "title",
     "label",
     "value",
@@ -567,10 +621,13 @@ const SHOWN: [&str; 21] = [
     "do_start",
     "do_end",
     "due_date",
+    "day",
+    "next",
     "deadline",
     "deadline_from",
     "deadline_kind",
     "parked",
+    "paused",
     "quiet_until",
     "reminder",
     "why",
@@ -864,10 +921,42 @@ fn gone(thing: Thing) -> Error {
             Thing::Flag => "That reminder is gone.",
             Thing::Memory => "PM doesn't keep that any more.",
             Thing::Event => "PM doesn't find that event in your calendar.",
+            Thing::Mods => "That mod doesn't have it any more.",
         }
         .into(),
     )
 }
+
+/// A mod is asked for something, which its open page hears of at once.
+const ASKS: Aftermath = Aftermath {
+    briefing: false,
+    tasks: false,
+    overlays: false,
+    calendar_sync: false,
+    focus: false,
+    log: false,
+    asks: true,
+};
+
+/// Whether `thing` may be given another day now, and is in a mod that can do it.
+fn may_move(conn: &Connection, thing: &things::Stored, day: &str, now: &Now) -> Result<()> {
+    let why = if !things::takes(conn, &thing.r#mod)? {
+        MOD_IS_OFF
+    } else if thing.fixed {
+        "Its day can only be changed in the mod itself."
+    } else if thing.day.is_none() && thing.next.is_none() {
+        "It has no day to move."
+    } else if !crate::mods::api::real_overlay_date(day) {
+        "That isn't a date PM can use."
+    } else if thing.next.is_some() && day < now.today.as_str() {
+        "That day has passed."
+    } else {
+        return Ok(());
+    };
+    Err(Error::Other(why.into()))
+}
+
+const MOD_IS_OFF: &str = "That mod is switched off, so nothing in it can be changed.";
 
 const TASKS: Aftermath = Aftermath {
     briefing: false, // `tasks::announce_changed` nudges it
@@ -875,6 +964,8 @@ const TASKS: Aftermath = Aftermath {
     overlays: false,
     calendar_sync: false,
     focus: false,
+    log: false,
+    asks: false,
 };
 
 /// Make `change` in the caller's transaction, with everything the person's own edit does. Answers the id of
@@ -1016,6 +1107,23 @@ fn make(tx: &Connection, change: &Change, from: From, now: &Now) -> Result<(i64,
             return Err(Error::Other("PM can't put that reminder off.".into()))
         }
         Change::MoveEvent { .. } | Change::AddEvent { .. } => return Err(only_the_calendar()),
+        Change::MoveThing { day, .. } => {
+            let was = things::stored(tx, id)?.ok_or_else(|| gone(thing))?;
+            may_move(tx, &was, day, now)?;
+            things::want_day(tx, id, day)?;
+            ASKS
+        }
+        Change::PauseThing { paused, .. } => {
+            let was = things::stored(tx, id)?.ok_or_else(|| gone(thing))?;
+            if !things::takes(tx, &was.r#mod)? {
+                return Err(Error::Other(MOD_IS_OFF.into()));
+            }
+            if was.paused.is_none() {
+                return Err(Error::Other("It can't be paused.".into()));
+            }
+            things::want_paused(tx, id, *paused)?;
+            ASKS
+        }
     };
     Ok((id, after))
 }
@@ -1136,13 +1244,14 @@ struct Row {
     of: i64,
     at: String,
     undone_at: Option<String>,
+    carried: Option<String>,
 }
 
 const ROW_SQL: &str =
     "SELECT c.id, c.batch_id, b.came_from, b.said, c.state, c.change, c.target_id, \
         c.about, c.before, c.after, c.reason, c.based_on, COALESCE(c.decided_at, b.created_at), \
         c.undone_at, b.conversation_id, b.message_id, \
-        (SELECT COUNT(*) FROM assistant_changes o WHERE o.batch_id = c.batch_id), \
+        (SELECT COUNT(*) FROM assistant_changes o WHERE o.batch_id = c.batch_id), c.carried, \
         b.model IS NOT NULL OR b.came_from = 'report' \
    FROM assistant_changes c JOIN assistant_batches b ON b.id = c.batch_id";
 
@@ -1168,11 +1277,12 @@ fn rows(conn: &Connection, tail: &str, args: impl rusqlite::Params) -> Result<Ve
                     before: None,
                     after: None,
                     reason: r.get(10)?,
-                    by_model: r.get(17)?,
+                    by_model: r.get(18)?,
                     based_on: Vec::new(),
                     of: r.get(16)?,
                     at: r.get(12)?,
                     undone_at: r.get(13)?,
+                    carried: r.get(17)?,
                 },
                 r.get::<_, String>(5)?,
                 r.get::<_, Option<String>>(8)?,
@@ -1220,6 +1330,28 @@ impl Row {
         }
     }
 
+    /// The mod that makes it. One that is asked and can't be reached is said to be, so that a row that waits
+    /// for good doesn't read as one that will soon be done.
+    fn carrier(&self, conn: &Connection) -> Result<Option<Carrier>> {
+        if self.thing() != Thing::Mods {
+            return Ok(None);
+        }
+        let known = self.after.as_ref().or(self.before.as_ref());
+        let of = |key| words(part(known, key)).unwrap_or_default();
+        let id = of("mod");
+        let how = match (self.state.as_str(), self.carried.as_deref()) {
+            (PROPOSED, _) => None,
+            (_, Some(carried::WAITS)) if self.now(conn)?.is_none() => Some(carried::GONE),
+            (_, Some(carried::WAITS)) if !things::takes(conn, &id)? => Some(carried::OFF),
+            (_, how) => how,
+        };
+        Ok(Some(Carrier {
+            name: of("mod_name"),
+            how: how.map(str::to_owned),
+            r#mod: id,
+        }))
+    }
+
     fn entry(self, conn: &Connection) -> Result<Entry> {
         let since = if self.state == PROPOSED && self.target.is_some() {
             let now = self.now(conn)?;
@@ -1227,6 +1359,7 @@ impl Row {
         } else {
             Vec::new()
         };
+        let carrier = self.carrier(conn)?;
         let known = self.after.as_ref().or(self.before.as_ref());
         let which = match &self.change {
             Change::AddMemory(m) | Change::ReplaceMemory { by: m, .. }
@@ -1237,6 +1370,7 @@ impl Row {
             _ => Vec::new(),
         };
         Ok(Entry {
+            carrier,
             id: self.id,
             batch: self.batch,
             origin: self.origin,
@@ -1296,7 +1430,7 @@ fn same_point(a: &Change, b: &Change) -> bool {
         let given = |v: &Value| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty());
         let each = value.as_object()?.iter().filter(|(_, v)| given(v));
         let but_the_day = each.map(|(key, v)| match key.as_str() {
-            "do_start" | "do_end" | "deadline" | "date" | "ends_on" => key.clone(),
+            "do_start" | "do_end" | "deadline" | "date" | "day" | "ends_on" => key.clone(),
             _ => format!("{key}={v}"),
         });
         Some(but_the_day.collect())
@@ -1413,6 +1547,9 @@ pub enum Left {
 /// Put one change of another app before the person, called `app` in PM. It always waits, whatever they chose
 /// for small things, and it adds to what waits: only this app's own suggestion on the same point goes.
 pub fn left_by_app(conn: &Connection, app: &str, draft: Draft, now: &Now) -> Result<Left> {
+    if draft.change.part().is_some() {
+        return Ok(Left::Nothing);
+    }
     if draft.change.target().0 == Thing::Memory {
         return Err(only_the_person());
     }
@@ -1517,6 +1654,11 @@ pub fn record(
     {
         return Err(Error::Other(
             "A connected app can't delete anything.".into(),
+        ));
+    }
+    if changes.iter().any(|c| c.part().is_some()) {
+        return Err(Error::Other(
+            "A connected app can't change what a mod has.".into(),
         ));
     }
     let origin = Origin::of(From::App);
@@ -1653,6 +1795,68 @@ fn applied(
           WHERE id = ?1",
         params![id, APPLIED, target, text(before), text(after)],
     )?;
+    Ok(())
+}
+
+/// Say on a mod's row how far the change is. `made` already is one that was only ever a wish.
+fn carry(tx: &Connection, id: i64, target: i64, change: &Change, was_a_wish: bool) -> Result<()> {
+    let Some(part) = change.part() else {
+        return Ok(());
+    };
+    let asked = things::is_asked(tx, target, part)?;
+    let how = if asked && !was_a_wish {
+        carried::WAITS
+    } else {
+        carried::MADE
+    };
+    tx.execute(
+        "UPDATE assistant_changes SET carried = ?2 WHERE id = ?1",
+        params![id, how],
+    )?;
+    // Nothing is asked of the mod any more, so none waits for it.
+    if !asked {
+        settle_carried(
+            tx,
+            &[Settled {
+                id: target,
+                part,
+                how: How::Made,
+            }],
+        )?;
+    }
+    Ok(())
+}
+
+/// A mod listed its things, and this became of what it was asked (`mods::api::thing_calls`), in the same
+/// transaction. What it didn't do reads as undone, and says why.
+pub fn settle_carried(tx: &Connection, settled: &[Settled]) -> Result<()> {
+    for s in settled {
+        let kind = match s.part {
+            Part::Day => "move_thing",
+            Part::Paused => "pause_thing",
+        };
+        let how = match s.how {
+            How::Made => carried::MADE,
+            How::Moved => carried::MOVED,
+            How::Gone => carried::GONE,
+        };
+        tx.execute(
+            "UPDATE assistant_changes \
+                SET carried = ?3, \
+                    state = CASE WHEN ?4 THEN state ELSE ?5 END, \
+                    undone_at = CASE WHEN ?4 THEN undone_at \
+                                     ELSE COALESCE(undone_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')) END \
+              WHERE target_id = ?1 AND json_extract(change, '$.kind') = ?2 AND carried = ?6",
+            params![
+                s.id,
+                kind,
+                how,
+                s.how == How::Made,
+                UNDONE,
+                carried::WAITS
+            ],
+        )?;
+    }
     Ok(())
 }
 
@@ -1911,6 +2115,8 @@ const NOTHING: Aftermath = Aftermath {
     overlays: false,
     calendar_sync: false,
     focus: false,
+    log: false,
+    asks: false,
 };
 
 fn refused(id: i64, why: impl Into<String>) -> (Outcome, Aftermath) {
@@ -1963,6 +2169,7 @@ fn approve(conn: &Connection, id: i64, anyway: bool, now: &Now) -> Result<(Outco
         }
         tidy(&tx)?;
     }
+    carry(&tx, id, target, &row.change, false)?;
     tx.commit()?;
 
     // What else waits for the same thing was worked out from how it was. The person's own yes is no
@@ -2190,6 +2397,8 @@ fn take_back(conn: &Connection, row: &Row, anyway: bool) -> Result<(Outcome, Aft
             SET state = ?2, undone_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
         params![id, UNDONE],
     )?;
+    let waited = row.carried.as_deref() == Some(carried::WAITS);
+    carry(&tx, id, target, &row.change, waited)?;
     tx.commit()?;
     Ok((Outcome::Done { id }, after))
 }
@@ -2226,6 +2435,16 @@ fn put_back(tx: &Connection, thing: Thing, id: i64, was: &Value) -> Result<After
             Ok(NOTHING)
         }
         Thing::Event => Err(only_the_calendar()),
+        Thing::Mods => {
+            let day = part(Some(was), "day").as_str();
+            if let Some(day) = day.or(part(Some(was), "next").as_str()) {
+                things::want_day(tx, id, day)?;
+            }
+            if let Some(paused) = part(Some(was), "paused").as_bool() {
+                things::want_paused(tx, id, paused)?;
+            }
+            Ok(ASKS)
+        }
     }
 }
 

@@ -126,6 +126,7 @@ export const PAGE_ACTIONS = [
   "ui.saveFile",
   "ui.pickDocumentText",
   "ui.pickPeople",
+  "places.offer",
   "ui.where",
 ] as const;
 
@@ -157,9 +158,11 @@ export const MOD_EVENTS = [
   "documents.picked",
   "people.relationsChanged",
   "health.changed",
+  "places.changed",
   "document.text",
   "people.picked",
   "storage.changed",
+  "assistant.asked",
 ] as const;
 
 export type ModEventName = (typeof MOD_EVENTS)[number];

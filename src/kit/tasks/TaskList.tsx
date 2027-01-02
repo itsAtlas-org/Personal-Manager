@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import type { Task, TaskStack } from "../../lib/types";
 import { useDepth } from "../design/depth";
@@ -64,6 +65,9 @@ export interface TaskListProps {
   sort?: TaskSort;
   /** Offer the sort picker; the host keeps the choice. Absent: no picker. */
   onSortChange?: (sort: TaskSort) => void;
+  /** Something more the host knows of a task, after its chips. PM's own list says who it is for; a mod's
+   *  frame isn't told that (INVARIANTS.md I-40). */
+  beside?: (task: Task) => ReactNode;
 }
 
 /** Done tasks, most recently finished first. */
@@ -79,6 +83,7 @@ export function TaskList({
   showProject = false,
   sort = DEFAULT_TASK_SORT,
   onSortChange,
+  beside,
 }: TaskListProps) {
   const data = useTaskData();
   const [tasks, setTasks] = useState<Task[] | null>(null);
@@ -157,6 +162,7 @@ export function TaskList({
       showProject={showProject}
       compact={compact}
       today={today}
+      beside={beside}
       onCycle={(next) => mutate(() => data.setStatus(t.id, next))}
       onEdit={() => edit({ task: t })}
       // The host asks and deletes; the list only re-reads once it has.
@@ -333,6 +339,7 @@ function TaskRow({
   showProject,
   compact,
   today,
+  beside,
   onCycle,
   onEdit,
   onRemove,
@@ -345,6 +352,7 @@ function TaskRow({
   showProject: boolean;
   compact: boolean;
   today: Date;
+  beside?: (task: Task) => ReactNode;
   onCycle: (next: Task["status"]) => void;
   onEdit: () => void;
   /** Ask to delete the task; absent where the host can't, and the menu leaves it out. */
@@ -432,6 +440,7 @@ function TaskRow({
               📅 {t.event_title}
             </span>
           )}
+          {beside?.(t)}
         </div>
       </div>
       <div

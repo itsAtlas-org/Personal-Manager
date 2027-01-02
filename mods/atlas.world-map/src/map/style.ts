@@ -49,7 +49,7 @@ import {
 } from "./parts";
 import { pinImage } from "./pinImage";
 import type { Pin } from "./pins";
-import { savedDots, savedNames } from "./saved";
+import { ownDots, ownNames, savedDots, savedNames } from "./saved";
 import { travelLayers, travelNames, type Travels } from "./travels";
 
 /** The scheme PM's squares of data are asked for under. */
@@ -70,6 +70,8 @@ export interface Scene {
   travels: Travels | null;
   /** The places they saved; null while those aren't shown. */
   saved: FeatureCollection<Point> | null;
+  /** Their own places; null while those aren't shown. */
+  own: FeatureCollection<Point> | null;
   /** The people's pins, as they are grouped at this distance. */
   pins: readonly Pin[];
   /** The number of the place whose card is open. */
@@ -611,7 +613,7 @@ function pinLayers(c: Palette, textScale: number): LayerSpecification[] {
 
 /** The whole map for a scene. */
 export function buildStyle(
-  { colors, streets, textScale, hasData, areas, travels, saved, pins, chosen }: Scene,
+  { colors, streets, textScale, hasData, areas, travels, saved, own, pins, chosen }: Scene,
   round = 0,
 ): StyleSpecification {
   return {
@@ -625,6 +627,7 @@ export function buildStyle(
       pins: pinShapes(pins, chosen),
       ...(travels ? travelShapes(travels) : {}),
       ...(saved ? { saved: named(saved) } : {}),
+      ...(own ? { own: named(own) } : {}),
       ...(hasData ? { [DATA]: dataSource(round) } : {}),
     },
     layers: [
@@ -646,10 +649,12 @@ export function buildStyle(
       ...areaLayers(colors, textScale).slice(0, 1),
       ...(travels ? travelLayers(colors) : []),
       ...(saved ? [savedDots(colors)] : []),
+      ...(own ? [ownDots(colors)] : []),
       ...(hasData ? nameLayers(colors, streets, textScale) : []),
       ...areaLayers(colors, textScale).slice(1),
       ...(travels ? [travelNames(colors, textScale)] : []),
       ...(saved ? [savedNames(colors, textScale)] : []),
+      ...(own ? [ownNames(colors, textScale)] : []),
       ...pinLayers(colors, textScale),
     ],
   };

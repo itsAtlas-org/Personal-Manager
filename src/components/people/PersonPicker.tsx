@@ -24,6 +24,8 @@ interface Props {
   leaveOutYou?: boolean;
   /** What the box is called to a screen reader; the card names its meeting. */
   label?: string;
+  /** What is searched for at first. */
+  start?: string;
 }
 
 export function PersonPicker({
@@ -31,9 +33,10 @@ export function PersonPicker({
   onPick,
   leaveOutYou,
   label = say("Search people"),
+  start = "",
 }: Props) {
   const inputId = useId();
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useState(start);
   const [found, setFound] = useState<PersonRow[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
 

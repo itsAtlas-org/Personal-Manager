@@ -5,7 +5,9 @@
 // or below their usual and never which is better: that is for them and their doctor.
 
 import type { HealthFigure } from "../../../../src/kit/healthData";
+import { formatNumber } from "../../../../src/kit/lib/format";
 import { say } from "../../../../src/kit/lib/words";
+import { daysAwayIn, usualAtHome, withPlaces } from "../health/away";
 import { addDays, stepsOf } from "../health/days";
 import {
   BODY,
@@ -20,15 +22,17 @@ import {
   type Movement,
 } from "../health/figures";
 import { areaOf, colourOf, washOf } from "../health/palette";
-import { changeOf, LATELY_DAYS, usualOn, type Change } from "../health/usual";
+import { changeOf, EARLIER_DAYS, LATELY_DAYS, type Change } from "../health/usual";
 import { rowsOf } from "../health/usualDay";
-import { figureName, figureText, timeText } from "../health/words";
+import { figureName, figureText, placed, timeText } from "../health/words";
+import { ThisTrip, Whereabouts } from "./Away";
 import { BodyCard, type Measured } from "./Body";
 import { Card } from "./Card";
 import { Figures, type Looked } from "./Figures";
 import { Glance } from "./Glance";
 import { Mark } from "./Icon";
 import { Bedtimes, LastNight } from "./LastNight";
+import { Moods } from "./Moods";
 import { DayMovement } from "./Movement";
 import { Workouts } from "./Workouts";
 
@@ -48,19 +52,25 @@ export function DayView({
   body: Body;
   onBody: (figure: Body) => void;
 }) {
-  const { answer, of, today, as } = look;
+  const { answer, of, today, as, away } = look;
   const day = of.from;
   const goesOn = day === today;
   const back = { from: addDays(day, 1 - BACK), to: of.to };
-  const lately: Looked = { ...look, of: back, steps: stepsOf("month", back), months: false };
+  const lately: Looked = {
+    ...look,
+    of: back,
+    steps: withPlaces(stepsOf("month", back), away, placed),
+    months: false,
+  };
   const night = nightIn(answer, of);
-  const rows = rowsOf(answer, night, day, today);
+  const rows = rowsOf(answer, night, day, today, away);
   const measured = rows.filter((row): row is Measured =>
     (BODY as readonly string[]).includes(row.key),
   );
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
+      {away && <Whereabouts away={away} day={day} />}
       {as === "chart" && <Glance rows={rows} as={as} />}
       <div className="grid gap-4 lg:grid-cols-12">
         <LastNight night={night} row={rows.find(({ key }) => key === "sleep")} look={look} />
@@ -81,8 +91,10 @@ export function DayView({
           onChoose={onMovement}
           look={lately}
           focus={day}
-          usualOf={(figure) => usualOn(seriesOf(answer, figure, today), day)}
+          usualOf={(figure) => usualAtHome(seriesOf(answer, figure, today), day, away)}
         />
+        <Moods look={lately} focus={day} />
+        {away && <ThisTrip look={look} away={away} />}
         <Changed look={look} last={goesOn ? addDays(day, -1) : day} />
         <Workouts
           look={{ ...look, of: { from: addDays(day, -6), to: of.to } }}
@@ -95,7 +107,7 @@ export function DayView({
 
 /** The last four weeks beside the twelve before them. */
 function Changed({ look, last }: { look: Looked; last: string }) {
-  const { answer, today } = look;
+  const { answer, today, away } = look;
   const of = { from: addDays(last, 1 - LATELY_DAYS), to: addDays(last, 1) };
   const all: {
     key: HealthFigure | "sleep";
@@ -123,9 +135,19 @@ function Changed({ look, last }: { look: Looked; last: string }) {
   const known = all.flatMap(({ has, ...one }) => (has ? [{ ...one, has }] : []));
   if (known.length === 0) return null;
   const changed = known.filter(({ has }) => has.changed);
+  const before = { from: addDays(of.from, -EARLIER_DAYS), to: of.from };
+  const gone = away && { now: daysAwayIn(away, of), then: daysAwayIn(away, before) };
   return (
     <Card title={say("What changed")} help="health-change" icon="change" area="body">
       <p className="text-xs text-ink3">{say("The last 4 weeks beside the 12 weeks before.")}</p>
+      {gone && gone.now + gone.then > 0 && (
+        <p data-gone className="text-xs text-ink2">
+          {say("Days you were away: {n} of the last 28, and {m} of the 84 before.", {
+            n: formatNumber(gone.now),
+            m: formatNumber(gone.then),
+          })}
+        </p>
+      )}
       {changed.length === 0 ? (
         <p className="text-sm text-ink2">
           {say("Nothing differs by more than your days do anyway.")}

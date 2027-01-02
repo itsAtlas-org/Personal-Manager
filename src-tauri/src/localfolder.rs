@@ -54,7 +54,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
-use crate::file_reading::{text_of_blocking, How};
+use crate::file_reading::{self, text_of_blocking, How, NewFile};
 use crate::kept_text::Choices;
 use crate::vault::hold::spawn_blocking;
 use crate::{cloud_files, connector_sync, db, index_only, ingest, AppState};
@@ -2470,7 +2470,8 @@ fn walk_entry(
 /// The sidecar's conversion of a file, as [`adopted_state`] takes it.
 fn sidecar_text(state: &AppState, path: &Path) -> Result<String> {
     let how = How::for_index(Choices::read(&*state.conn()?)?);
-    Ok(text_of_blocking(&state.sidecar, path, &how)?.0)
+    let (read, _) = text_of_blocking(&state.sidecar, path, &how)?;
+    Ok(read.map(|r| r.text).unwrap_or_default())
 }
 
 /// Run `f` with the app's state on the blocking pool: the routes' synchronous halves stat, walk and
@@ -3009,12 +3010,14 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
                 }
                 PresentOutcome::NoText => {
                     skipped += 1;
-                    record_local_issue(
-                        &mut issues,
-                        &mut issues_truncated,
-                        &name,
-                        crate::ingest::no_text_reason(&name),
-                    );
+                    let ext = crate::commands::ext_of(&name);
+                    let why = file_reading::why_without_text(
+                        app.state::<AppState>().inner(),
+                        ext.as_deref(),
+                    )?;
+                    if let Some(why) = why {
+                        record_local_issue(&mut issues, &mut issues_truncated, &name, why);
+                    }
                 }
                 PresentOutcome::Failed(reason) => {
                     failed += 1;
@@ -3275,6 +3278,18 @@ async fn reconcile_present_file(
         return Ok(PresentOutcome::NoChange);
     }
 
+    let ext = crate::commands::ext_of(&path_str);
+    let new_file = NewFile {
+        source_id: &file.source_id,
+        ext: ext.as_deref(),
+        version: current_iso.as_deref(),
+    };
+    let state = app.state::<AppState>();
+    let seen = file_reading::pictures(&state)?;
+    if known.is_none() && file_reading::is_passed_over(&*state.conn()?, &new_file, seen)? {
+        return Ok(PresentOutcome::NoText);
+    }
+
     // From here the file is read, which would download one that is only in the cloud.
     if !is_here(app, file, cloud).await? {
         return Ok(unread_in_cloud(known, current_iso.as_deref()));
@@ -3315,10 +3330,15 @@ async fn reconcile_present_file(
         )
     });
     if needs_body {
-        // A HEIC or a WebP is refused outright where another photo comes back empty. Both are a photo
-        // left out, not a file that couldn't be read: that keeps the whole folder marked as failed.
         let built = match build_local_pointer(app, file, &hash, current_iso.clone()).await {
-            Err(e) if crate::cloud_sync::is_refused_photo(&path_str, &e) => Ok(None),
+            Ok(None) => {
+                if known.is_none() {
+                    file_reading::note_without_text(&*state.conn()?, &new_file, seen)?;
+                }
+                Ok(None)
+            }
+            // One photo the text recognition fails on doesn't mark its whole folder as failed.
+            Err(e) if file_reading::is_photo_not_looked_at(&e) => Ok(None),
             built => built,
         };
         match body_step(built, || holds_its_id(file, root)) {
@@ -3451,11 +3471,10 @@ async fn build_local_pointer(
     })
     .await
     .map_err(|e| Error::Other(format!("local convert task panicked: {e}")))?;
-    let ((markdown, title), props) = converted?;
-    let markdown = markdown.trim().to_string();
-    if markdown.is_empty() {
+    let ((read, title), props) = converted?;
+    let Some(read) = read else {
         return Ok(None);
-    }
+    };
     let title = if title.trim().is_empty() {
         file.abs_path
             .file_name()
@@ -3475,7 +3494,8 @@ async fn build_local_pointer(
         external_ref: Some(file.abs_path.to_string_lossy().to_string()),
         source_modified_at: facts.modified_at,
         source_content_hash: Some(hash.to_string()),
-        body: markdown,
+        body: read.text,
+        read_by: Some(read.by),
         source_parent_folder_id: facts.parent_folder_id,
         source_parent_folder_name: facts.parent_folder_name,
         source_folder_path: facts.folder_path,

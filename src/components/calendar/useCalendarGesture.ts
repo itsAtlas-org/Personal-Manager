@@ -32,18 +32,26 @@
 // and moves through the write hook, and a new event's slot to quick create (`onCreate`), which saves
 // nothing until its own Save.
 //
-// Touch never drags (Q14): a touch press is taken only on empty space, where a tap creates; the mouse
-// events the browser follows that tap with are eaten, so they can't close the quick create it opened.
+// A FINGER HOLDS FIRST (#1493). Moving one scrolls, and a tap opens an event or creates, as ever; one
+// that rests for `HOLD_MS` has picked up what is under it, and from there it is the same drag. Three
+// things are the browser's until then and ours after: the scroll its next move would start (kept off
+// from `touchmove`, which has to be listened to from the start to be asked), its own menu for a long
+// press (kept back while the finger is down, and opened at the end if the finger never moved), and the
+// edges, which a finger takes from further in (`FINGER_EDGE_PX`). The mouse events the browser follows a
+// tap with are eaten where the tap created, so they can't close the quick create it opened.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   autoScrollDelta,
   exceedsThreshold,
+  fingerOnEdge,
   gapAnnouncement,
   gapText,
   ghostEvent,
   grabAllowed,
   grabOf,
+  HOLD_MS,
+  HOLD_SLOP_PX,
   inCancelZone,
   planClick,
   planGesture,
@@ -188,6 +196,26 @@ function edgeTaken(card: HTMLElement, t: Element, y: number): string | undefined
   const end = band("end");
   if (end && y >= end.top) return "end";
   return undefined;
+}
+
+/** The edge a finger at (x, y) on `card` took: the nearest of those it has a strip for, when the finger
+ *  is close enough to that end of the event. */
+function fingerEdge(card: HTMLElement, x: number, y: number): string | undefined {
+  const r = card.getBoundingClientRect();
+  const wide = r.right - r.left;
+  const tall = r.bottom - r.top;
+  const ends: [edge: string, into: number, size: number][] = [
+    ["start", y - r.top, tall],
+    ["end", r.bottom - y, tall],
+    ["left", x - r.left, wide],
+    ["right", r.right - x, wide],
+  ];
+  return ends
+    .filter(
+      ([edge, into, size]) =>
+        fingerOnEdge(into, size) && card.querySelector(`[data-edge="${edge}"]`) !== null,
+    )
+    .sort((a, b) => a[1] - b[1])[0]?.[0];
 }
 
 /** A no-break space, written as its code so it stays visible in the source. */
@@ -367,6 +395,13 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
     /** What scrolls the grid, and where it stood at a press a floating scrollbar could have made
      *  (`watchUnder`); null for any other press. */
     let under: { el: HTMLElement; top: number } | null = null;
+    /** A finger's press: when it has rested, whether it has left where it went down, and the menu the
+     *  browser would have opened for it meanwhile. Null for a mouse's or a pen's. */
+    let finger: {
+      timer: ReturnType<typeof setTimeout>;
+      moved: boolean;
+      menu: { on: Element; x: number; y: number } | null;
+    } | null = null;
     /** When each element last scrolled, by `performance.now()`: whether the grid is still moving. */
     const scrolledAt = new WeakMap<EventTarget, number>();
     const onScroll = (e: Event) => {
@@ -405,7 +440,7 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
         e.stopPropagation();
         e.preventDefault();
       };
-      const kinds = ["mousedown", "mouseup", "click"] as const;
+      const kinds = ["mousedown", "mouseup", "click", "contextmenu"] as const;
       const off = () => {
         for (const kind of kinds) window.removeEventListener(kind, eat, true);
         window.removeEventListener("pointerdown", off, true);
@@ -544,6 +579,8 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
       detach?.();
       detach = null;
       under = null;
+      if (finger) clearTimeout(finger.timer);
+      finger = null;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
     };
@@ -603,7 +640,8 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
       const { x, y } = pos.current;
       const press = s.press;
       if (
-        s.phase === "dragging" ||
+        // Held and not moved yet: a finger that only trembles moves nothing by a quarter of an hour.
+        (s.phase === "dragging" && finger?.moved !== false) ||
         exceedsThreshold(x - press.x0, y - press.y0, press.pointerType)
       ) {
         dispatch({
@@ -623,6 +661,12 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
         if (!mine(e)) return;
         pos.current = { x: e.clientX, y: e.clientY };
         placeChip();
+        const far = Math.hypot(e.clientX - press.x0, e.clientY - press.y0) > HOLD_SLOP_PX;
+        if (finger && far) {
+          // Before it was held, moving is scrolling; the browser takes the finger from here.
+          clearTimeout(finger.timer);
+          finger.moved = true;
+        }
       };
       const onUp = (e: PointerEvent) => {
         if (!mine(e)) return;
@@ -638,12 +682,39 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
         // go: it's put back, and the next read shows where it is.
         const on = s.press.on;
         const gone = on.kind === "event" && hostRef.current.rowById(on.row.id) === undefined;
+        const still = finger?.moved === false;
+        const menu = still ? finger?.menu : null;
         dispatch({
           type: "release",
           x: e.clientX,
           y: e.clientY,
           plan: gone ? OUTSIDE : planAt(s.press, e.clientX, e.clientY, false),
+          still,
         });
+        // The menu kept back while it might have been a drag.
+        if (menu && on.kind === "event") {
+          menu.on.dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              clientX: menu.x,
+              clientY: menu.y,
+            }),
+          );
+        }
+      };
+      const onMenu = (e: MouseEvent) => {
+        if (!finger) return;
+        if (now().phase !== "dragging") {
+          // A menu before the finger was held: it is the menu's press now.
+          cancel("dialog");
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.target instanceof Element) {
+          finger.menu = { on: e.target, x: e.clientX, y: e.clientY };
+        }
       };
       const onCancel = (e: PointerEvent) => {
         if (mine(e)) cancel("pointercancel");
@@ -670,6 +741,7 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
       window.addEventListener("pointermove", onMove, true);
       window.addEventListener("pointerup", onUp, true);
       window.addEventListener("pointercancel", onCancel, true);
+      window.addEventListener("contextmenu", onMenu, true);
       window.addEventListener("keydown", onKey, true);
       window.addEventListener("blur", onBlur);
       document.addEventListener("visibilitychange", onVisibility);
@@ -680,6 +752,7 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
         window.removeEventListener("pointermove", onMove, true);
         window.removeEventListener("pointerup", onUp, true);
         window.removeEventListener("pointercancel", onCancel, true);
+        window.removeEventListener("contextmenu", onMenu, true);
         window.removeEventListener("keydown", onKey, true);
         window.removeEventListener("blur", onBlur);
         document.removeEventListener("visibilitychange", onVisibility);
@@ -719,7 +792,12 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
         const row = h.rowById(card.dataset.eventId ?? "");
         const surface = surfaceOf(card.closest<HTMLElement>("[data-surface]")?.dataset.surface);
         if (!row || !surface) return null;
-        const grab: Grab = grabOf(surface, edgeTaken(card, t, e.clientY));
+        const grab: Grab = grabOf(
+          surface,
+          e.pointerType === "touch"
+            ? fingerEdge(card, e.clientX, e.clientY)
+            : edgeTaken(card, t, e.clientY),
+        );
         return {
           ...base,
           on: {
@@ -750,6 +828,21 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
       };
     };
 
+    /** The finger has rested: what is under it is picked up, where it is. */
+    const hold = (press: Press) => {
+      if (now().phase !== "pressed") return;
+      if (isAnyDialogOpen()) {
+        cancel("dialog");
+        return;
+      }
+      dispatch({ type: "hold", plan: planAt(press, press.x0, press.y0, false) });
+    };
+
+    /** While a finger drags, its moves don't scroll. */
+    const onTouchMove = (e: TouchEvent) => {
+      if (finger && now().phase === "dragging" && e.cancelable) e.preventDefault();
+    };
+
     const onDown = (e: PointerEvent) => {
       const s = now();
       if (s.phase !== "idle") {
@@ -766,13 +859,13 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
       if (isAnyDialogOpen()) return;
       const press = pressOf(e, wrapper);
       if (!press) return;
-      // Touch never drags (Q14): an event's tap opens it as ever, and a tap on empty space creates
-      // (it never passes the threshold, so it is always a click).
-      if (e.pointerType === "touch" && press.on.kind !== "empty") return;
       pos.current = { x: e.clientX, y: e.clientY };
       under = watchUnder(e.clientX, e.target, measure(wrapper)?.scroller);
       dispatch({ type: "press", press });
       attach(press, wrapper);
+      if (e.pointerType === "touch") {
+        finger = { timer: setTimeout(() => hold(press), HOLD_MS), moved: false, menu: null };
+      }
       raf = requestAnimationFrame(tick);
     };
 
@@ -816,6 +909,9 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
     window.addEventListener("pointerdown", onRest, { capture: true, passive: true });
     document.documentElement.addEventListener("pointerleave", onLeave);
     window.addEventListener("pointerdown", onDown, { capture: true, passive: true });
+    // Not passive, or it couldn't keep the scroll off; and there before the finger is, because a browser
+    // that finds nobody listening when it goes down doesn't ask again.
+    window.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
     // A scroll doesn't bubble, but the window sees every element's on the way down.
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return () => {
@@ -824,6 +920,7 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
       window.removeEventListener("pointerdown", onRest, { capture: true });
       document.documentElement.removeEventListener("pointerleave", onLeave);
       window.removeEventListener("pointerdown", onDown, { capture: true });
+      window.removeEventListener("touchmove", onTouchMove, { capture: true });
       window.removeEventListener("scroll", onScroll, { capture: true });
       cancel("unmount");
       end();

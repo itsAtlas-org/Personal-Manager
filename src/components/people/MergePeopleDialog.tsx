@@ -204,7 +204,7 @@ export function MergePeopleDialog({ a, b, onClose, onMerged }: Props) {
           })}
           <p className="mt-4 text-xs text-ink3">
             {say(
-              "{displayName} stays and {displayName2} is folded in. You can undo this for 30 seconds afterwards.",
+              "{displayName} stays and {displayName2} is folded in. You can undo this for 30 seconds afterwards, and separate the two again for 30 days.",
               { displayName: people[0].display_name, displayName2: people[1].display_name },
             )}
           </p>

@@ -32,7 +32,8 @@ function preview(over: Partial<PeopleImportPreview> = {}): PeopleImportPreview {
     look_alike: 0,
     no_name: 0,
     repeated: 0,
-    photos_skipped: false,
+    photos: 0,
+    photos_left: 0,
     complete: true,
     warnings: [],
     ignored: [],
@@ -66,11 +67,11 @@ describe("the preview", () => {
 
   it("words the already-in-PM and look-alike counts", () => {
     expect(texts(preview({ already: 3, look_alike: 2 }))).toEqual([
-      "3 are already in PM. PM fills in what's missing and keeps what you have.",
+      "3 are already in PM. PM takes what is new in the file, and asks where you changed the same thing.",
       "2 look like people you have. You can merge them after the import.",
     ]);
     expect(texts(preview({ already: 1, look_alike: 1 }))).toEqual([
-      "1 is already in PM. PM fills in what's missing and keeps what you have.",
+      "1 is already in PM. PM takes what is new in the file, and asks where you changed the same thing.",
       "1 looks like someone you have. You can merge them after the import.",
     ]);
   });
@@ -97,7 +98,10 @@ describe("the preview", () => {
     expect(texts(preview({ repeated: 3 }))).toEqual([
       "3 cards repeated an earlier card's id, so they were added as new people.",
     ]);
-    expect(texts(preview({ photos_skipped: true }))).toEqual(["Photos are skipped."]);
+    expect(texts(preview({ photos: 1 }))).toEqual(["1 photo comes along."]);
+    expect(texts(preview({ photos_left: 3 }))).toEqual([
+      "3 photos are left out: they are only web addresses, which PM never opens from a file, or nothing PM can read.",
+    ]);
   });
 
   it("does not say the no-name warning twice", () => {
@@ -183,7 +187,7 @@ describe("the result", () => {
     expect(importedLine({ ...result, added: 3 })).toBe("Imported 3 people.");
     expect(importedLine({ ...result, added: 1 })).toBe("Imported 1 person.");
     expect(importedLine({ ...result, added: 2, updated: 1, unchanged: 4 })).toBe(
-      "Imported 7 people. 2 new, 1 filled in, 4 already complete.",
+      "Imported 7 people. 2 new, 1 updated, 4 already complete.",
     );
   });
 
@@ -290,8 +294,20 @@ describe("what Import… offers", () => {
 
   it("offers Google, Apple and Outlook only where Settings can be opened", () => {
     const closed = { appleLinked: false, outlookLinked: false, canOpenSettings: false };
-    expect(keys(importSources({ googleLinked: false, ...closed }))).toEqual(["vcard", "snapchat"]);
-    expect(keys(importSources({ googleLinked: true, ...closed }))).toEqual(["vcard", "snapchat"]);
+    expect(keys(importSources({ googleLinked: false, ...closed }))).toEqual([
+      "vcard",
+      "linkedin",
+      "instagram",
+      "snapchat",
+      "mail",
+    ]);
+    expect(keys(importSources({ googleLinked: true, ...closed }))).toEqual([
+      "vcard",
+      "linkedin",
+      "instagram",
+      "snapchat",
+      "mail",
+    ]);
     expect(
       keys(
         importSources({
@@ -301,7 +317,16 @@ describe("what Import… offers", () => {
           canOpenSettings: true,
         }),
       ),
-    ).toEqual(["vcard", "snapchat", "google", "icloud", "microsoft"]);
+    ).toEqual([
+      "vcard",
+      "linkedin",
+      "instagram",
+      "snapchat",
+      "mail",
+      "google",
+      "icloud",
+      "microsoft",
+    ]);
   });
 
   it("words Apple's choice by whether an Apple account is linked, whatever Google's is", () => {

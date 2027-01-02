@@ -19,6 +19,7 @@ pub mod access;
 pub mod acl;
 pub mod advert;
 pub(crate) mod answers;
+pub(crate) mod clean_up;
 pub(crate) mod copy;
 pub mod crypto;
 pub(crate) mod hold;
@@ -1768,6 +1769,7 @@ pub fn open_at_boot(resolved: &ResolvedVault, meta: &VaultMeta) -> Result<Option
                 && e.to_string().contains(db::WRONG_KEY_OR_CORRUPT_MSG)
             {
                 let kept = secrets::kept_vault_keys(&meta.vault_id);
+                // Or PM stopped as a clean-up was done, and this is the new key it made ([`clean_up`]).
                 if let Some((conn, key)) = open_with_one_of(&resolved.db_path, kept)? {
                     secrets::go_back_to_vault_key(&meta.vault_id, &key)?;
                     let master = master_from_db_key_hex(key.expose())?;

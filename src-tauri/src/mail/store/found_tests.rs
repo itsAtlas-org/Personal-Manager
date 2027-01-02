@@ -11,7 +11,7 @@ fn nothing_is_read_before_a_yes_and_nothing_after_it_is_taken_back() {
     let dir = tempfile::tempdir().unwrap();
     let conn = crate::db::open(&dir.path().join("pm.sqlite"), &"00".repeat(32)).unwrap();
     link_gmail(&conn, "sam@example.org", false, false).unwrap();
-    link_outlook(&conn, "work@example.org", false).unwrap();
+    link_outlook(&conn, "work@example.org", false, false).unwrap();
     let who = || {
         let now = readable(&conn).unwrap();
         (now.addresses, now.kept)

@@ -27,6 +27,7 @@ const noticed = (id: number, about: string, more: Partial<AssistantEntry>): Assi
   since: [],
   at: "2027-01-01T10:00:00.000Z",
   undone_at: null,
+  carrier: null,
   ...more,
 });
 

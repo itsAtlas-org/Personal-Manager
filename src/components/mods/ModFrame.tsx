@@ -118,6 +118,7 @@ import {
   readPeopleWanted,
   readFileToSave,
   readPicture,
+  readPlacesOffered,
   readTaskEditorRequest,
   type ModPageHooks,
   type ModSource,
@@ -431,6 +432,19 @@ function performPageAction(
         throw new PageRefusal(
           "rateLimited",
           say("PM can't open the list of people now: something else is open."),
+        );
+      }
+      return { opened: true };
+    }
+    case "places.offer": {
+      // PM's own list of them, for the person to tick. What comes of it the mod isn't told.
+      if (!ctx.hooks.offerPlaces) {
+        throw new Error("places.offer: nothing to open the list with");
+      }
+      if (!ctx.hooks.offerPlaces(ctx.source, session, readPlacesOffered(args))) {
+        throw new PageRefusal(
+          "rateLimited",
+          say("PM can't open the list of places now: something else is open."),
         );
       }
       return { opened: true };

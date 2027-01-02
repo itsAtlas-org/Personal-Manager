@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Settings › Devices: link the person's phone with this PM, see how the two are connected, and end it
+//! The Dev tab, "Linked phone": link the person's phone with this PM, see how the two are connected, and end it
 //! again. The work is [`crate::linked`]'s, and INVARIANTS.md I-56 says what may go over a link.
 //!
 //! Every command is the main window's and the vault owner's: a link gives another device what this store
@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::db;
 use crate::error::{Error, Result};
+use crate::identity::{self, What};
 use crate::linked::{differ, keep, run, TAKES_HEALTH};
 use crate::AppState;
 
@@ -60,6 +61,7 @@ pub fn linked_devices(state: State<'_, AppState>) -> Result<LinkedDevices> {
 #[tauri::command]
 pub async fn linked_invite(window: tauri::Window, app: AppHandle) -> Result<()> {
     allowed(&window, &app)?;
+    identity::confirm(&app, What::ConnectApp).await?;
     run::invite(&app).await
 }
 
@@ -67,6 +69,7 @@ pub async fn linked_invite(window: tauri::Window, app: AppHandle) -> Result<()> 
 #[tauri::command]
 pub async fn linked_join(window: tauri::Window, app: AppHandle, code: String) -> Result<()> {
     allowed(&window, &app)?;
+    identity::confirm(&app, What::ConnectApp).await?;
     run::join(&app, &code).await
 }
 

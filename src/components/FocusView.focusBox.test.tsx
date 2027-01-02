@@ -21,6 +21,7 @@ vi.mock("../lib/ipc", () => {
     listProjectOverviews: vi.fn(async () => []),
     calendarOverview: vi.fn(async () => ({ calendars: [], accounts: [] })),
     listCalendarEvents: vi.fn(async () => []),
+    calendarBirthdays: vi.fn(async () => ({ people: [], asks: [] })),
     checkGoogleCalendars: vi.fn(async () => {}),
     checkIcloudCalendars: vi.fn(async () => {}),
     decideAssistantChanges: (ids: number[], yes: boolean) => decide(ids, yes),
@@ -44,6 +45,7 @@ vi.mock("../lib/ipc", () => {
         since: [],
         at: "2027-01-01T10:00:00.000Z",
         undone_at: null,
+        carrier: null,
       };
       return { result: "proposed", proposed: { entries: [entry], dropped: 0, offer: false } };
     },

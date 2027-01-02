@@ -30,6 +30,21 @@ vi.mock("../../lib/ipc", () => {
 });
 
 import { ThemeProvider } from "../../theme";
+// The notes' own editor has its own test: here it is a box of plain words.
+vi.mock("./NotesEditor", () => ({
+  NotesEditor: (p: {
+    notes: string;
+    autoFocus: boolean;
+    onChange: (now: { notes: string; blocks: [] }) => void;
+  }) => (
+    <textarea
+      aria-label="Notes"
+      autoFocus={p.autoFocus}
+      defaultValue={p.notes}
+      onChange={(e) => p.onChange({ notes: e.target.value, blocks: [] })}
+    />
+  ),
+}));
 import { PersonEditor } from "./PersonEditor";
 
 let nextId = 1;
@@ -472,6 +487,7 @@ describe("rows", () => {
       "Snapchat",
       "Spotify",
       "Discord",
+      "WeChat",
       "Other",
     ]);
     fireEvent.click(within(menu).getByRole("button", { name: "Instagram" }));

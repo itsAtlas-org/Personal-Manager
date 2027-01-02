@@ -4,28 +4,12 @@
 //! What Focus is answered for the installed mods, over a real store (#1309): who has a panel, what a row
 //! written past the call can do, and which address a press opens.
 
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::*;
-use crate::mods::api::test_support::{insert_mod, store, ModRow};
+use crate::mods::api::test_support::{install_as, store, ModRow};
 
 const AT: &str = "2026-12-01T09:00:00Z";
-
-pub(super) fn install_as(conn: &Connection, row: &ModRow, contributions: Value) {
-    insert_mod(conn, row);
-    let manifest: String = conn
-        .query_row("SELECT manifest FROM mods WHERE id = ?1", [row.id], |r| {
-            r.get(0)
-        })
-        .unwrap();
-    let mut manifest: Value = serde_json::from_str(&manifest).unwrap();
-    manifest["contributions"] = contributions;
-    conn.execute(
-        "UPDATE mods SET manifest = ?2 WHERE id = ?1",
-        params![row.id, manifest.to_string()],
-    )
-    .unwrap();
-}
 
 /// A mod with a panel and a tab, its permissions allowed.
 fn install(conn: &Connection, id: &'static str, tier: &'static str, permissions: &[&'static str]) {

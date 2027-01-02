@@ -17,6 +17,7 @@ import type {
   PeopleImportPreview,
   PeopleImportResult,
   PeopleImportWarningKind,
+  PeopleNetwork,
 } from "./types";
 import { say, sayCommas, sayCount } from "../kit/lib/words";
 
@@ -35,14 +36,14 @@ export const isStalePreview = (err: unknown): boolean =>
 
 /** One way in that Import… offers. */
 export interface ImportSource {
-  key: "vcard" | "snapchat" | "google" | "icloud" | "microsoft";
+  key: "vcard" | PeopleNetwork | "snapchat" | "mail" | "google" | "icloud" | "microsoft";
   label: string;
   /** A quieter second line, for a choice that leaves People. */
   hint: string | null;
-  /** "file" opens the vCard dialog (and its file picker), "snapchat" the window for its export; "settings" opens Settings at the
-   *  provider's Contacts, where an account is linked: linking needs the provider's sign-in and the
-   *  Copy once or Keep in sync choice, which live there and nowhere else. */
-  opens: "file" | "snapchat" | "settings";
+  /** "file" opens the vCard dialog (and its file picker), a network's name the window for its export, "mail" whom the person writes to;
+   *  "settings" opens Settings at the provider's Contacts, where an account is linked: linking needs the
+   *  provider's sign-in and the Copy once or Keep in sync choice, which live there and nowhere else. */
+  opens: "file" | PeopleNetwork | "snapchat" | "mail" | "settings";
 }
 
 /** What Import… offers. An account's choice is only there when the tab can open Settings, and it
@@ -56,7 +57,10 @@ export function importSources(state: {
 }): ImportSource[] {
   const sources: ImportSource[] = [
     { key: "vcard", label: say("From a vCard file…"), hint: null, opens: "file" },
+    { key: "linkedin", label: say("From a LinkedIn export…"), hint: null, opens: "linkedin" },
+    { key: "instagram", label: say("From an Instagram export…"), hint: null, opens: "instagram" },
     { key: "snapchat", label: say("From a Snapchat export…"), hint: null, opens: "snapchat" },
+    { key: "mail", label: say("From the mail you sent…"), hint: null, opens: "mail" },
   ];
   if (state.canOpenSettings) {
     sources.push({
@@ -198,8 +202,8 @@ export function previewLines(p: PeopleImportPreview): PreviewLine[] {
       "already",
       sayCount(
         p.already,
-        "{n} is already in PM. PM fills in what's missing and keeps what you have.",
-        "{n} are already in PM. PM fills in what's missing and keeps what you have.",
+        "{n} is already in PM. PM takes what is new in the file, and asks where you changed the same thing.",
+        "{n} are already in PM. PM takes what is new in the file, and asks where you changed the same thing.",
       ),
     );
   }
@@ -258,7 +262,18 @@ export function previewLines(p: PeopleImportPreview): PreviewLine[] {
       "warn",
     );
   }
-  if (p.photos_skipped) add("photos", say("Photos are skipped."));
+  if (p.photos > 0)
+    add("photos", sayCount(p.photos, "{n} photo comes along.", "{n} photos come along."));
+  if (p.photos_left > 0)
+    add(
+      "photos-left",
+      sayCount(
+        p.photos_left,
+        "{n} photo is left out: it is only a web address, which PM never opens from a file, or nothing PM can read.",
+        "{n} photos are left out: they are only web addresses, which PM never opens from a file, or nothing PM can read.",
+      ),
+      "warn",
+    );
   const ignored = ignoredLine(p.ignored);
   if (ignored) add("ignored", ignored);
   return lines;
@@ -277,7 +292,7 @@ export function importedLine(r: PeopleImportResult): string {
   const already = r.updated + r.unchanged;
   if (already === 0) return head;
   const parts = [say("{added} new", { added: r.added })];
-  if (r.updated > 0) parts.push(say("{updated} filled in", { updated: r.updated }));
+  if (r.updated > 0) parts.push(say("{updated} updated", { updated: r.updated }));
   if (r.unchanged > 0) parts.push(say("{unchanged} already complete", { unchanged: r.unchanged }));
   return `${head} ${sayCommas(parts)}.`;
 }

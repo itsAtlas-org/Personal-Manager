@@ -11,7 +11,7 @@
 
 import { createContext } from "react";
 
-import { isCountryCode, isMapBounds } from "../../kit/mapData";
+import { isCountryCode, isMapBounds, readOffered, type PlaceOffered } from "../../kit/mapData";
 import type { BookingHad, DocumentsWanted, ModEvent } from "../../lib/modsTypes";
 import type { MapAreaBounds } from "../../lib/types";
 
@@ -96,6 +96,9 @@ export interface ModPageHooks {
   pickDocumentText?: (from: ModSource, session: string, wanted: DocumentsWanted) => boolean;
   /** Open PM's own list of people, with whoever is at `event` first, and what PM knows of each to tick from. */
   pickPeople?: (from: ModSource, session: string, event: ModEvent | null) => boolean;
+  /** Open PM's own list of the places `from` offers, where the person ticks the ones PM keeps. The mod is told
+   *  nothing of it. */
+  offerPlaces?: (from: ModSource, session: string, places: readonly PlaceOffered[]) => boolean;
   /** Open PM's own window for keeping `from`'s list in the person's Google Calendar, where they turn it on or
    *  off. Returns false while another of PM's dialogs is open. */
   openCalendarSync?: (from: ModSource) => boolean;
@@ -223,6 +226,14 @@ export function readPeopleWanted(args: unknown): ModEvent | null {
     throw new Error("ui.pickPeople: not an event");
   }
   return { uid, start };
+}
+
+/** The backend's `places.offer` arguments, read as untrusted: the places a mod offers. */
+export function readPlacesOffered(args: unknown): PlaceOffered[] {
+  const places = readOffered(args);
+  // Never what they were: it is where somebody lives.
+  if (places === null) throw new Error("places.offer: not places");
+  return places;
 }
 
 /** The backend's `ui.savePicture` arguments, read as untrusted: a file's name, and the picture as base64. */

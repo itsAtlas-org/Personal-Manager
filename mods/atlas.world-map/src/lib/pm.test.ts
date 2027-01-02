@@ -7,13 +7,14 @@ import { fakeMapData } from "../../../../src/kit/fakeMapData";
 import { TOWN_BOUNDS, townTile } from "../../../../src/kit/fakeTown";
 import type { ModHost } from "../../../../src/kit/host";
 import { squaresIn } from "../map/view";
-import { area, memoryPm, refuse, status, type MemoryPm } from "../testing";
+import { OWN, area, memoryPm, refuse, status, type MemoryPm } from "../testing";
 import {
   CODE,
   connectPm,
   getStored,
   mapStatus,
   mapLayers,
+  ownPlaces,
   mapTile,
   nothingPrivate,
   openMapData,
@@ -148,6 +149,13 @@ describe("nothing private is shown any more", () => {
     pm.answer("people.done", refuse("MOD-9001"));
     expect((await errorOf(pm, nothingPrivate())).code).toBe("MOD-9001");
     expect(pm.of("map.layersDone")).toHaveLength(1);
+    // With both of them gone there is the right to the person's own places, and after that nothing.
+    for (const call of ["people.done", "map.layersDone"]) pm.answer(call, refuse("MOD-2001"));
+    pm.answer("places.done", { done: true });
+    await answerTo(pm, nothingPrivate());
+    pm.answer("places.done", refuse("MOD-2001"));
+    expect((await errorOf(pm, nothingPrivate())).code).toBe("MOD-2001");
+    expect(pm.of("places.done")).toHaveLength(2);
   });
 });
 
@@ -158,6 +166,15 @@ describe("the travels", () => {
     expect(await answerTo(pm, mapLayers())).toEqual([layer]);
     pm.answer("map.layers", { layers: [{ ...layer, spots: [[0, 0, 0, 2026, 1]] }] });
     expect(await errorOf(pm, mapLayers())).toBeInstanceOf(PmAnswerError);
+  });
+});
+
+describe("the person's own places", () => {
+  it("are read by the kit's rules, and refused whole when they break one", async () => {
+    const pm = await memoryPm({ answers: { "places.read": { places: OWN } } });
+    expect(await answerTo(pm, ownPlaces())).toEqual(OWN);
+    pm.answer("places.read", { places: [{ ...OWN[0], at: [0, 91] }] });
+    expect(await errorOf(pm, ownPlaces())).toBeInstanceOf(PmAnswerError);
   });
 });
 
