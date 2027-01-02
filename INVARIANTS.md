@@ -2982,9 +2982,10 @@ PM keeps steps, sleep, workouts, a few body figures and the moods of an app that
   symptom or a note in the tables for figures, so a source that brings one loses it on the way in. PM asks Google for three permissions, all
   of them read-only (`google::health_scopes`), and a test names them.
 - **Moods stay where they are.** An entry of `health/moods.rs` has the person's own word for the mood, the step from
-  1 to 5 they said it is, their activities and their note, and when PM first had it beside when it was felt. Nothing
-  hands them on: no model, no mod, no other device. They are never documents, so no search and no chat finds one, and
-  a yes to the health figures is no yes to them. They are in every backup and in the export. PM gives no score for how
+  1 to 5 they said it is, their activities and their note, and when PM first had it beside when it was felt. The
+  page that draws the health figures, below, gets them too, with the notes. Nothing else does: no model, no other mod,
+  no other device. They are never documents, so no search and no chat finds one, and a yes to the health figures for
+  the assistant is no yes to them. They are in every backup and in the export. PM gives no score for how
   steady somebody's mood is, uses no medical words for it and scolds nobody.
 - **PM only reads Google Health.** `health/google.rs` talks to one host, `health.googleapis.com`: `GET`s, and
   `dailyRollUp`, a question that needs a body. It signs in under a key of its own

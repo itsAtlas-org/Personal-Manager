@@ -187,6 +187,13 @@ fn a_mood_is_asked_about_once_and_can_be_put_right() {
     let later = [entry("2026-05-04 08:00", "fizzy", "")];
     assert_eq!(did(keep(&later, &fizzy(4)).unwrap()), [1, 2, 0]);
     assert!(there(&conn)[1].contains("fizzy 4"));
+    let called = called(&conn).unwrap();
+    let called: Vec<_> = called.iter().map(|c| (c.step, c.name.as_str())).collect();
+    assert_eq!(
+        called,
+        [(4, "fizzy"), (4, "Good")],
+        "the one used most first"
+    );
 }
 
 #[test]
@@ -200,4 +207,47 @@ fn they_go_with_their_source_and_count_as_no_figures() {
     store::forget(&conn, &daylio()).unwrap();
     assert!(there(&conn).is_empty());
     assert!(!names(&conn, &daylio(), &[entry("2026-05-01 08:00", "good", "a")]).unwrap()[0].said);
+}
+
+#[test]
+fn a_page_reads_the_days_it_asks_for_the_newest_first_and_the_oldest_notes_give_way() {
+    let (_dir, conn) = empty_store();
+    take(
+        &conn,
+        &[
+            entry("2026-05-03 09:00", "good", "after the last day"),
+            entry("2026-05-02 21:00", "meh", "twelve bytes"),
+            entry("2026-05-02 08:00", "rad", "twelve bytes"),
+            entry("2026-05-01 22:00", "bad", ""),
+            entry("2026-04-30 22:00", "awful", "before the first"),
+        ],
+        1,
+    );
+    let days = Days {
+        from: day("2026-05-01"),
+        to: day("2026-05-03"),
+    };
+    let read = |words| -> Vec<_> {
+        let all = read(&conn, days, words).unwrap();
+        all.into_iter()
+            .map(|f| (f.day, f.time.unwrap(), f.step, f.note.is_some()))
+            .collect()
+    };
+    let at = |on: &str, time: &str, step, note| (on.into(), time.into(), step, note);
+    assert_eq!(
+        read(24),
+        [
+            at("2026-05-02", "21:00", 3, true),
+            at("2026-05-02", "08:00", 5, true),
+            at("2026-05-01", "22:00", 2, false),
+        ]
+    );
+    // One byte less, and the older note isn't there. Its mood is.
+    assert_eq!(
+        read(23)[..2],
+        [
+            at("2026-05-02", "21:00", 3, true),
+            at("2026-05-02", "08:00", 5, false),
+        ]
+    );
 }

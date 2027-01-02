@@ -95,7 +95,7 @@ const WORDS: Record<string, string> = {
   ),
   "pictures.save": say("Save pictures it draws, where you say"),
   "files.save": say("Save what it keeps to a file, where you say"),
-  "health.read": say("Read your steps, sleep, workouts and body figures"),
+  "health.read": say("Read your steps, sleep, workouts, body figures and moods"),
   "people.pick": say("Ask you to pick people, and get what you tick of each"),
   "documents.words": say("Ask you to pick a document, and read that one"),
   "trips.share": say("Give Health the days and towns of your trips"),

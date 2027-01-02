@@ -112,7 +112,7 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `people.pick` | PM's own mods only. Ask the person to pick people in a list PM shows them, and get only the names and the things they tick of each. |
 | `pictures.save` | PM's own mods only. Save a picture the mod drew as a file, where the person says each time. |
 | `files.save` | PM's own mods only. Save the mod's own data as a file, where the person says each time. |
-| `health.read` | PM's own mods only. Read the person's steps, sleep, workouts and body figures. |
+| `health.read` | PM's own mods only. Read the person's steps, sleep, workouts, body figures and moods. |
 | `trips.share` | PM's own mods only. Leave the days and towns of the person's trips for PM's own Health mod. |
 | `trips.read` | PM's own mods only. Read the days and towns of the trips the person's other mods left. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
@@ -216,7 +216,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.23.
+This PM serves mod API 1.24.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -274,6 +274,8 @@ This PM serves mod API 1.23.
 - **1.23** added your mod's things for PM's assistant (`assistant.things` in the manifest, `assistant.things.set` and
   `assistant.asked`, [below](#letting-the-assistant-change-your-things)), for any mod. An older PM refuses a manifest
   that names `assistant.things`, so such a mod says `"min": "1.23"`.
+- **1.24** added the person's moods to `health.read` (`moods` and `moodNames`, [below](#the-persons-health)). An older PM's answer has
+  none.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -521,7 +523,7 @@ lasting on them yet:
 | `people.picked` (event) | `people.pick` | The people the person ticked there, with what they ticked of each. |
 | `ui.savePicture` | `pictures.save` | Save a picture your page drew, where the person says. |
 | `ui.saveFile` | `files.save` | Save your mod's own data as a JSON file, where the person says. |
-| `health.read` | `health.read` | The person's steps, sleep, workouts and body figures of some days, up to 800 at once. |
+| `health.read` | `health.read` | The person's steps, sleep, workouts, body figures and moods of some days, up to 800 at once. |
 | `health.changed` (event) | `health.read` | Something of it changed; ask `health.read` again. |
 | `trips.set` | `trips.share` | Leave the person's trips, by day and town, in place of the ones before; an empty set takes them away. |
 | `trips.read` | `trips.read` | The trips the person's other mods left. |
@@ -875,12 +877,17 @@ For PM's own mods. `src/kit/relationData.ts` has the names, the shapes and a str
 For PM's own mods. `src/kit/healthData.ts` has the names, the shapes and a strict reader. Health
 (`mods/atlas.health/`) is the one that uses it.
 
-- `health.read({ from, to })` answers `{ first, last, sources, days, sessions }`. `from` is a day (`"2026-03-01"`),
+- `health.read({ from, to })` answers `{ first, last, sources, days, sessions, moods, moodNames }`. `from` is a day (`"2026-03-01"`),
   `to` the day after the last one, and there are 800 days at most in one call. `first` and `last` are the first and
   the last day PM has anything of at all, or `null`.
 - A day is `{ day, figures }`, and a day without a figure isn't there. PM has chosen one source for each figure of
   each day, so nothing is counted twice: don't add anything up yourself.
 - A session is a night, a nap or a workout, with its source. The same workout from two sources comes once.
+- A mood is an entry from an app that logs them: `{ day, time, name, step, activities, title, note, from }`, the newest
+  first. `name` is the person's own word and `step` which of five they said it is, 5 being the best. `time`, `title` and
+  `note` are missing where there is none. Above 2 MB of titles and notes in one answer, the oldest entries come without
+  them. `moodNames` has the person's words for the steps, `{ step, name }`, the one they use most first, of all they have
+  logged and not only of these days. Use no medical words for a mood, and give no score for how steady it is.
 - Keep nothing of it. Ask again on `health.changed`, which says only that something changed.
 - Give no medical advice, and call no figure good or bad. Compare the person with their own days only:
   `mods/atlas.health/src/health/usual.ts` says what is usual for them and what changed, and PM's page on the phone uses

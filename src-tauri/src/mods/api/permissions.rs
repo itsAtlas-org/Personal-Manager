@@ -236,7 +236,7 @@ use When::{Ask as AskEach, Auto, FirstUse, Install, InstallThenFirstUse, Never};
 /// the person says where the picture goes (`picture_calls`). **`files.save`** is the same for the mod's own data
 /// (`file_calls`).
 ///
-/// **`health.read` is first party's alone** (A24). It is how the person walked, slept and trained, so it is held as
+/// **`health.read` is first party's alone** (A24). It is how the person walked, slept, trained and felt, so it is held as
 /// `people.relations` is (`package::BESIDE_HEALTH_READ`).
 ///
 /// **`people.pick` is first party's alone** (I-40). PM shows the people at an event and what it knows of each, and the

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.510.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health shows your moods from Daylio beside your sleep and steps, how they are spread, and how your weekdays differ.",
+    ],
+  },
+  {
     version: "3.509.0-alpha",
     date: "2027-01-01",
     highlights: [

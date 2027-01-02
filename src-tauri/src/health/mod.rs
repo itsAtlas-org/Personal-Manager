@@ -15,7 +15,7 @@
 //!
 //! **What it never does** (INVARIANTS.md I-51). It writes nothing to any service. It keeps no route and no
 //! place, no heart trace, nothing about a cycle and no symptom: there is no field for them. Only a mood has a
-//! note, the person's own, and nothing hands moods on. Figures of two
+//! note, the person's own. Figures of two
 //! sources are never added up. No figure reaches an error or a log.
 
 pub mod by_month;
@@ -470,7 +470,8 @@ mod tests {
             "http",
             "store::take",
             "store::forget",
-            "moods::",
+            "moods::take_in",
+            "moods::names",
             "SELECT",
         ] {
             assert!(!read(CALL).contains(word), "the call for mods has {word}");

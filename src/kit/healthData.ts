@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// How the person walked, slept and trained, as a mod's page sees it (mod API 1.18): the names, the shapes and the
-// strict reader. First-party only, and outside the mod API's stability promise. `tests/health-data-fixtures.json`
+// How the person walked, slept and trained (mod API 1.18) and how they felt (1.24), as a mod's page sees it: the names,
+// the shapes and the strict reader. First-party only, and outside the mod API's stability promise. `tests/health-data-fixtures.json`
 // holds the examples that the reader here and PM's Rust side (`src-tauri/src/mods/api/health_calls.rs`) must both
 // agree with.
 //
@@ -29,6 +29,7 @@ export const HEALTH_SOURCES = [
   "whoop",
   "strava",
   "google_export",
+  "daylio",
 ] as const;
 export type HealthSourceKind = (typeof HEALTH_SOURCES)[number];
 
@@ -97,6 +98,26 @@ export interface WorkoutSession extends Stretch {
   strain?: number;
 }
 
+/** The steps a mood can be, from the lowest to the best. */
+export const MOOD_STEPS = [1, 2, 3, 4, 5] as const;
+export type MoodStep = (typeof MOOD_STEPS)[number];
+
+/** An entry from an app that logs moods. */
+export interface MoodEntry {
+  day: string;
+  /** `21:30`, by the person's clock. Missing when the app gives only a day. */
+  time?: string;
+  /** The person's own word for it. */
+  name: string;
+  /** Which step the person said it is. */
+  step: MoodStep;
+  activities: string[];
+  title?: string;
+  /** Left out of the oldest entries when there are very many. */
+  note?: string;
+  from: HealthSourceKind;
+}
+
 /** `health.read({ from, to })`, `to` being the day after the last. */
 export interface HealthAnswer {
   /** The first and last day PM has anything for, in all it has and not only in the days asked for. */
@@ -107,6 +128,10 @@ export interface HealthAnswer {
   days: HealthDay[];
   /** Newest first. One that several sources have is there once. */
   sessions: (SleepSession | WorkoutSession)[];
+  /** Newest first. Since 1.24: an older PM's answer has none. */
+  moods: MoodEntry[];
+  /** What the person calls each step, the word they use most first. Of everything PM has, not only of these days. */
+  moodNames: { step: MoodStep; name: string }[];
 }
 
 /** PM answered, but not in the shape above. Its text repeats nothing of the answer. */
@@ -183,6 +208,36 @@ function readSession(raw: unknown): SleepSession | WorkoutSession {
   };
 }
 
+function readMood(raw: unknown): MoodEntry[] {
+  if (!isRecord(raw)) throw new HealthAnswerError();
+  const { day, time, name, activities, title, note } = raw;
+  const step = MOOD_STEPS.find((s) => s === raw.step);
+  if (!isDay(day) || typeof name !== "string" || step === undefined || !Array.isArray(activities))
+    throw new HealthAnswerError();
+  // From an app that a later PM reads.
+  const from = HEALTH_SOURCES.find((kind) => kind === raw.from);
+  if (from === undefined) return [];
+  return [
+    {
+      day,
+      ...(typeof time === "string" && /^\d\d:\d\d$/.test(time) ? { time } : {}),
+      name,
+      step,
+      activities: activities.filter((a): a is string => typeof a === "string"),
+      ...(typeof title === "string" ? { title } : {}),
+      ...(typeof note === "string" ? { note } : {}),
+      from,
+    },
+  ];
+}
+
+function readMoodName(raw: unknown): HealthAnswer["moodNames"][number] {
+  const step = isRecord(raw) ? MOOD_STEPS.find((s) => s === raw.step) : undefined;
+  if (!isRecord(raw) || step === undefined || typeof raw.name !== "string")
+    throw new HealthAnswerError();
+  return { step, name: raw.name };
+}
+
 /** `health.read`'s answer. */
 export function readHealthAnswer(value: unknown): HealthAnswer {
   if (
@@ -190,7 +245,9 @@ export function readHealthAnswer(value: unknown): HealthAnswer {
     (value.first !== null && !isDay(value.first)) ||
     (value.last !== null && !isDay(value.last)) ||
     !Array.isArray(value.days) ||
-    !Array.isArray(value.sessions)
+    !Array.isArray(value.sessions) ||
+    (value.moods !== undefined && !Array.isArray(value.moods)) ||
+    (value.moodNames !== undefined && !Array.isArray(value.moodNames))
   ) {
     throw new HealthAnswerError();
   }
@@ -200,5 +257,7 @@ export function readHealthAnswer(value: unknown): HealthAnswer {
     sources: readSources(value.sources),
     days: value.days.map(readDay),
     sessions: value.sessions.map(readSession),
+    moods: (value.moods ?? []).flatMap(readMood),
+    moodNames: (value.moodNames ?? []).map(readMoodName),
   };
 }
