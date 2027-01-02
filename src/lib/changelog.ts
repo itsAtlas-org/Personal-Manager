@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.484.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM now asks in one clear way before it saves, changes or deletes something it thought of, and you can undo it.",
+    ],
+  },
+  {
     version: "3.483.0-alpha",
     date: "2027-01-01",
     highlights: [

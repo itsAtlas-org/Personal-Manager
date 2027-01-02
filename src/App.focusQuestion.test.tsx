@@ -33,6 +33,7 @@ vi.mock("./lib/ipc", async (importOriginal) => {
       local_configured: false,
     }),
     getSettings: async () => null,
+    assistantWaiting: async () => [],
     dueEventReminders: async () => [],
     whatAddsUp: async () => [],
     routeFocusInput: async (text: string) => ({ kind: "ask", text }),

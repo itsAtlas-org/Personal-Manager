@@ -1141,9 +1141,6 @@ export const updatePreference = (
   endsOn: string | null,
 ) => invoke<void>("update_preference", { id, scope, entityId, condition, value, endsOn });
 
-/** Mark an inferred preference as user-confirmed (the Teach-tab "✓ Confirm"). */
-export const confirmPreference = (id: number) => invoke<void>("confirm_preference", { id });
-
 /** Delete a preference. */
 export const deletePreference = (id: number) => invoke<void>("delete_preference", { id });
 
@@ -4013,13 +4010,6 @@ export const onStoredPref = (handler: (key: string, from: string) => void): Prom
     handler(e.payload.key, e.payload.from),
   );
 
-/** Mark a structured flag done (board card 9) — a deliberate user assertion that outranks detection,
- *  removing it from the rendered set. Optionally names the satisfying artifact by its
- *  `documents.source_id` so a happening-today on the same anchor can show "you're prepared, file's
- *  here". Returns the resolved flag. */
-export const resolveFlag = (flagId: number, artifactSourceId?: string) =>
-  invoke<Flag>("resolve_flag", { flagId, artifactSourceId });
-
 /** Classify one line typed in the focus box (board card 9) and route it — mark a visible flag done,
  *  capture a durable preference, ask a flag-grounded question, or edit a project. One background
  *  classification call over the visible flags; the frontend acts on the returned route. */
@@ -4079,6 +4069,14 @@ export const changeFromFocus = (text: string, flag: number | null) =>
 /** The one the person meant, where a line fitted several. */
 export const pickFocusChange = (text: string, draft: AssistantDraft) =>
   invoke<FocusOrdered>("pick_focus_change", { text, draft });
+
+/** Ask about what else the router found in a line: something PM is to remember, or a reminder that is done. Works
+ *  with the assistant off too. */
+export const askAboutFocusLine = (
+  text: string,
+  draft: DraftPreference | null,
+  flag: number | null,
+) => invoke<FocusOrdered>("ask_about_focus_line", { text, draft, flag });
 
 /** Fires when a lookup has ended by itself, with an answer or without one. */
 export const onLookedUp = (handler: () => void): Promise<UnlistenFn> =>
@@ -4847,8 +4845,9 @@ export const putPlanPointAway = (key: string, away: boolean) =>
 export const compareDayPlans = (entry: { provider: string; model: string }) =>
   invoke<ComparedPlan[]>("compare_day_plans", { entry });
 
-// What the assistant changes (#1445). The Focus box's two windows may call these; suggesting and saying yes
-// need the assistant on, the log and undo don't.
+// What the assistant changes (#1445). The Focus box's two windows may call these. Suggesting and saying yes need the
+// assistant on, except for what the person typed into the Focus box and for what PM may remember about them; the log
+// and undo don't.
 
 /** Whether one small change the person asked for is made at once, or PM asks every time. */
 export const setAssistantSmall = (atOnce: boolean) =>

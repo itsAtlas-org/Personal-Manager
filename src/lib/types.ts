@@ -7504,6 +7504,15 @@ export type AssistantChange =
   | { kind: "quiet_milestone"; id: number }
   | { kind: "resolve_flag"; id: number }
   | { kind: "quiet_flag"; id: number }
+  /** Something to remember about the person, until `ends_on` where it has an end. */
+  | {
+      kind: "add_memory";
+      value: string;
+      project: string | null;
+      condition: string | null;
+      ends_on: string | null;
+    }
+  | { kind: "edit_memory"; id: number; value: string | null; ends_on: string | null }
   | EventChange;
 
 /** What the Calendar tab did with an event because a line in the Focus box asked for it (#1447): only for the
@@ -7545,7 +7554,8 @@ export interface AssistantEntry {
   id: number;
   batch: number;
   origin: {
-    from: "focus" | "report" | "notice" | "chat" | "app" | "pick" | "elsewhere";
+    from:
+      "focus" | "report" | "notice" | "chat" | "app" | "pick" | "import" | "profile" | "elsewhere";
     conversation: number | null;
     message: number | null;
   };
@@ -7555,13 +7565,15 @@ export interface AssistantEntry {
   small: boolean;
   state: "proposed" | "applied" | "undone" | "rejected";
   change: AssistantChange;
-  /** The task, milestone or event it is about. */
+  /** The task, milestone, event or thing to remember it is about. */
   about: string;
   project: string | null;
   fields: AssistantField[];
   /** The whole of the thing as it would be, or became; null once deleted. */
   becomes: Record<string, string | number | boolean | null> | null;
   reason: string;
+  /** The reason is a model's words. */
+  by_model: boolean;
   based_on: string[];
   /** While it waits: what is different since it was suggested. */
   since: AssistantField[];

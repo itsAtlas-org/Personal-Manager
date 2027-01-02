@@ -440,6 +440,10 @@ pub fn open(path: &Path, key: &str) -> Result<Connection> {
     migrations::run(&conn)?;
     apply_wipe_on_delete(&conn, get_bool(&conn, WIPE_ON_DELETE_KEY, true)?)?;
     crate::marks::start(&conn)?;
+    // What couldn't be moved waits for the next time: it is no reason not to open the store.
+    if let Err(e) = crate::assistant::memories::move_waiting(&conn) {
+        eprintln!("PM: couldn't ask about what waited in preferences: {e}");
+    }
     Ok(conn)
 }
 

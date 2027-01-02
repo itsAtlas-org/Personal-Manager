@@ -41,7 +41,7 @@ vi.mock("../../lib/ipc", () => ({
   },
 }));
 
-import { AssistantAsk } from "./AssistantAsk";
+import { ChangePrompt } from "./ChangePrompt";
 import { AssistantLog } from "./AssistantLog";
 import { AssistantWaiting } from "./AssistantWaiting";
 import { BRITISH, setRegionLocale } from "../../kit/lib/region";
@@ -83,6 +83,7 @@ const entry = (id: number, over: Partial<AssistantEntry> = {}): AssistantEntry =
   fields: [{ name: "do_start", from: null, to: "2026-12-30" }],
   becomes: { title: "Call the bank", project: null, do_start: "2026-12-30", deadline: null },
   reason: "",
+  by_model: false,
   based_on: [],
   since: [],
   at: "2026-12-29T10:00:00.000Z",
@@ -110,10 +111,10 @@ const move = (id: number, over: Partial<AssistantEntry> = {}) =>
 
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
-describe("AssistantAsk", () => {
+describe("ChangePrompt", () => {
   const ask = (entries: AssistantEntry[], offer = false) => {
     const onDone = vi.fn();
-    render(<AssistantAsk proposed={{ entries, dropped: 0, offer }} onDone={onDone} />);
+    render(<ChangePrompt proposed={{ entries, dropped: 0, offer }} onDone={onDone} />);
     return onDone;
   };
 
@@ -133,7 +134,7 @@ describe("AssistantAsk", () => {
     expect(setSmall).toHaveBeenCalledWith(true);
 
     press("Undo");
-    expect(await screen.findByText("Undone.")).toBeTruthy();
+    expect((await screen.findByRole("group")).textContent).toMatch(/^Undone/);
     expect(undo).toHaveBeenCalledWith([1], false);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
@@ -184,6 +185,126 @@ describe("AssistantAsk", () => {
   });
 });
 
+describe("the prompt", () => {
+  const show = (over: Partial<Parameters<typeof ChangePrompt>[0]> = {}) => {
+    const entries = [move(2, { reason: "Its day has passed.", by_model: true })];
+    return render(
+      <ChangePrompt proposed={{ entries, dropped: 0, offer: false }} onDone={() => {}} {...over} />,
+    );
+  };
+
+  it("has the old side beside the new one, and a model's reason only in quotes", () => {
+    const { container } = show();
+    expect(screen.getByRole("group", { name: "Change in PM? Order seeds" })).toBeTruthy();
+    expect(container.querySelector(".pm-change-old")!.textContent).toBe("20-12-2026");
+    expect(container.querySelector(".pm-change-new")!.textContent).toBe("30-12-2026");
+    expect(screen.getByText("The AI's reason: “Its day has passed.”")).toBeTruthy();
+    cleanup();
+    const entries = [
+      move(2, { reason: "Its day has passed." }),
+      move(3, {
+        reason: "It is late.",
+        by_model: true,
+        origin: { from: "app", conversation: null, message: null },
+      }),
+    ];
+    show({ proposed: { entries, dropped: 0, offer: false } });
+    expect(screen.getByText("Its day has passed.")).toBeTruthy();
+    expect(screen.getByText("The app's reason: “It is late.”")).toBeTruthy();
+  });
+
+  it("says what would happen to what PM stores, and that it did", () => {
+    const deletes = entry(1, { change: { kind: "delete_task", id: 9 }, about: "Sharpen tools" });
+    for (const [one, title] of [
+      [entry(1), "Save in PM?"],
+      [deletes, "Delete in PM?"],
+      [{ ...entry(1), state: "applied" }, "Saved in PM"],
+      [{ ...move(1), state: "applied" }, "Changed in PM"],
+      [{ ...deletes, state: "applied" }, "Deleted in PM"],
+      [{ ...entry(1), state: "undone" }, "Undone"],
+    ] as const) {
+      const { container } = show({
+        proposed: { entries: [one as AssistantEntry], dropped: 0, offer: false },
+      });
+      expect(container.querySelector(".pm-change-head")!.textContent).toBe(title);
+      cleanup();
+    }
+  });
+
+  it("never puts the keyboard on Yes, and a held Enter or a double click is no answer", async () => {
+    show();
+    expect(document.activeElement).toBe(document.body);
+    const yes = screen.getByRole("button", { name: "Yes" });
+    // `fireEvent` is false where the press was held back.
+    expect(fireEvent.keyDown(yes, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(yes, { key: "Enter" })).toBe(true);
+    fireEvent.click(yes, { detail: 2 });
+    expect(decide).not.toHaveBeenCalled();
+    yes.focus();
+    fireEvent.click(yes, { detail: 1 });
+    await screen.findByRole("button", { name: "Undo" });
+    // Not on to the button that comes instead.
+    expect(document.activeElement).toBe(screen.getByRole("group"));
+  });
+
+  it("is said by a screen reader when it comes up and when it is done, and not in a talk", async () => {
+    show();
+    expect(screen.getByRole("status").textContent).toBe("Change in PM?, Move Order seeds");
+    press("Yes");
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Changed in PM"));
+    cleanup();
+    show({ arrives: false });
+    expect(screen.getByRole("status").textContent).toBe("");
+    cleanup();
+    show({ spoken: true });
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("has room for one line that warns", () => {
+    show({ warning: "This address is new to PM." });
+    expect(screen.getByText("This address is new to PM.")).toBeTruthy();
+  });
+
+  it("lets what PM would remember be put right first", async () => {
+    const change: AssistantChange = {
+      kind: "add_memory",
+      value: "Lives in Leeds",
+      project: null,
+      condition: null,
+      ends_on: null,
+    };
+    const one = entry(4, {
+      change,
+      about: "Lives in Leeds",
+      fields: [],
+      becomes: { value: "Lives in Leeds", condition: null, ends_on: null },
+    });
+    revise.mockResolvedValue({ ...one, about: "Lives near Leeds" });
+    show({ proposed: { entries: [one], dropped: 0, offer: false } });
+    press("Edit");
+    fireEvent.change(screen.getByLabelText("What PM should remember"), {
+      target: { value: "Lives near Leeds" },
+    });
+    press("Save");
+    expect(await screen.findByText("Lives near Leeds")).toBeTruthy();
+    expect(revise).toHaveBeenCalledWith(4, { ...change, value: "Lives near Leeds" });
+  });
+
+  it("follows one that changes while it waits, and asks again", () => {
+    const at = (since: AssistantEntry["since"]) => (
+      <ChangePrompt
+        proposed={{ entries: [move(2, { since })], dropped: 0, offer: false }}
+        onDone={() => {}}
+      />
+    );
+    const { rerender } = render(at([]));
+    expect(screen.getByRole("button", { name: "Yes" })).toBeTruthy();
+    rerender(at([{ name: "do_start", from: "2026-12-20", to: "2027-01-02" }]));
+    expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Do it anyway" })).toBeTruthy();
+  });
+});
+
 describe("AssistantWaiting", () => {
   const all = [
     move(1, { reason: "Its day has passed.", based_on: ["Garden plan"] }),
@@ -211,7 +332,7 @@ describe("AssistantWaiting", () => {
     // A delete is a yes or a no: there is nothing of it to edit.
     expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(2);
     press("Yes to all");
-    expect(decide).toHaveBeenCalledWith([1, 2, 3], true, false);
+    expect(decide).toHaveBeenCalledWith([1, 2, 3], true, undefined);
     await waitFor(() => expect(screen.queryByText(/Waiting for your yes/)).toBeNull());
   });
 
@@ -220,7 +341,7 @@ describe("AssistantWaiting", () => {
     render(<AssistantWaiting />);
     await screen.findByText("Order seeds");
     fireEvent.click(screen.getAllByRole("button", { name: "No" })[0]);
-    expect(decide).toHaveBeenCalledWith([1], false, false);
+    expect(decide).toHaveBeenCalledWith([1], false, undefined);
     await waitFor(() => expect(screen.queryByText("Order seeds")).toBeNull());
     expect(screen.getByText("Plan ready")).toBeTruthy();
   });

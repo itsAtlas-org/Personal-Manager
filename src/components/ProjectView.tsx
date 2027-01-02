@@ -801,6 +801,7 @@ export function ProjectView({
             <FallbackStrip fallback={chat.fallback} onDismiss={chat.dismissFallback} />
           )}
           <ChatView
+            conversationId={chat.convId}
             messages={chat.messages}
             prompts={chat.prompts}
             confidences={chat.confidences}

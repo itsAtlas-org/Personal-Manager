@@ -46,6 +46,7 @@ pub mod letters;
 pub mod lookup;
 mod mail_found;
 pub mod mail_today;
+pub mod memories;
 mod mod_data;
 pub mod orders;
 pub mod pick;

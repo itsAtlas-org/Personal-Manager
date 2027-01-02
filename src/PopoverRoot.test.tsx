@@ -17,7 +17,14 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PopoverRoot } from "./PopoverRoot";
-import { openUrl, resolveFlag, routeFocusInput, showInMainWindow } from "./lib/ipc";
+import {
+  askAboutFocusLine,
+  decideAssistantChanges,
+  openUrl,
+  routeFocusInput,
+  showInMainWindow,
+} from "./lib/ipc";
+import type { AssistantEntry } from "./lib/types";
 import { setVaultChange } from "./lib/vaultChange";
 
 // What the tasks and the calendar draw is their own tests' business.
@@ -30,8 +37,10 @@ vi.mock("./lib/ipc", () => ({
   showInMainWindow: vi.fn(async () => undefined),
   routeFocusInput: vi.fn(),
   noteAsked: vi.fn(),
-  resolveFlag: vi.fn(async () => undefined),
-  addPreference: vi.fn(async () => undefined),
+  askAboutFocusLine: vi.fn(),
+  decideAssistantChanges: vi.fn(async (ids: number[]) =>
+    ids.map((id) => ({ result: "done" as const, id })),
+  ),
   getBriefingPanel: vi.fn(async () => asked.panel),
   onBriefingPanel: vi.fn(async (again: () => void) => {
     asked.again = again;
@@ -121,9 +130,34 @@ describe("the briefing window's root", () => {
     expect(showInMainWindow).toHaveBeenLastCalledWith({ view: "project", project: "Atlas" });
 
     vi.mocked(routeFocusInput).mockResolvedValue({ kind: "resolve", flag_id: 4, label: "pitch" });
+    const entry: AssistantEntry = {
+      id: 9,
+      batch: 9,
+      origin: { from: "focus", conversation: null, message: null },
+      said: "the pitch is done",
+      small: false,
+      state: "proposed",
+      change: { kind: "resolve_flag", id: 4 },
+      about: "pitch",
+      project: null,
+      fields: [],
+      becomes: {},
+      reason: "",
+      by_model: false,
+      based_on: [],
+      since: [],
+      at: "2027-01-01T10:00:00.000Z",
+      undone_at: null,
+    };
+    vi.mocked(askAboutFocusLine).mockResolvedValue({
+      result: "proposed",
+      proposed: { entries: [entry], dropped: 0, offer: false },
+    });
     await type("the pitch is done");
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Mark done" })));
-    expect(resolveFlag).toHaveBeenCalledWith(4);
+    expect(askAboutFocusLine).toHaveBeenCalledWith("the pitch is done", null, 4);
+    expect(refresh).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Yes" })));
+    expect(decideAssistantChanges).toHaveBeenCalledWith([9], true, false);
     // Written again without it, for this window and, through the backend's event, for the others.
     expect(refresh).toHaveBeenCalledOnce();
   });

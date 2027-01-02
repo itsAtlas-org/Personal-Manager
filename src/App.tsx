@@ -1728,6 +1728,7 @@ export default function App() {
                     <h1 className="sr-only">{say("Chats")}</h1>
                     <ChatView
                       messages={chat.messages}
+                      conversationId={activeId}
                       prompts={chat.prompts}
                       confidences={chat.confidences}
                       providers={chat.providers}

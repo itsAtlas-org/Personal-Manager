@@ -40,6 +40,10 @@ function verbs(entry: AssistantEntry): [string, string] {
       return [say("Put off the reminder about"), say("Put off the reminder about")];
     case "resolve_flag":
       return [say("Mark as done"), say("Marked as done")];
+    case "add_memory":
+      return [say("Remember"), say("PM remembers")];
+    case "edit_memory":
+      return [say("Change what PM remembers:"), say("Changed what PM remembers:")];
     case "move_event":
       return [say("Move the event"), say("Moved the event")];
     case "add_event":
@@ -66,6 +70,9 @@ const LABEL: Record<string, string> = {
   parked: say("Set aside"),
   quiet_until: say("Quiet until"),
   why: say("Why"),
+  value: say("PM remembers"),
+  condition: say("Only when"),
+  ends_on: say("Until"),
   tasks: say("Tasks that belong to it"),
 };
 
@@ -125,7 +132,24 @@ export function eventFacts({ change }: AssistantEntry): Fact[] {
 }
 
 export const isWhole = (entry: AssistantEntry) =>
-  ["add_task", "add_milestone", "delete_task"].includes(entry.change.kind);
+  ["add_task", "add_milestone", "add_memory", "delete_task"].includes(entry.change.kind);
+
+/** It is about what PM remembers of the person, which Teach lists. */
+export const isMemory = (entry: AssistantEntry) =>
+  entry.change.kind === "add_memory" || entry.change.kind === "edit_memory";
+
+/** What the prompt is headed with: what would happen to what PM stores, or what did. */
+export function heading(entries: AssistantEntry[]): string {
+  const waits = entries.filter((e) => e.state === "proposed");
+  const made = entries.filter((e) => e.state === "applied");
+  const of = waits.length > 0 ? waits : made;
+  if (of.length === 0) return say("Undone");
+  const adds = of.every((e) => e.change.kind.startsWith("add_"));
+  const deletes = of.every((e) => e.change.kind === "delete_task");
+  if (waits.length > 0)
+    return adds ? say("Save in PM?") : deletes ? say("Delete in PM?") : say("Change in PM?");
+  return adds ? say("Saved in PM") : deletes ? say("Deleted in PM") : say("Changed in PM");
+}
 
 /** Where it came from, for the log. */
 export function origin(entry: AssistantEntry): string {
@@ -134,6 +158,10 @@ export function origin(entry: AssistantEntry): string {
       return entry.said ? say("You asked: “{said}”", { said: entry.said }) : say("You asked");
     case "chat":
       return say("From a chat");
+    case "import":
+      return say("From another AI's memory");
+    case "profile":
+      return say("From what PM had learned earlier");
     case "notice":
       return say("PM noticed it");
     case "app":

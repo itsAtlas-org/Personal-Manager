@@ -88,7 +88,8 @@ pub fn before(conn: &Connection, now: DateTime<Utc>) -> Result<Option<Before>> {
     let since = now - chrono::Duration::hours(GOES_ON_HOURS);
     let since = since.to_rfc3339_opts(SecondsFormat::Millis, true);
     let last = changes::last_from_focus(conn, &since)?;
-    let Some(first) = last.first() else {
+    // No line here goes on from something PM was told to remember.
+    let Some(first) = last.first().filter(|e| !e.is_memory()) else {
         return Ok(None);
     };
     let Ok(at) = DateTime::parse_from_rfc3339(&first.at) else {
