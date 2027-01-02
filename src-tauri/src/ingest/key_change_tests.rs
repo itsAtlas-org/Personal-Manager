@@ -653,8 +653,8 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
         ),
         (
             include_str!("../chat_prefs.rs"),
-            "async fn extract_for_session(",
-            "llm_gateway::complete(",
+            "async fn read_place(",
+            "ask(app, &route, place, ",
             "check_same_vault(epoch)",
         ),
         (

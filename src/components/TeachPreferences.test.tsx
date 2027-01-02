@@ -355,7 +355,7 @@ describe("a preference with an end date", () => {
     listPreferences.mockResolvedValueOnce([before]);
     render(<TeachPreferences projects={[]} />);
 
-    const asked = await screen.findByRole("list", { name: "What PM would like to remember" });
+    const asked = await screen.findByRole("list", { name: "What PM picked up" });
     expect(asked.textContent).toMatch(
       /Save in PM\?Remember strong teaUntil: 12-01-2099From a chat/,
     );

@@ -8102,7 +8102,17 @@ export interface AssistantEntry {
   batch: number;
   origin: {
     from:
-      "focus" | "report" | "notice" | "chat" | "app" | "pick" | "import" | "profile" | "elsewhere";
+      | "focus"
+      | "report"
+      | "notice"
+      | "chat"
+      | "app"
+      | "pick"
+      | "import"
+      | "profile"
+      /** What PM noticed by itself in what the person typed, in `conversation` or the Focus box. */
+      | "noticed"
+      | "elsewhere";
     conversation: number | null;
     message: number | null;
   };

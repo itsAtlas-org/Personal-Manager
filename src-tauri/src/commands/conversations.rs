@@ -2284,11 +2284,11 @@ pub(super) async fn send(
     // the history list readable. Fire-and-forget + single-flight; a no-op until the turn floor, and once.
     chat_title::spawn_title_after_reply(app.clone(), conversation_id);
 
-    // Notice any preference the user just STATED in this turn (board card 7F) and suggest it in Teach.
-    // Fire-and-forget + single-flight, off the background model; explicit-only, deduped, best-effort.
-    // Not of a line from Focus, whose words may be the assistant's.
-    if looks_up.is_none() {
-        chat_prefs::spawn_extract_after_reply(app.clone(), conversation_id);
+    // What the user said of themselves is noticed once the chat has gone quiet (`chat_prefs.rs`). Not in a line from
+    // Focus, whose words may be the assistant's.
+    if looks_up.is_some() {
+        let conn = state.conn()?;
+        chat_prefs::came_from_focus(&conn, conversation_id, message_id)?;
     }
 
     let _ = on_event.send(ChatEvent::Done {

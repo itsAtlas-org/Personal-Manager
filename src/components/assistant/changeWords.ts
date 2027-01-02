@@ -236,6 +236,10 @@ export function origin(entry: AssistantEntry): string {
       return say("From what PM had learned earlier");
     case "notice":
       return say("PM noticed it");
+    case "noticed":
+      return entry.origin.conversation === null
+        ? say("You typed it in the Focus box")
+        : say("You said it in a chat");
     case "app":
       // One it made itself, or one it suggested that the person said yes to: the log can't tell them apart.
       return wasDecided(entry)

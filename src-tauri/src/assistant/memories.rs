@@ -168,6 +168,13 @@ pub fn known_values(conn: &Connection) -> Result<Vec<String>> {
     Ok(known)
 }
 
+/// What PM holds to now, and what waits for their yes, in words.
+pub fn held_values(conn: &Connection) -> Result<Vec<String>> {
+    let held = preferences::held_now(conn)?.into_iter().map(|p| p.value);
+    let waits = waiting(conn)?.into_iter().map(|(value, _)| value);
+    Ok(held.chain(waits).collect())
+}
+
 /// What new things to remember wait, each with when it applies.
 fn waiting(conn: &Connection) -> Result<Vec<(String, Option<String>)>> {
     let each = changes::waiting(conn)?.into_iter();

@@ -145,13 +145,25 @@ fn log_entry(conn: &Connection, entry: &Entry, what: Step, said: &str) {
     }
 }
 
-/// What waits for a yes; while the assistant is off, only what PM may remember.
+/// What waits for a yes; while the assistant is off, only what PM may remember. With it what PM saved without asking,
+/// until the person has put that away ([`saw_assistant_change`]).
 #[tauri::command]
 pub async fn assistant_waiting(window: tauri::Window) -> Result<Vec<Entry>> {
     read(window, |conn, switches| {
         let mut waits = changes::waiting(conn)?;
         waits.retain(|entry| switches.on || entry.is_memory());
+        waits.extend(changes::unseen(conn)?);
         Ok(waits)
+    })
+    .await
+}
+
+/// The person put away what PM saved without asking: it isn't shown as new any more.
+#[tauri::command]
+pub async fn saw_assistant_change(window: tauri::Window, id: i64) -> Result<()> {
+    write(window, move |conn, _, _| {
+        changes::saw(conn, id)?;
+        Ok(((), Aftermath::default()))
     })
     .await
 }

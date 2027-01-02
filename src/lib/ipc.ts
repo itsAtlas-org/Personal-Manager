@@ -5166,8 +5166,10 @@ export const setAssistantMoods = (enabled: boolean) =>
 export const setAssistantHealthCompany = (company: HealthCompany, enabled: boolean) =>
   invoke<HealthYes>("set_assistant_health_company", { company, enabled });
 
-/** What waits for a yes. */
+/** What waits for a yes, and what PM saved without asking and the person hasn't put away yet. */
 export const assistantWaiting = () => invoke<AssistantEntry[]>("assistant_waiting");
+/** The person put away what PM saved without asking. It stays saved. */
+export const sawAssistantChange = (id: number) => invoke<void>("saw_assistant_change", { id });
 
 /** What other apps on this computer asked the assistant and were told, the newest first. */
 export const assistantAppTalk = () => invoke<AssistantAppTalk[]>("assistant_app_talk");

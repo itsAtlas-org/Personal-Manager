@@ -4,8 +4,8 @@
 // What PM remembers about the person, in the Teach tab (#1714; the preferences of spec §4.5 grew into it): preferences,
 // facts, decisions and plans, each with who said it, from and until when it holds, whom it is about and the line in
 // the chat it was said in. The person can search them, state a new one (a structured form, or "in your own words"
-// parsed by the model into the same fields), edit and delete. What PM picked up by itself waits above the list for a
-// yes, as any change PM asks about (#1713). It reuses the Teach-tab list / modal / run-reload shape.
+// parsed by the model into the same fields), edit and delete. What PM picked up by itself stands above the list,
+// saved with an Undo or waiting for a yes (#1713, #1715). It reuses the Teach-tab list / modal / run-reload shape.
 
 import { useEffect, useId, useState, type ReactNode } from "react";
 import {
@@ -210,7 +210,7 @@ export function TeachPreferences({
               </p>
               <p>
                 {say(
-                  "What you tell PM in the Focus box is kept straight away, with an Undo. What PM picks up by itself waits above the list and isn't used before your yes.",
+                  "Once you have been quiet for a while, PM reads what you typed in a chat or the Focus box and picks out what will still matter later. What is clear it saves, and shows it with an Undo. Where it isn't sure, or it goes against something PM holds, it asks first.",
                 )}
               </p>
               <p>
@@ -238,7 +238,7 @@ export function TeachPreferences({
       {asked.entries.length > 0 && (
         <ul
           className="mt-4 flex flex-col gap-2"
-          aria-label={say("What PM would like to remember")}
+          aria-label={say("What PM picked up")}
           data-help="teach-pref-asked"
         >
           <WaitingChanges {...asked} from />

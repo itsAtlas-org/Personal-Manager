@@ -968,11 +968,12 @@ const MessageBlock = memo(function MessageBlock({
   );
 });
 
-/** What PM picked up in this chat and would like to remember (#1713), at its end, with a yes or a no for each. */
+/** What PM picked up in this chat (#1713, #1715), at its end: what it saved, with Undo, and what it asks about. */
 function PickedUp({ conversation, onMore }: { conversation: number; onMore: () => void }) {
   const changes = useWaitingChanges(
     true,
-    ({ origin }) => origin.from === "chat" && origin.conversation === conversation,
+    ({ origin }) =>
+      (origin.from === "noticed" || origin.from === "chat") && origin.conversation === conversation,
   );
   const many = changes.entries.length;
   const more = useRef(onMore);

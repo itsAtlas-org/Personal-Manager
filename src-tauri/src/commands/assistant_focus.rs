@@ -519,6 +519,8 @@ pub(super) async fn answer(
             about_pm: None,
             web: web.map(|(_, from)| from),
             health,
+            // A look-up doesn't know whether its question was said aloud.
+            typed: !aloud && web.is_none(),
         },
         Utc::now(),
     )
@@ -645,11 +647,16 @@ fn into_a_chat(state: &AppState, exchange: i64, now: chrono::DateTime<Utc>) -> R
         tx.commit()?;
         (chat_id, pairs)
     };
+    let last = pairs.last().map(|(_, _, message)| *message);
     for (question, answer, message) in pairs {
         // As in a chat, the rows are the backstop for a file that couldn't be written.
         if let Err(e) = chat::record_turn_pair(state, chat_id, &question, &answer, message) {
             eprintln!("chat: vault append for conversation {chat_id} failed ({e})");
         }
+    }
+    // What was typed in Focus is read by the assistant's own model only (`chat_prefs.rs`), not as part of a chat.
+    if let Some(last) = last {
+        crate::chat_prefs::came_from_focus(&*state.conn()?, chat_id, last)?;
     }
     Ok(chat_id)
 }
@@ -778,6 +785,7 @@ mod tests {
                     about_pm: None,
                     web: None,
                     health: false,
+                    typed: false,
                 };
                 last = focus::keep(&conn, &new, now).unwrap().id;
             }
@@ -802,6 +810,17 @@ mod tests {
                 pair("assistant", "Nothing."),
             ]
         );
+        // Who reads chats for what is worth remembering doesn't read what was typed in Focus.
+        let unread: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM messages m JOIN chat_sessions s USING (conversation_id) \
+                  WHERE m.conversation_id = ?1 \
+                    AND m.id > IFNULL(s.prefs_covers_up_to_turn_id, 0)",
+                [chat],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(unread, 0);
         let access = crate::assistant::access::Answers::read(&conn, Some(chat)).unwrap();
         assert!(access.access().is_nothing());
         assert!(crate::chat::assert_user_turn_allowed(&conn, chat).is_ok());

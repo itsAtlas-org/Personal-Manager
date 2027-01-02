@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.530.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM notices what is worth remembering in what you type in chats and in Focus. What is clear is saved with an Undo, the rest is asked about.",
+    ],
+  },
+  {
     version: "3.529.0-alpha",
     date: "2027-01-01",
     highlights: [
