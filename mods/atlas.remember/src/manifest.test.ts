@@ -63,6 +63,7 @@ beforeAll(async () => {
       "ui.where": { on: "tab", line: null },
       "calendar.agenda": { events: [] },
       "focus.panel.set": { count: 1 },
+      "assistant.things.set": { orders: [] },
       "ui.pickPeople": { opened: true },
       "ui.pickDocumentText": { opened: true },
       "ai.complete": { text: JSON.stringify({ questions: [question] }) },
@@ -111,6 +112,7 @@ describe("what the page does is covered by what the manifest asks for", () => {
       expect(JSON.stringify(value).includes("Ada Quist")).toBe(key === "private-people");
     }
     expect(JSON.stringify(run.of("ai.complete"))).not.toMatch(/Ada Quist|Fennel/);
+    expect(JSON.stringify(run.of("assistant.things.set"))).not.toMatch(/Ada Quist|Fennel/);
   });
 
   it("has help for every part of the page that points at one, and no other", () => {

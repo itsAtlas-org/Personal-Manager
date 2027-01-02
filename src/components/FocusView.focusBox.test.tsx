@@ -44,6 +44,7 @@ vi.mock("../lib/ipc", () => {
         since: [],
         at: "2027-01-01T10:00:00.000Z",
         undone_at: null,
+        carrier: null,
       };
       return { result: "proposed", proposed: { entries: [entry], dropped: 0, offer: false } };
     },

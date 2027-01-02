@@ -249,6 +249,8 @@ export interface ModInfo {
   calendarOverlay: string | null;
   /** Its panel on Focus, by the mod's words for it (#1309). */
   focusPanel: string | null;
+  /** What it calls the things PM's assistant may suggest to move or to pause. */
+  assistantThings: string | null;
   /** It is the switch for PM's own voice input (#1268). */
   voiceInput: boolean;
   /** The same for PM's meeting recorder (#1271). */
@@ -523,6 +525,7 @@ export interface ConsentScreen {
   navTab: string | null;
   calendarOverlay: string | null;
   focusPanel: string | null;
+  assistantThings: string | null;
   voiceInput: boolean;
   /** The same for PM's meeting recorder (#1271). */
   voiceMeetings: boolean;
@@ -759,6 +762,7 @@ export interface UninstallPreview {
     navTab: string | null;
     calendarOverlay: string | null;
     focusPanel: string | null;
+    assistantThings: string | null;
     voiceInput: boolean;
     /** The same for PM's meeting recorder (#1271). */
     voiceMeetings: boolean;

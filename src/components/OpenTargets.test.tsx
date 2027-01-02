@@ -25,6 +25,7 @@ const to = {
   onOpenPerson: vi.fn(),
   onOpenMail: vi.fn(),
   onOpenPlace: vi.fn(),
+  onOpenMod: vi.fn(),
   onLeaveSettings: vi.fn(),
 };
 const Failure = () => <p data-testid="failure">{useLinkFailure()}</p>;
@@ -62,6 +63,7 @@ describe("OpenTargets", () => {
       [`#pm-open/person/${uid}`, to.onOpenPerson, uid],
       ["#pm-open/mail/12", to.onOpenMail, 12],
       ["#pm-open/mails/you", to.onOpenMail, "you"],
+      ["#pm-open/thing/3/acme%2Ecards", to.onOpenMod, "mod:acme.cards"],
       ["#pm-open/place/tab%2Fcalendar", to.onOpenPlace, { kind: "tab", view: "calendar" }],
       [
         "#pm-open/place/settings%2Fsearch%2Fsec%2Dsearch%2Dweb",

@@ -6,7 +6,17 @@
 import { writeDates } from "../../lib/format";
 import { Button, Callout } from "../ui";
 import type { AssistantEntry, AssistantField } from "../../lib/types";
-import { eventFacts, facts, isEvent, isWhole, verb, type Fact } from "./changeWords";
+import {
+  cameToNothing,
+  carried,
+  eventFacts,
+  facts,
+  inMod,
+  isEvent,
+  isWhole,
+  verb,
+  type Fact,
+} from "./changeWords";
 import { say, sayCommas } from "../../kit/lib/words";
 
 /** `beside`: the old one and the new one in a box each, for the prompt. */
@@ -64,16 +74,26 @@ function Reason({ entry }: { entry: AssistantEntry }) {
  *  reason. */
 export function ChangeText({ entry, asks = false }: { entry: AssistantEntry; asks?: boolean }) {
   const undone = entry.state === "undone";
+  const status = carried(entry);
   return (
     <div className="min-w-0">
       <p className={`text-sm [overflow-wrap:anywhere] ${undone ? "text-ink3" : "text-ink2"}`}>
         {verb(entry)}{" "}
-        <span className={`font-medium ${undone ? "line-through" : "text-ink"}`}>{entry.about}</span>
+        <span
+          className={`font-medium ${undone && !cameToNothing(entry) ? "line-through" : "text-ink"}`}
+        >
+          {entry.about}
+        </span>
       </p>
       <Facts
-        list={isEvent(entry) ? eventFacts(entry) : facts(entry.fields, isWhole(entry))}
+        list={
+          isEvent(entry)
+            ? eventFacts(entry)
+            : [...facts(entry.fields, isWhole(entry)), ...inMod(entry)]
+        }
         beside={asks}
       />
+      {status && <p className="mt-0.5 text-xs text-ink2 [overflow-wrap:anywhere]">{status}</p>}
       {asks && entry.reason && <Reason entry={entry} />}
     </div>
   );

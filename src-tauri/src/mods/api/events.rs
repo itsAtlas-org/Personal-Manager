@@ -29,6 +29,7 @@
 //! | `documents.picked` | `documents.pick` | `{documents: [{key, title}]}` | [`super::document_calls::hand_documents`]: the person ticked documents in PM's own list and pressed the button; to the one frame that asked for the list (experimental, API 1.13) |
 //! | `document.text` | `documents.words` | `{key, title, text, cut}` | [`super::document_calls::hand_document_text`]: the person chose one document in PM's own list for the mod to read; to the one frame that asked for the list (experimental, API 1.20) |
 //! | `people.picked` | `people.pick` | `{people: [{key, name, facts: [{kind, label, value, title, on}]}], last}` | [`super::people_pick_calls::hand_people`]: the person ticked people, and what the mod may know of each, in PM's own list and pressed the button; to the one frame that asked for the list (experimental, API 1.20) |
+//! | `assistant.asked` | none | `{}` | [`super::thing_calls::assistant_asked`]: the person said yes to a change of one of the mod's things, which the answer to `assistant.things.set` holds; to every frame of the one mod (experimental, API 1.23) |
 //! | `lifecycle.suspend` | none | `{reason}` | PM, to one frame, before it takes the frame down ([`lifecycle_suspend`]); PM waits for the answer only from a mod whose manifest says `answersSuspend: true` |
 //!
 //! **Rust filters before anything is sent.** [`emit_with`] is the one way an event reaches a frame. For
@@ -133,6 +134,7 @@ pub const CALENDAR_SYNC_CHANGED: &str = "calendar.syncChanged";
 pub const VOICE_HEARD: &str = "voice.heard";
 /// `VOICE_CHANGED` is PM's own event, to its windows (`mods::voice`).
 pub const VOICE_STATUS_CHANGED: &str = "voice.changed";
+pub const ASSISTANT_ASKED: &str = "assistant.asked";
 pub const LIFECYCLE_SUSPEND: &str = "lifecycle.suspend";
 
 /// Every event this PM sends: a table row each (a test holds the two together), and the names the
@@ -164,6 +166,7 @@ pub const EVENTS: &[&str] = &[
     CALENDAR_SYNC_CHANGED,
     VOICE_HEARD,
     VOICE_STATUS_CHANGED,
+    ASSISTANT_ASKED,
     LIFECYCLE_SUSPEND,
 ];
 

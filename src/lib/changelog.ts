@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.485.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Tell PM on Focus to move or pause something in Remember. It asks first, and you can undo it.",
+    ],
+  },
+  {
     version: "3.484.0-alpha",
     date: "2027-01-01",
     highlights: [

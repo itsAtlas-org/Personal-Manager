@@ -8,6 +8,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+  AssistantCarrier,
   AssistantChange,
   AssistantEntry,
   AssistantLog as Log,
@@ -88,6 +89,7 @@ const entry = (id: number, over: Partial<AssistantEntry> = {}): AssistantEntry =
   since: [],
   at: "2026-12-29T10:00:00.000Z",
   undone_at: null,
+  carrier: null,
   ...over,
 });
 
@@ -110,6 +112,17 @@ const move = (id: number, over: Partial<AssistantEntry> = {}) =>
   });
 
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+/** A card of a mod's that comes up next on another day. */
+const ofMod = (id: number, how: AssistantCarrier["how"], over: Partial<AssistantEntry> = {}) =>
+  entry(id, {
+    change: { kind: "move_thing", id: 3, day: "2027-01-07" },
+    about: "Capital of Peru",
+    fields: [{ name: "next", from: "2027-01-05", to: "2027-01-07" }],
+    becomes: { title: "Capital of Peru", day: null, next: "2027-01-07", paused: false },
+    carrier: { mod: "acme.cards", name: "Cards", how },
+    ...over,
+  });
 
 describe("ChangePrompt", () => {
   const ask = (entries: AssistantEntry[], offer = false) => {
@@ -182,6 +195,38 @@ describe("ChangePrompt", () => {
     press("Do it anyway");
     expect(await screen.findByText("Moved")).toBeTruthy();
     expect(decide).toHaveBeenLastCalledWith([2], true, true);
+  });
+
+  it("asks about a mod's thing with both days, and never says done before the mod did it", async () => {
+    log.mockResolvedValue({ entries: [ofMod(4, "waits", { state: "applied" })], standing: 1 });
+    ask([ofMod(4, null)]);
+    expect(screen.getByText(/05-01/)).toBeTruthy();
+    expect(screen.getByText(/07-01/)).toBeTruthy();
+    expect(screen.getByText(/In the mod/)).toBeTruthy();
+    expect(screen.getByText("Move")).toBeTruthy();
+    expect(decide).not.toHaveBeenCalled();
+
+    press("Yes");
+    expect(await screen.findByText(/Cards.* does this the next time it is open/)).toBeTruthy();
+    expect(screen.getAllByText("Not changed yet")).toBeTruthy();
+    expect(screen.queryByText("Moved")).toBeNull();
+
+    // Its page is open and did it a moment later.
+    log.mockResolvedValue({ entries: [ofMod(4, "made", { state: "applied" })], standing: 1 });
+    changed();
+    expect(await screen.findByText("Moved")).toBeTruthy();
+    expect(screen.queryByText(/next time it is open/)).toBeNull();
+    expect(screen.getAllByText("Changed in PM")).toBeTruthy();
+  });
+
+  it("lets the day of a mod's thing be edited before the yes", async () => {
+    revise.mockResolvedValue(ofMod(4, null));
+    ask([ofMod(4, null)]);
+    press("Edit");
+    press("Save");
+    await waitFor(() => expect(revise).toHaveBeenCalled());
+    expect(revise).toHaveBeenCalledWith(4, { kind: "move_thing", id: 3, day: "2027-01-07" });
+    expect(decide).not.toHaveBeenCalled();
   });
 });
 
@@ -360,6 +405,22 @@ describe("AssistantWaiting", () => {
     expect(decide).toHaveBeenCalledWith([1], true, true);
   });
 
+  it("keeps what is in a mod in a group of its own", async () => {
+    const pause = ofMod(2, null, {
+      change: { kind: "pause_thing", id: 5, paused: true },
+      about: "Spanish words",
+      fields: [{ name: "paused", from: "false", to: "true" }],
+    });
+    waiting.mockResolvedValue([move(1), pause]);
+    render(<AssistantWaiting />);
+    const mods = (await screen.findByRole("heading", { name: "In your mods" })).parentElement!;
+    expect(within(mods).getByText("Spanish words")).toBeTruthy();
+    expect(within(mods).getByText("Pause")).toBeTruthy();
+    expect(within(mods).queryByText("Order seeds")).toBeNull();
+    // A pause is a yes or a no.
+    expect(within(mods).queryByRole("button", { name: "Edit" })).toBeNull();
+  });
+
   it("shows a hostile reason as plain text", async () => {
     const reason = '<img src=x onerror="alert(1)"> [click](https://example.com) **yes**';
     waiting.mockResolvedValue([entry(1, { reason })]);
@@ -392,6 +453,25 @@ describe("AssistantLog", () => {
     // They stay in the list, and there is nothing left to take back.
     expect(screen.getByText("Task 2")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Undo last" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it.each([
+    ["waits", "applied", /does this the next time it is open/],
+    ["off", "applied", /is switched off. It does this once it is on/],
+    ["waits", "undone", /takes this back the next time it is open/],
+    ["off", "undone", /is switched off. It takes this back/],
+    ["moved", "undone", /was changed in .*Cards.* meanwhile/],
+    ["gone", "undone", /Cards.* doesn't have it any more/],
+  ] as const)("says how far a mod is: %s, %s", async (how, state, words) => {
+    const undone_at = state === "undone" ? "2026-12-29T11:00:00.000Z" : null;
+    log.mockResolvedValue({ entries: [ofMod(4, how, { state, undone_at })], standing: 1 });
+    render(<AssistantLog />);
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.queryByText("Moved")).toBeNull();
+    // What came to nothing wasn't taken back by anybody.
+    expect(screen.queryByText(/· Undone/) !== null).toBe(
+      state === "undone" && (how === "waits" || how === "off"),
+    );
   });
 
   it("says which connected app made a milestone, and that tasks belong to it by now", async () => {

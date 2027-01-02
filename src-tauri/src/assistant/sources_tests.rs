@@ -225,7 +225,7 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (Of(&[Kind::Pinboard, Kind::Mods]), &["mods", "mod_kv"]),
-    (Of(&[Kind::Mods]), &["mod_overlay"]),
+    (Of(&[Kind::Mods]), &["mod_overlay", "mod_things"]),
     (Of(&[Kind::Mail]), &["mail_folders", "mail_messages"]),
     (
         Of(&[Kind::Health]),

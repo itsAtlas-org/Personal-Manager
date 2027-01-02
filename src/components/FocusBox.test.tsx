@@ -280,6 +280,7 @@ const proposed = (title: string, dropped = 0) => {
     since: [],
     at: "2026-12-29T10:00:00.000Z",
     undone_at: null,
+    carrier: null,
   };
   return { result: "proposed" as const, proposed: { entries: [one], dropped, offer: false } };
 };

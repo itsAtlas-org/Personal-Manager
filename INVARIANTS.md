@@ -1345,7 +1345,7 @@ the pure `safety::plan_row`): the registry is cut first, then the row is written
 so a failed write never leaves a restricted mod running, and a "removed" row stays `paused` with
 `state_reason = blacklist-removed` until the user answers the uninstall dialog. It deletes the
 mod's folder, its grants and its rebuildable rows (cache-class `mod_kv`, `mod_doc_data`,
-`mod_overlay`, `mod_focus_lines`), and leaves content-class `mod_kv` rows, `mod_ledger` gifts and the secrets for the
+`mod_overlay`, `mod_focus_lines`, `mod_things`), and leaves content-class `mod_kv` rows, `mod_ledger` gifts and the secrets for the
 user's confirmation; nothing installs onto, loads or copies back a removed row. An expired index
 restricts but never resumes, installs or updates. The backup manifest carries the cached index
 *pair* (`mods_index`), never a bare seq, so what a restore feeds the acceptance rules is
@@ -2274,6 +2274,12 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
   worst it can do is stand on the wrong project's page. It still waits to be reviewed, unless the person lets
   that watch file by itself. What would do more with an entry, such as a task made of it, goes through `changes.rs` and asks.
+- **A mod's thing is changed by the mod, after the same yes** (`mods/things.rs`). A mod that declares `assistant.things`
+  lists what it holds, and a change is another day or a pause for one of those, by PM's own number of it. It is never
+  small, and no app can ask for it. PM writes nothing into a mod's data: the yes leaves an order beside the thing, the mod
+  makes it when it next runs and lists again, and only that list counts as done. Until then the log says that it
+  waits, and an undo takes the order back. Where the mod lists another day than the one PM knew, or the thing is gone,
+  the order is dropped and the log says why.
 - **It reaches nothing outside PM.** A line about the calendar goes to the Calendar tab (I-22), which makes the change
   and has it written down in this log afterwards (`note_event`). No change made here touches a calendar, a contact, a mail or a project's own
   status. One that is added later keeps the rule of its own surface as well (I-16, I-22, I-40).
@@ -2283,7 +2289,7 @@ yes is what stands between those words and the person's data, so the one way rou
 their own.
 
 **Co-signers.** `assistant/changes_tests.rs`, `assistant/orders_tests.rs`, `commands/assistant_changes.rs`,
-`commands/assistant_orders.rs`. A new kind of change needs its undo,
+`commands/assistant_orders.rs`, `mods/things_tests.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
 
 ### I-47 · PM changes a mailbox only on the person's press or by a rule they made, sends mail only on their press, and nobody but the person gets to read it, nor the assistant or a chat without a yes for that account — **Enforced**

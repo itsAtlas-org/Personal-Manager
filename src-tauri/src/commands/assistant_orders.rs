@@ -201,7 +201,7 @@ async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Orde
         })
         .await?
     };
-    let reply = ask(app, &typed, &asked.messages(), &orders::shape()).await?;
+    let reply = ask(app, &typed, &asked.messages(), &asked.shape()).await?;
     let reply = reply.ok_or_else(unusable)?;
     match asked.outcome(&reply.text).ok_or_else(unusable)? {
         Outcome::Changes(drafts) => {

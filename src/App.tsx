@@ -1973,6 +1973,7 @@ export default function App() {
               onOpenChat={openChat}
               onOpenPerson={openPerson}
               onOpenMail={openMailIn}
+              onOpenMod={setView}
               onLeaveSettings={() => {
                 if (!showSettings) return;
                 setShowSettings(false);

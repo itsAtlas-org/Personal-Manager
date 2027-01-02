@@ -2,6 +2,12 @@
 
 Remember's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.2.0
+
+- PM's assistant can move things here: type "move the biology test to Friday" or "pause the capital of Peru" on Focus. It
+  shows the old day and the new one and asks you every time, and you can undo it. People are never in its list.
+- Needs PM with mod API 1.23.
+
 ## 1.1.0
 
 - The quiz on Focus is only as tall as the question and its answers need. It had an empty gap below them.

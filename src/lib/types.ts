@@ -7513,6 +7513,9 @@ export type AssistantChange =
       ends_on: string | null;
     }
   | { kind: "edit_memory"; id: number; value: string | null; ends_on: string | null }
+  /** A thing of a mod's, which the mod changes after the yes. */
+  | { kind: "move_thing"; id: number; day: string }
+  | { kind: "pause_thing"; id: number; paused: boolean }
   | EventChange;
 
 /** What the Calendar tab did with an event because a line in the Focus box asked for it (#1447): only for the
@@ -7549,6 +7552,15 @@ export interface AssistantAppTalk {
   local: boolean;
 }
 
+/** The mod that makes a change, and how far that is: null while the person hasn't said yes. `waits` and `off` (the
+ *  mod is switched off): it hasn't yet. `moved` and `gone`: the thing was changed or removed in the mod
+ *  meanwhile, so nothing was done. */
+export interface AssistantCarrier {
+  mod: string;
+  name: string;
+  how: "waits" | "off" | "made" | "moved" | "gone" | null;
+}
+
 /** One change, from the day it was suggested until long after it was undone. */
 export interface AssistantEntry {
   id: number;
@@ -7580,6 +7592,8 @@ export interface AssistantEntry {
   /** When it was decided, or suggested while it waits. */
   at: string;
   undone_at: string | null;
+  /** Null where PM makes the change itself. */
+  carrier: AssistantCarrier | null;
 }
 
 /** How one change of a yes, a no or an undo went. `changed`: the thing isn't as it was, so nothing was

@@ -224,7 +224,7 @@
   "src/lib/projectName.ts": ["Unsorted"],
   "src/lib/said.ts": [
     "January February March April May June July August September October November December",
-    "name description why title body navTab calendarOverlay focusPanel"
+    "name description why title body navTab calendarOverlay focusPanel assistantThings"
   ],
   "src/lib/saidRepeat.ts": [
     "Monday",
