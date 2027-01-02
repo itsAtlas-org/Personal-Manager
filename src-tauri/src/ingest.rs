@@ -3196,6 +3196,9 @@ pub(crate) fn clear_document_chunks(tx: &Connection, doc_id: i64) -> Result<()> 
 /// cascades in the *delete-documents* direction, but we delete bottom-up. Caller owns the transaction.
 pub(crate) fn delete_document(tx: &Connection, doc_id: i64) -> Result<()> {
     clear_document_chunks(tx, doc_id)?;
+    // A file it was in step with is a file of its own again, and an edit on its way there has nowhere to
+    // come from any more.
+    crate::connected_edit::linked::forget(tx, doc_id)?;
     // Snapshot the registry rows this document holds BEFORE it goes: `document_tags` cascades off
     // `documents`, so afterwards nothing can say which tags just lost a member. Filing prunes the
     // tags each write orphans (`tags::set_document_projects`), and a DELETE is the other way a tag

@@ -39,6 +39,8 @@ use crate::speech::minutes;
 use crate::written_by::WrittenBy;
 use crate::{IndexClaim, IndexHolder};
 
+pub(crate) mod turned;
+
 /// The most text one document can be saved with, in bytes.
 pub const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 
@@ -203,6 +205,12 @@ fn vault_policy(source_id: Option<&str>, ext: Option<&str>) -> EditPolicy {
             EditMode::InPlace,
             "PM wrote this down from your recording.",
         ),
+        // A file in the cloud that was turned into a document (`connected_edit::linked`). The file is a
+        // document of its own, and no sync writes over this one.
+        Some(id) if id.starts_with("gdrive:") || id.starts_with("onedrive:") => of(
+            EditMode::InPlace,
+            "This came from a file in the cloud, and is a document of PM's own now.",
+        ),
         Some(id) if id.starts_with("mod:") => of(
             EditMode::CopyOnly,
             "This was saved by a mod, which can write over it. Save as makes a new document you can edit.",
@@ -235,7 +243,7 @@ fn vault_policy(source_id: Option<&str>, ext: Option<&str>) -> EditPolicy {
 /// its closing fence, and every filing edit adds one more at the end of the file. Trimming both here is
 /// what makes [`text_hash`] mean "the text", so filing a document while it is open in the editor doesn't
 /// make the save after it look stale. Spaces are left alone: four of them open a code block.
-fn canonical_text(text: &str) -> String {
+pub(crate) fn canonical_text(text: &str) -> String {
     text.replace("\r\n", "\n")
         .replace('\r', "\n")
         .trim_start_matches(['\u{feff}', '\n'])
@@ -562,11 +570,25 @@ pub struct DocumentEdit {
     pub base_hash: Option<String>,
 }
 
+/// What the editor says of a document that stays in step with a file in the cloud.
+fn reaches_the_original(source_id: Option<&str>) -> &'static str {
+    if source_id.is_some_and(|id| id.starts_with("onedrive:")) {
+        "This stays in step with the file in OneDrive: what you save goes there too."
+    } else {
+        "This stays in step with the file in Google Drive: what you save goes there too."
+    }
+}
+
 /// A document's text and what may be done with it.
 pub fn document_edit_text(state: &AppState, id: i64) -> Result<DocumentEdit> {
     let conn = state.conn()?;
     match read_document(state, &conn, id) {
-        Ok((row, policy, found)) => {
+        Ok((row, mut policy, found)) => {
+            if policy.mode == EditMode::InPlace
+                && crate::connected_edit::linked::is_linked(&conn, id)?
+            {
+                policy.reason = reaches_the_original(row.source_id.as_deref());
+            }
             let text = found.map(|f| f.text);
             Ok(DocumentEdit {
                 id,
@@ -797,6 +819,20 @@ fn save_with(
     text: &str,
     title: Option<&str>,
 ) -> Step<DocumentWrite> {
+    save_also(state, engine, id, base_hash, text, title, &|_| Ok(()))
+}
+
+/// [`save_with`], with something more that is written in the same step. `also` runs under the DB guard, also
+/// when the document already is as it shall be.
+fn save_also(
+    state: &AppState,
+    engine: &impl IndexEngine,
+    id: i64,
+    base_hash: &str,
+    text: &str,
+    title: Option<&str>,
+    also: &dyn Fn(&Connection) -> Result<()>,
+) -> Step<DocumentWrite> {
     let text = canonical_text(text);
     if text.len() > MAX_TEXT_BYTES {
         return Err(RefusedBecause::TooLong.into());
@@ -822,6 +858,7 @@ fn save_with(
         let conn = state.conn()?;
         let plan = plan_save(state, &conn, id, base_hash, &text, title.as_deref())?;
         if plan.nothing_to_do {
+            also(&conn)?;
             return Ok(unchanged(load_document(&conn, id)?));
         }
         (state.store_epoch(), plan)
@@ -834,6 +871,7 @@ fn save_with(
     check_still_the_same_vault(state, &conn, engine, epoch)?;
     let now = plan_save(state, &conn, id, base_hash, &text, title.as_deref())?;
     if now.nothing_to_do {
+        also(&conn)?;
         return Ok(unchanged(load_document(&conn, id)?));
     }
     // The chunks were cut for this title and this hash. Either can have moved while they were being
@@ -845,7 +883,8 @@ fn save_with(
         )
         .into());
     }
-    let document = write_save(state, &mut conn, id, &now, &text, &chunks, &embeddings)?;
+    let index = (chunks.as_slice(), embeddings.as_slice());
+    let document = write_save(state, &mut conn, id, &now, &text, index, also)?;
     // Only once it is committed. The edited document is announced as a note's edit is: a mod keys by id,
     // so it reads the text's new vectors.
     crate::mods::api::events::note_landed(&[id]);
@@ -864,8 +903,8 @@ fn write_save(
     id: i64,
     plan: &SavePlan,
     text: &str,
-    chunks: &[splitter::Chunk],
-    embeddings: &[Vec<f32>],
+    (chunks, embeddings): (&[splitter::Chunk], &[Vec<f32>]),
+    also: &dyn Fn(&Connection) -> Result<()>,
 ) -> Result<Document> {
     let (_, cipher) = state.markdown_io(conn)?;
     let now = iso_now(conn)?;
@@ -922,6 +961,7 @@ fn write_save(
         }
         // A filing suggested from the old text. The document is still in the queue, so Review asks again.
         crate::review::drop_cached_proposal(&tx, id)?;
+        also(&tx)?;
         load_document(&tx, id)
     })();
     let undo = vec![(plan.found.path.clone(), plan.found.bytes.clone())];

@@ -348,6 +348,10 @@ const TABLES: &[(Table, &[&str])] = &[
         &["pictures"],
     ),
     (
+        Left("what two texts of a linked document said when they were last in step (I-63): the document itself is read"),
+        &["document_links"],
+    ),
+    (
         Left("a mod's own notes on a document, which no other mod sees either"),
         &["mod_doc_data"],
     ),

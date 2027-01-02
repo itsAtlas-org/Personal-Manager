@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.488.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Turn a Google Doc or a Word file into a document of PM's own. The two stay in step.",
+    ],
+  },
+  {
     version: "3.487.0-alpha",
     date: "2027-01-01",
     highlights: [

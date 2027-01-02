@@ -97,8 +97,10 @@ flag a Rebuild holds.
 **A connected file is changed where it lives, by the document editor and nothing else.** That is a Word
 file, a Google Doc or a plain text file in a watched folder, in Google Drive or in OneDrive. Nothing but an
 edit the person saved goes there: a copy PM keeps of it (I-53) is never written back. An edit in Google Drive
-or OneDrive is on this computer first and is sent from here, also later and by PM itself (I-55). The one path is
-`commands::connected_edit` and `commands::kept_edits` → `connected_edit/`, and `just document-write-fence` holds it: the commands and their wrappers have one
+or OneDrive is on this computer first and is sent from here, also later and by PM itself (I-55). A document of PM's
+own can have an original there, which an edit of it goes on to (I-63); so the fence also holds who may save over a
+document's text at all. The one path is
+`commands::connected_edit`, `commands::kept_edits` and `commands::linked_documents` → `connected_edit/`, and `just document-write-fence` holds it: the commands and their wrappers have one
 place each, what changes a file (the write to a person's file on disk, OneDrive's upload, Google's Docs
 API, the permissions to write, the document engine's three calls) is named only there, no module on a
 model's path and nothing on a mod's side names any of it, and the path calls no model. What a save does:
@@ -2878,6 +2880,39 @@ their words survive.
 `file_copies/mod.rs` (`Settings`), `backup/strip.rs`, `docEditor/{connected,session}.ts`,
 `components/docView/DocumentEdits.tsx`, `scripts/check-document-write-fence.mjs`. Another provider becomes another
 `send::Place`, with the same rules.
+
+---
+
+### I-63 · A document that stays in step with a file in the cloud is whole without it, and only edits cross — **Held**
+
+A Google Doc or a Word file in Google Drive or OneDrive can become a document of PM's own (`connected_edit/linked`,
+`commands::linked_documents`). The file stays where it is. The two are in step: an edit of one goes into the other.
+
+- **It is a document like any other.** Its text and pictures are in the vault, a Rebuild makes it again from its file
+  there, and a backup has it. Nothing that happens to the file, the account or the internet takes anything from it: a
+  file that is deleted there, an account that is disconnected or a link that is ended leaves it as it is.
+- **What crosses is an edit, never a whole text.** `document_links` keeps the original's page and PM's text from when
+  the two were last in step. An edit is the difference to that, on either side, and it changes the same paragraphs on
+  the other and nothing else. So what one side can't hold (a comment there, a picture added here) is never a
+  deletion on the other. Neither text is made from the other again after the first time.
+- **An edit here is one of I-55.** It is written down in `document_edits` first, joined with what was changed there by
+  the account's choice, and what doesn't stay is kept. Then what is new there is saved into PM's text, in one
+  transaction with the link (`ingest::edit::turned`), and only over the text it was worked out for: what somebody
+  typed meanwhile stays, and is the next edit.
+- **The person is told before.** PM looks through the file first and says what its documents can't hold
+  (`sidecar/pm_edit_holds.py`). A file becomes a document without the question only when the account is set so and
+  nothing was found.
+- **PM deletes nothing there**, and a picture is fetched only from Google's own addresses, without the sign-in
+  (`drive_io::picture`).
+- **No model writes into it.** Whatever saves over a document's text may reach a person's file now, so the fence of
+  I-43 lists who may.
+
+**Why.** People come to PM with documents that others go on working in. Having a document here must not cut them off
+there, and nothing there may be able to take it away.
+
+**Co-signers.** `connected_edit/linked/`, `commands/linked_documents.rs`, `ingest/edit/turned.rs`, `docEditor/{bring,
+session,shown,turning}.ts`, `scripts/check-document-write-fence.mjs`. What PM's Markdown learns to hold has to be
+taught to `linked/crossing.rs` and `linked/markdown.rs` too, both ways.
 
 ---
 

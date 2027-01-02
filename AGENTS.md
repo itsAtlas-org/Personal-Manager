@@ -530,7 +530,8 @@ release remain the open post-v1 work.
   `sidecar/pm_edit.py` (the shape an edit has and what it may change), `pm_edit_word.py` (a Word file:
   only the paragraphs that differ are written, every other part of the package stays byte for byte) and
   `pm_edit_google.py` (a Google Doc: the `batchUpdate` requests for the difference) are the document
-  editor's way back into a file. In the webview `src/lib/docEditor/connectedPage.ts` turns such a file
+  editor's way back into a file. `pm_edit_holds.py` counts what a file has that a document of PM's own
+  can't hold, and finds its pictures, before one is turned into the other. In the webview `src/lib/docEditor/connectedPage.ts` turns such a file
   into the editor's page and back, with a number on every block that says which one of the file's it is.
 - **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
   document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with

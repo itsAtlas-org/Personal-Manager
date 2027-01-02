@@ -29,6 +29,7 @@ import type {
 const ipc = vi.hoisted(() => ({
   documentEditText: vi.fn(),
   saveDocumentText: vi.fn(),
+  joinDocumentText: vi.fn(async () => null),
   createDocument: vi.fn(),
   getDocument: vi.fn(),
   setDocumentMetadata: vi.fn(),

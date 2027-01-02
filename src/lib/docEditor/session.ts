@@ -19,6 +19,7 @@ import {
   documentEditText,
   ensureSidecar,
   getDocument,
+  joinDocumentText,
   saveDocumentText,
   setDocumentMetadata,
   sidecarStatus,
@@ -35,6 +36,7 @@ import type {
 import { type Written, writeChecked } from "./check";
 import { withoutFile } from "./connectedPage";
 import { editorState, type PageKind } from "./editing";
+import { bringTo } from "./bring";
 import { keptWords } from "./keptEdit";
 import { byteLength, hasHeavyBlock, MAX_TEXT_BYTES, openRich, tooLongFor } from "./open";
 import type { Source } from "./parse";
@@ -249,6 +251,8 @@ export class DocumentSession {
   /** What was saved on this computer and isn't where the file lives yet. */
   private kept: { page: PMNode | string; text: string; typedAt: number } | null = null;
   private sendsAgain: ReturnType<typeof setTimeout> | undefined;
+  /** What came from the original while nothing could be taken over. */
+  private behind = false;
   /** It is on its way again. A save waits for it. */
   private sending: Promise<void> | null = null;
   private listeners = new Set<() => void>();
@@ -587,8 +591,8 @@ export class DocumentSession {
 
   /** Save the document, with the title and the project in the boxes: over itself, or as the new document
    *  it is. What is typed while it is on its way stays unsaved. `anyway` is the answer to a `misread`
-   *  notice. */
-  async save(anyway = false): Promise<void> {
+   *  notice, and `again` that it was made on what came from the original already. */
+  async save(anyway = false, again = false): Promise<void> {
     if (!this.canSave || this.saving || this.reloading) return;
     if (this.tooLong || this.nameTooLong) return;
     if (this.sending) {
@@ -630,6 +634,11 @@ export class DocumentSession {
           : renamed
             ? saveDocumentText(id, this.base ?? "", text, title.trim())
             : saveDocumentText(id, this.base ?? "", text));
+        if (done.status === "refused" && done.because === "stale" && !this.store && !again) {
+          // Its original was changed meanwhile, and PM's text with it.
+          this.saving = null;
+          if (await this.catchUp()) return this.save(anyway, true);
+        }
         if (done.status === "refused") {
           this.notice = this.refusal(done);
           this.saving = null;
@@ -650,6 +659,55 @@ export class DocumentSession {
       this.notice = { kind: "failed", text: errorWords(e) };
     }
     this.saving = null;
+    this.changed();
+    if (this.behind) void this.catchUp();
+  }
+
+  /** PM's text was changed by what came from the document's original. Whether that is in what is shown now,
+   *  beside what was typed since. */
+  async catchUp(): Promise<boolean> {
+    this.behind = false;
+    if (this.id == null || this.namedElsewhere) return false;
+    try {
+      // Somebody types while it is asked.
+      for (let n = 0; n < 5; n++) {
+        if (this.saving || this.reloading) {
+          this.behind = true;
+          return false;
+        }
+        const [was, mine, base] = [this.savedText, this.text(), this.base];
+        const got = await joinDocumentText(this.id, was, mine);
+        if (!got || got.base_hash === base) return false;
+        if (this.saving || this.base !== base || this.text() !== mine) continue;
+        this.bring(got.text, got.saved, got.base_hash);
+        return true;
+      }
+    } catch {
+      // The next save says what is wrong.
+    }
+    return false;
+  }
+
+  /** Show `text`, of which `saved` is saved, with the cursor and Undo where they were. */
+  private bring(text: string, saved: string, base: string): void {
+    const rich = this.rich;
+    this.base = base;
+    this.savedText = saved;
+    this.aside = null;
+    const before = this.text();
+    if (text === before) {
+      if (rich) this.compareWith(rich.state.doc);
+    } else {
+      this.plain = text;
+      const parsed = rich && openRich(text);
+      const state = parsed && bringTo(rich.state, parsed);
+      if (state) {
+        this.plainOnly = null;
+        this.rich = { state, source: parsed.source };
+        this.compareWith(state.doc);
+      } else if (rich) this.showRich();
+    }
+    this.measure();
     this.changed();
   }
 

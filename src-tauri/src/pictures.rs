@@ -138,6 +138,12 @@ pub(crate) fn add(state: &AppState, bytes: &[u8]) -> Result<Added> {
     Ok(Added::Kept { name })
 }
 
+/// Whether the vault still has the picture of this name.
+pub(crate) fn is_kept(state: &AppState, name: &str) -> Result<bool> {
+    let (vault, _) = state.markdown_io_to_read()?;
+    Ok(is_name(name) && files(&vault, name).iter().any(|file| file.is_file()))
+}
+
 /// Keep the picture in a file somebody chose or dropped. `path` comes from the page.
 pub(crate) fn add_file(state: &AppState, path: &str) -> Result<Added> {
     let path = crate::pathguard::sanitize_source(path)?;

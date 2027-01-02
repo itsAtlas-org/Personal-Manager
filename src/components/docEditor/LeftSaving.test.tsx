@@ -13,6 +13,7 @@ import type { Document, DocumentWrite } from "../../lib/types";
 const ipc = vi.hoisted(() => ({
   documentEditText: vi.fn(),
   saveDocumentText: vi.fn(),
+  joinDocumentText: vi.fn(async () => null),
   createDocument: vi.fn(),
   setUnsavedText: vi.fn(async () => {}),
   answerQuit: vi.fn<(goOn: boolean) => Promise<void>>(async () => {}),

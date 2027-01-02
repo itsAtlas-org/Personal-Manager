@@ -287,6 +287,24 @@ export function DriveCopies({
             </Select>
           )}
         </SettingRow>
+        <SettingRow
+          label={say("Turn documents I edit into PM documents")}
+          description={
+            company === "Google"
+              ? say(
+                  "A Google Doc or Word file you edit becomes a document of PM’s own that stays in step with the one in {place}. PM asks first if the file has something PM’s documents can’t hold.",
+                  { place },
+                )
+              : say(
+                  "A Word file you edit becomes a document of PM’s own that stays in step with the one in {place}. PM asks first if the file has something PM’s documents can’t hold.",
+                  { place },
+                )
+          }
+        >
+          {(a11y) => (
+            <Toggle {...a11y} checked={settings.turn} onChange={(turn) => save({ turn })} />
+          )}
+        </SettingRow>
         <SettingRow label={say("Keep what a document said before my edits")}>
           {(a11y) => (
             <Select

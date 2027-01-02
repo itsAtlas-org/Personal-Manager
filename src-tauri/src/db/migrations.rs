@@ -3140,6 +3140,28 @@ const MIGRATIONS: &[&str] = &[
     );
     ALTER TABLE assistant_changes ADD COLUMN carried TEXT;  -- NULL = PM made it; waits, made, moved, gone
     "#,
+    // v113: the documents of PM's own that stay in step with a file in the cloud (`connected_edit::linked`,
+    // I-63), as both were when they last said the same. By the file's id and not the document's number,
+    // which a Rebuild can give anew. One new table, no backfill. An older PM must not open the store: it
+    // would let such a document be changed and say nothing of it to the file.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE document_links (
+        source_id     TEXT PRIMARY KEY,         -- the file, as `documents.source_id` names it
+        kind          TEXT NOT NULL,
+        mark          TEXT NOT NULL,            -- names that version of it
+        page          BLOB NOT NULL,            -- its paragraphs, packed
+        base_at       TEXT NOT NULL,            -- when it was read
+        body          BLOB NOT NULL,            -- PM's text then, packed
+        content_hash  TEXT NOT NULL,            -- what the document's was with it
+        pictures      TEXT NOT NULL,            -- which picture there is which in the vault
+        seen          TEXT,                     -- what the provider called the version looked at last
+        looked_at     TEXT,
+        why           TEXT,                     -- why PM can't reach it
+        made_at       TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3248,6 +3270,7 @@ mod tests {
              DROP TABLE mail_tidying_mails;
              DROP TABLE mail_tidying;
              DROP TABLE mail_tidy_left;
+             DROP TABLE document_links;
              DROP TABLE document_edits;
              DROP TABLE document_versions;
              DROP TABLE link_asks;
@@ -3616,7 +3639,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 112,
+            version, 113,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3670,7 +3693,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

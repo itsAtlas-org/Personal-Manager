@@ -65,9 +65,11 @@ import {
   editingSignIn,
   editorHoldsText,
   takeDrops,
+  turnDocument,
   useUnsavedAsk,
 } from "../../lib/docEditor/shown";
 import { providerOf } from "../../lib/docEditor/keptEdit";
+import { canTurn } from "../../lib/docEditor/turning";
 import { useDocZoom } from "../../lib/docZoom";
 import { insertTable } from "../../lib/docEditor/tables";
 import { addPictures, PICTURE_ENDINGS } from "../../lib/pictures";
@@ -416,6 +418,17 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
     session.showMarkdown(on);
   }
 
+  /** The file becomes a document of PM's, with what was typed: that is saved first. */
+  async function turn() {
+    if (session.dirty()) {
+      await session.save();
+      if (session.dirty() || !session.landed) return;
+    }
+    const { row } = session;
+    closeEditor();
+    if (row) await turnDocument(row, "editor");
+  }
+
   const status =
     saving != null
       ? say("Saving…")
@@ -443,6 +456,17 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           <div className="mr-2" data-help="document-editor-zoom">
             <ZoomControl zoom={zoom.zoom} setZoom={zoom.setZoom} />
           </div>
+          {session.elsewhere && canTurn(session.policy.elsewhere) && (
+            <Button
+              variant="secondary"
+              size="xs"
+              data-help="document-turn"
+              disabled={busy}
+              onClick={() => void turn()}
+            >
+              {say("Turn into a PM document…")}
+            </Button>
+          )}
           {!session.elsewhere && !session.onlyText && (
             <>
               <span id={`${titleId}-md`} className="text-sm text-ink3">
