@@ -58,13 +58,17 @@ describe("what came from the original", () => {
     expect(next.doc.textContent).toContain("at ten.");
   });
 
-  it("is the text it was given, whatever the two are", () => {
-    for (let seed = 0; seed < 300; seed++) {
-      const [was, now] = [madeUp(random(seed)), madeUp(random(seed + 1000))];
-      const parsed = openRich(now);
-      if (!parsed || !openRich(was)) continue;
-      const next = bringTo(open(was), parsed);
-      if (next) expect(serializeMarkdown(next.doc, parsed.source)).toBe(now);
-    }
-  });
+  // 300 pairs, in six tests: in one they took longer than a test may on a busy computer.
+  it.each([0, 50, 100, 150, 200, 250])(
+    "is the text it was given, whatever the two are: from %i",
+    (first) => {
+      for (let seed = first; seed < first + 50; seed++) {
+        const [was, now] = [madeUp(random(seed)), madeUp(random(seed + 1000))];
+        const parsed = openRich(now);
+        if (!parsed || !openRich(was)) continue;
+        const next = bringTo(open(was), parsed);
+        if (next) expect(serializeMarkdown(next.doc, parsed.source)).toBe(now);
+      }
+    },
+  );
 });
