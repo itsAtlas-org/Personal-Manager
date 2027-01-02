@@ -150,6 +150,36 @@ pub async fn save_link(
     .await
 }
 
+/// Save a link that was shared on the linked phone (`linked/handed.rs`). The person pressed "Save" there, so PM
+/// asks the site here what it is, as it does for a link that is pasted.
+pub(crate) async fn save_shared_link(
+    app: &AppHandle,
+    url: &str,
+    title: &str,
+    note: &str,
+) -> Result<SavedLink> {
+    let mut link = link_in(url)?;
+    let saved = has_it(&*app.state::<AppState>().conn()?, &link.url)?;
+    let mut looked = Looked::default();
+    if saved.is_none() {
+        (link, looked) = look(&SystemHops::new(), link).await;
+    }
+    let link = LinkToSave {
+        url: link.url,
+        title: looked.title.unwrap_or_else(|| title.to_owned()),
+        by: looked.by.unwrap_or_default(),
+        note: note.to_owned(),
+        text: looked.text.unwrap_or_default(),
+        from: CameFrom::Share,
+    };
+    let app = app.clone();
+    spawn_blocking_result("shared link", move || {
+        let mut writer = App(&app, WrittenBy::SomebodyElse);
+        save(&app.state::<AppState>(), &link, &mut writer)
+    })
+    .await
+}
+
 fn save(state: &AppState, asked: &LinkToSave, writer: &mut impl Writer) -> Result<SavedLink> {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let link = link_in(&asked.url)?;

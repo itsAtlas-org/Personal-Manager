@@ -4427,7 +4427,7 @@ dependencies = [
 
 [[package]]
 name = "pm"
-version = "3.537.0-alpha"
+version = "3.538.0-alpha"
 dependencies = [
  "argon2",
  "async-io",
@@ -4516,6 +4516,7 @@ dependencies = [
  "data-encoding",
  "futures-core",
  "iroh",
+ "netdev",
  "ring",
  "rustls",
  "serde",

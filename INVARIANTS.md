@@ -2851,7 +2851,21 @@ the main one. Each works alone for as long as it likes, and both are the same ag
 - **Straight from one to the other.** What is sent is encrypted for the other device's key alone. Without a direct way
   nothing is sent, unless the person allowed a relay, which then passes on what it can't read.
 - **Only what `marks::KINDS` and the Pinboard hold, and the health figures of I-51.** No password, no key, no mail, no
-  calendar, no file, no chat and no spend. A new kind is a decision of its own, and changes this entry.
+  calendar, no file, no chat and no spend. A new kind is a decision of its own, and changes this entry. The one
+  exception is a question to PM's assistant, next point.
+- **A phone may ask the computer's own model, if the person chose that on the phone** (`linked/borrow.rs`, off at
+  first) and the computer allows it (`link_lends_model`, on the Dev tab). Then a question and what PM adds to it, which
+  can be mail or health figures once those were allowed for the assistant on the phone, goes to that computer, encrypted for it
+  alone. There the local model answers and nobody else: `linked/lend.rs` asks the server on that computer at the few
+  addresses on its list, and refuses a model that hands its questions on to a company. Neither the question nor the
+  answer is written down there. When the computer is away the assistant says so, unless the person chose a company to
+  answer instead, and each answer says who gave it.
+- **A link from the web that the person shared on the phone goes one way, to the computer** (`linked/handed.rs`): the
+  address, its title and the person's note. The computer saves it as it saves any link, and the phone keeps it until the
+  computer says that it has. Nothing else another app shares goes over.
+- **The record of a link names nobody** (`linked/record.rs`). It says when two devices met and parted, and why, for the
+  report the person can copy. No address, no name of a device or network and nothing of what was sent is in it, and PM sends
+  it nowhere by itself.
 - **Field by field, the latest change wins** (`linked/take.rs`), and both pick the same one. Where both changed
   something that somebody wrote and neither knew, the one that lost is kept for 90 days (`sync_clashes`), and a note's
   words as a second note beside it.

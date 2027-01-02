@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.538.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "A linked phone can use this computer's AI model, and the Dev tab says why a phone doesn't connect.",
+    ],
+  },
+  {
     version: "3.537.0-alpha",
     date: "2027-01-01",
     highlights: [

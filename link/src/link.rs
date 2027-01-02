@@ -62,6 +62,9 @@ const DIRECT_WAIT_MAX: Duration = Duration::from_secs(120);
 /// After a change of network: when to knock, because answers to earlier messages may still be arriving, and
 /// how long the other device then has to be heard. An answer takes a third of a second around the world.
 const KNOCK_AFTER: Duration = Duration::from_millis(300);
+/// Nobody waits for the last word of a system that is still changing its networks.
+#[cfg(not(target_os = "android"))]
+const SETTLES: Duration = Duration::from_millis(500);
 const KNOCK_WAIT: Duration = Duration::from_millis(1500);
 const GOODBYE_WAIT: Duration = Duration::from_millis(500);
 const PAUSE_MIN: Duration = Duration::from_millis(500);
@@ -315,6 +318,8 @@ impl Link {
             let (callers_tx, callers) = mpsc::channel(4);
             let mut accepting = JoinSet::new();
             accepting.spawn(accept(shared.endpoint(), callers_tx));
+            #[cfg(not(target_os = "android"))]
+            tokio::spawn(notice(shared.endpoint(), commands.downgrade()));
             let worker = Worker {
                 shared: shared.clone(),
                 callers,
@@ -385,7 +390,7 @@ impl Link {
     }
 
     /// Tells the link that the device changed networks. Android has to say so; elsewhere it is noticed. An
-    /// open link that hears nothing within two seconds of this is given up and looked for again.
+    /// open link that gets no answer within two seconds of this is given up and looked for again.
     pub async fn network_changed(&self) -> Result<(), LinkError> {
         self.command(Command::NetworkChanged).await
     }
@@ -435,6 +440,26 @@ impl Link {
     }
 }
 
+/// Tells the link when this device's own networks change: another Wi-Fi, a VPN that is switched on or off.
+/// iroh notices that too, and keeps waiting on a path that has died with the old one.
+#[cfg(not(target_os = "android"))]
+async fn notice(endpoint: Endpoint, link: mpsc::WeakSender<Command>) {
+    let mut news = endpoint.watch_addr();
+    let mut had = crate::around::own_addresses();
+    while news.updated().await.is_ok() {
+        tokio::time::sleep(SETTLES).await;
+        let now = crate::around::own_addresses();
+        if now == had {
+            continue;
+        }
+        had = now;
+        let Some(link) = link.upgrade() else { return };
+        if link.send(Command::NetworkChanged).await.is_err() {
+            return;
+        }
+    }
+}
+
 fn transport(keep_alive: Duration) -> QuicTransportConfig {
     // Three missed signs of life end a path. iroh allows at most 15 seconds for one.
     let idle = (keep_alive * 3).clamp(Duration::from_secs(6), Duration::from_secs(15));
@@ -449,6 +474,12 @@ fn transport(keep_alive: Duration) -> QuicTransportConfig {
         .max_concurrent_bidi_streams(1u32.into())
         .max_concurrent_uni_streams(4u32.into())
         .build()
+}
+
+/// How often the other device said that something had arrived.
+fn answers(conn: &Connection) -> u64 {
+    let frames = conn.stats().frame_rx;
+    frames.acks + frames.path_acks
 }
 
 async fn until(when: Option<Instant>) {
@@ -573,6 +604,10 @@ impl Worker {
                     // The other side says it with the second word.
                     if matches!(why, Why::NoDirectPath | Why::DirectPathLost) && !self.was_open {
                         self.misses += 1;
+                        self.another_door().await;
+                    } else if self.was_open && matches!(why, Why::DirectPathLost | Why::Dropped) {
+                        // iroh goes on answering the other device over the path that died, and the two don't
+                        // meet again for as long as that path is gone.
                         self.another_door().await;
                     }
                 }
@@ -768,7 +803,8 @@ impl Worker {
         let hint = tokio::time::sleep(Duration::from_secs(8));
         tokio::pin!(hint);
         let (ended_tx, mut ended) = mpsc::channel::<()>(1);
-        // After a change of network, when to look next, and how much had been heard at the knock.
+        // After a change of network, when to look next, and how many answers there had been at the knock. What
+        // else the other device sends doesn't count: it can still arrive when nothing gets there any more.
         let mut knock: Option<(Instant, Option<u64>)> = None;
         loop {
             // A connection that is over has no paths either, and the other side may have said why.
@@ -898,7 +934,7 @@ impl Worker {
                     }
                 },
                 () = until(knock.map(|(when, _)| when)) => {
-                    let heard = conn.stats().udp_rx.datagrams;
+                    let heard = answers(conn);
                     match knock.take() {
                         Some((_, Some(before))) if heard == before => {
                             return End::Why(Why::DirectPathLost);

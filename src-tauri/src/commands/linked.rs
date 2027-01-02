@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, State};
 use crate::db;
 use crate::error::{Error, Result};
 use crate::identity::{self, What};
-use crate::linked::{differ, keep, run, TAKES_HEALTH};
+use crate::linked::{differ, keep, record, run, LENDS, TAKES_HEALTH};
 use crate::AppState;
 
 use super::vaults::require_vault_owner;
@@ -36,23 +36,30 @@ pub struct LinkedDevices {
     name: String,
     relay: bool,
     takes_health: bool,
+    /// Whether this computer's model answers for a linked phone.
+    lends_model: bool,
     /// What a device was called that ended the link itself.
     ended: Option<String>,
     /// Devices that another one of the person's was linked with.
     joined: Vec<keep::Joined>,
     links: Vec<run::View>,
+    /// A VPN or a private network here, and how often a link dropped lately.
+    here: record::Here,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn linked_devices(state: State<'_, AppState>) -> Result<LinkedDevices> {
+    let around = pm_link::around();
     let links = run::views(&state)?;
     let conn = state.conn()?;
     Ok(LinkedDevices {
         name: keep::my_name(&conn)?,
         relay: db::get_bool(&conn, keep::RELAY, false)?,
         takes_health: db::get_bool(&conn, TAKES_HEALTH, true)?,
+        lends_model: db::get_bool(&conn, LENDS, true)?,
         ended: db::get_setting(&conn, keep::ENDED)?,
         joined: keep::joined_there(&conn)?,
+        here: record::here(&conn, around)?,
         links,
     })
 }
@@ -110,6 +117,7 @@ pub fn linked_settings(
     name: Option<String>,
     relay: Option<bool>,
     takes_health: Option<bool>,
+    lends_model: Option<bool>,
 ) -> Result<()> {
     allowed(&window, &app)?;
     {
@@ -124,12 +132,22 @@ pub fn linked_settings(
         if let Some(takes) = takes_health {
             db::set_bool(&conn, TAKES_HEALTH, takes)?;
         }
+        if let Some(lends) = lends_model {
+            db::set_bool(&conn, LENDS, lends)?;
+        }
     }
     if let Some(relay) = relay {
         state.links.allow_relay(relay);
     }
     let _ = app.emit(run::CHANGED, ());
     Ok(())
+}
+
+/// Look at the network here, and tell what the links did lately, as text to copy. It takes some seconds, asks
+/// the public relays whether they answer, and sends nothing of the person's.
+#[tauri::command]
+pub async fn linked_report(app: AppHandle) -> Result<String> {
+    run::report(&app).await
 }
 
 /// The person read that a device ended the link, or that another one joined.

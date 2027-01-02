@@ -124,9 +124,12 @@ pub async fn checkup(net: &Net) -> Result<(Checkup, Option<RelayUrl>, Vec<Socket
     let addr = endpoint.addr();
     let addrs: Vec<_> = addr.ip_addrs().copied().collect();
     let relay = addr.relay_urls().next().cloned();
+    let own = crate::around::own_addresses();
     #[cfg_attr(not(feature = "trial"), allow(unused_mut))]
     let mut out = Checkup {
         online,
+        // The relay said over UDP from where it sees this device.
+        udp: addrs.iter().any(|a| !own.contains(&a.ip())),
         addresses: addrs.len(),
         relay: relay.as_ref().and_then(|r| r.host_str().map(str::to_owned)),
         ..Checkup::default()

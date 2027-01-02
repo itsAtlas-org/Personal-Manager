@@ -235,7 +235,13 @@
     ],
     "spreadsheets.rs": ["Sheet \"{0}\": {1} column{2} ({3}); {4} row{5}"],
     "vault/kdf.rs": ["Argon2 derivation failed: {e}"],
-    "vault/mod.rs": ["DB key must be 32 bytes"]
+    "vault/mod.rs": ["DB key must be 32 bytes"],
+    "linked/record.rs": [
+      "VPN {0}, private network {1}",
+      "The long way: {0}",
+      "Helper: {0}. UDP {1}. Ways to offer: {2}",
+      "The network couldn't be looked at: {e}"
+    ]
   },
   "also": {
     "anthropic_direct.rs": [

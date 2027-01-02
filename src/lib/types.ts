@@ -2517,6 +2517,11 @@ export interface LinkedDevices {
   name: string;
   relay: boolean;
   takes_health: boolean;
+  /** Whether a linked phone may ask this computer's own AI model. */
+  lends_model: boolean;
+  /** What PM sees of this computer's networks: a VPN that is on, a private one such as Meshnet or Tailscale.
+   *  And how often a link was lost in the last half hour. */
+  here: { vpn: boolean; mesh: boolean; drops: number };
   /** What a device was called that ended the link itself. */
   ended: string | null;
   /** Devices that another one of the person's was linked with. */

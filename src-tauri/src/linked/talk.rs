@@ -16,7 +16,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::cards;
 use super::say::{Again, Hello, Part, Say, Thing, Took, Upto, PART, VERSION};
 use super::take::{self, Changed};
-use super::{health, keep, store, tell};
+use super::{handed, health, keep, lend, store, tell};
 use crate::error::{Error, Result};
 use crate::marks::{self, CARD};
 
@@ -43,6 +43,7 @@ pub(crate) struct Talk {
     /// Whether this is the phone that reads Health Connect. Another device takes it from there.
     reads_health: bool,
     health: health::Said,
+    handed: handed::Said,
     /// New devices that were named on this connection.
     named: BTreeSet<String>,
 }
@@ -110,6 +111,12 @@ impl Talk {
         if !reads_health && crate::db::get_bool(conn, TAKES_HEALTH, true)? {
             takes.insert(health::KIND.to_owned(), Vec::new());
         }
+        let own = if reads_health {
+            lend::KIND
+        } else {
+            handed::KIND
+        };
+        takes.insert(own.to_owned(), Vec::new());
         let hello = Say::Hello(Hello {
             version: VERSION,
             device: me.clone(),
@@ -131,6 +138,7 @@ impl Talk {
             asked: BTreeMap::new(),
             reads_health,
             health: health::Said::default(),
+            handed: handed::Said::default(),
             named: BTreeSet::new(),
         };
         Ok((talk, bytes(&hello)?))
@@ -159,6 +167,12 @@ impl Talk {
         self.other.is_some() && self.out.is_none()
     }
 
+    /// Whether it is a phone that can ask this computer's model.
+    pub fn may_borrow(&self) -> bool {
+        let phone = |other: &Other| other.takes.contains_key(lend::KIND);
+        !self.reads_health && self.other.as_ref().is_some_and(phone)
+    }
+
     /// Take a message in, and say what goes back. What it changes is in the store before the answer is out.
     /// `names` is called when a project's name or its aliases changed, with all of it in place, before it is
     /// for good.
@@ -177,6 +191,8 @@ impl Talk {
             Say::Hello(hello) => {
                 self.hello(&tx, hello)?;
                 answers = self.round(&tx)?;
+                // What was left over, when PM was closed or the disk was full.
+                heard.changed.links = !self.reads_health && handed::waits(&tx)?;
             }
             Say::Part(part) => {
                 let (answer, changed) = self.part(&tx, part)?;
@@ -201,6 +217,14 @@ impl Talk {
             }
             Say::Month(month) => {
                 heard.changed.health = self.takes_health(&tx)? && health::take(&tx, month, now())?;
+            }
+            Say::WebLink(link) => {
+                if !self.reads_health && self.other.is_some() {
+                    heard.changed.links = handed::take(&tx, &mut self.handed, link, now())?;
+                }
+            }
+            Say::Filed(filed) => {
+                heard.changed.links = self.reads_health && handed::hear(&tx, filed)?;
             }
             Say::Joined { name } => {
                 if let Some(other) = &self.other {
@@ -232,6 +256,14 @@ impl Talk {
         let wants = |other: &Other| other.takes.contains_key(health::KIND);
         if self.reads_health && self.other.as_ref().is_some_and(wants) {
             all.extend(health::have(conn, &mut self.health)?.map(Say::Have));
+        }
+        let keeps = |other: &Other| other.takes.contains_key(handed::KIND);
+        if !self.reads_health {
+            let told = handed::to_tell(conn, &mut self.handed)?;
+            all.extend(told.into_iter().map(Say::Filed));
+        } else if self.other.as_ref().is_some_and(keeps) {
+            let new = handed::to_say(conn, &mut self.handed)?;
+            all.extend(new.into_iter().map(Say::WebLink));
         }
         if self.other.is_some() {
             for name in keep::news(conn, &self.link)? {
