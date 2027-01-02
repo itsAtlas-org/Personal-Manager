@@ -791,7 +791,8 @@ its live test; it stays hidden on macOS and Windows until PM has been tested the
 checked at every start; the socket itself is 0600 and a connection from another user is dropped),
 and an app is let in only with a token you generated for it in PM, shown once and kept only as a
 hash (on this device, and in the vault's list of connected apps). Each app is limited to the scopes you ticked (documents, tasks, calendar
-events without attendees, projects and milestones; documents are off unless you tick them) and
+events without attendees, projects and milestones; documents are off unless you tick them, and a search of
+them also reads the files in your connected drives that fit best, up to four at a time) and
 changes nothing in PM unless you tick that too. Two more ticks, both off, let it talk to PM's assistant. With *Ask the
 assistant* it can put a question, and the assistant answers from what that app may read and nothing else: no
 mail, no contacts, no guests, no past chats. The question can't start a web search, it goes to the model you

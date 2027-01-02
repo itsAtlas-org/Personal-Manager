@@ -4,6 +4,7 @@
 //! What the API's tests share: a real store (SQLCipher, every migration), `mods` rows written the
 //! way the ledger writes them, and a [`TestHost`] that is the app as far as the dispatcher can tell.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -34,6 +35,21 @@ use crate::AppState;
 
 /// A key made for tests only, as every other store test in the tree uses.
 pub const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+/// Counts words, and has no opinion on a passage.
+struct NoModels;
+
+impl crate::splitter::TokenCounter for NoModels {
+    fn count(&self, texts: &[&str]) -> crate::error::Result<Vec<usize>> {
+        Ok(texts.iter().map(|t| t.split_whitespace().count()).collect())
+    }
+}
+
+impl crate::retrieval::Reranker for NoModels {
+    fn scores(&self, _: &str, _: &[&str]) -> crate::error::Result<Option<Vec<f32>>> {
+        Ok(None)
+    }
+}
 
 /// A fresh, fully migrated store in a temporary folder.
 pub fn store() -> (tempfile::TempDir, Connection) {
@@ -221,6 +237,8 @@ pub struct Parts {
     /// The vector every query embeds to (`Host::search`): the embedder is the sidecar's, so a test
     /// says where its queries land in the vector space.
     pub query_vector: Mutex<Vec<f32>>,
+    /// What a connected file says when it is read for a search; one that isn't here can't be reached.
+    pub files: Mutex<HashMap<i64, String>>,
     /// Every query the host was asked to search (`Host::search`), the engine's spy.
     pub searches: Mutex<Vec<String>>,
     hook: Mutex<Option<Hook>>,
@@ -288,6 +306,7 @@ impl TestHost {
                 notes: Mutex::new(Vec::new()),
                 links: Mutex::new(Vec::new()),
                 query_vector: Mutex::new(Vec::new()),
+                files: Mutex::default(),
                 searches: Mutex::new(Vec::new()),
                 hook: Mutex::new(None),
                 dir: dir.path().to_path_buf(),
@@ -319,6 +338,11 @@ impl TestHost {
     /// Where the queries of `Host::search` land in the vector space.
     pub fn set_query_vector(&self, vector: Vec<f32>) {
         *self.0.query_vector.lock().unwrap() = vector;
+    }
+
+    /// Lets the connected file `document` be read, and say `text`.
+    pub fn set_file(&self, document: i64, text: &str) {
+        self.0.files.lock().unwrap().insert(document, text.into());
     }
 
     pub fn searched(&self) -> Vec<String> {
@@ -435,9 +459,8 @@ impl Host for TestHost {
         })
     }
 
-    /// The app's own finishing step ([`super::search_calls::finish_search`], which `search_store` ends
-    /// in too) over the test's store, with the query's vector scripted and no reranker: only the embed
-    /// is replaced.
+    /// The app's own search over the test's store, with the query's vector and the connected files
+    /// scripted and no reranker.
     fn search(
         &self,
         query: &str,
@@ -445,7 +468,22 @@ impl Host for TestHost {
     ) -> Result<Vec<crate::retrieval::RetrievedChunk>, super::ModError> {
         self.0.searches.lock().unwrap().push(query.into());
         let vector = self.0.query_vector.lock().unwrap().clone();
-        super::search_calls::finish_search(&self.0.state, query, &vector, limit, None)
+        let searches = [super::search_calls::only(query)];
+        let read = |id, _pages| {
+            let text = self.0.files.lock().unwrap().get(&id).cloned();
+            async move { text.ok_or_else(|| crate::error::Error::Other("offline".into())) }
+        };
+        super::search_calls::look(&searches, limit, false)
+            .search_by(
+                &[vector],
+                &self.0.state,
+                &NoModels,
+                &NoModels,
+                Some(read),
+                super::search_calls::NOTHING_MORE,
+            )
+            .map(|found| found.choose(limit).0)
+            .map_err(super::ModError::internal)
     }
 
     fn open_link(&self, url: &str) -> bool {

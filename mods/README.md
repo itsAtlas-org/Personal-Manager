@@ -564,11 +564,12 @@ restarts or when developer mode goes off, and is left out of backups.
 { documentId, title, heading, snippet, indexOnly, writtenBy, project? }
 ```
 
-- It never returns a chat, an archived document, or a document whose body PM keeps only at its
-  source and has no summary of. A hit is a short excerpt (at most 1,000 characters), never a file
+- It never returns a chat, an archived document, or a file in a connected service of which PM keeps
+  neither a summary nor the text. A hit is a short excerpt (at most 1,000 characters), never a file
   path, a score or a vector. `project` is present only when the mod also holds `projects.read`.
-- `indexOnly: true` means the snippet is a summary PM wrote of a file that lives in a connected
-  service, not the file's own text.
+- PM reads the best few files that live in a connected service for the search, so their snippets are
+  passages as well. `indexOnly: true` means it couldn't, or there were more of them: the snippet is then a
+  summary PM wrote, not the file's own text. A search with such files can take some seconds longer.
 - `writtenBy` is `"ai"` for an answer the person saved from a chat, `"other"` for somebody else, `"user"`, or `null`
   where PM doesn't know, which is most documents. Never take `null`, or a field that isn't there, for the
   person's own words.

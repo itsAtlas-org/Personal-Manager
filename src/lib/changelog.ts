@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.537.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Connected apps find what stands in your Google Drive and OneDrive files, not only their summaries.",
+    ],
+  },
+  {
     version: "3.536.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -2909,6 +2909,7 @@ pub(crate) async fn retrieve_grounding(
             pinned_tags,
             k,
             rerank: rerank_on,
+            mod_visible: false,
         };
         let Some(judged) = look.search(&state, &gateway, read, join)? else {
             return Ok(FilesFound::default());

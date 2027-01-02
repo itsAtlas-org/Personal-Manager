@@ -397,7 +397,10 @@ impl Host for AppHandle {
         query: &str,
         limit: usize,
     ) -> Result<Vec<crate::retrieval::RetrievedChunk>, ModError> {
-        search_calls::search_store(self.store(), query, limit)
+        search_calls::search_store(self.store(), query, limit, |id, pages| {
+            let app = self.clone();
+            async move { crate::commands::live_text_of(&app, id, pages).await }
+        })
     }
 
     fn open_link(&self, url: &str) -> bool {

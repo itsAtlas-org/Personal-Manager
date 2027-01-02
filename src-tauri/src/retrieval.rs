@@ -372,9 +372,9 @@ pub struct Filters {
     /// chunked copy would duplicate on-screen context. `None` for a non-chat caller or an un-indexed chat.
     pub exclude_chat: Option<(i64, i64)>,
     /// Only what a mod (or the MCP server) may be shown: no chat, no archived document, and no
-    /// index-only document that has no summary to show (its stored body is a placeholder). Applied
-    /// to BOTH branches before the pool is cut, over the scoped pool width, so the results backfill
-    /// past what is filtered instead of coming back short. Off for every existing caller.
+    /// index-only document that has neither a summary nor a kept text to show (its stored body is a
+    /// placeholder). Applied to BOTH branches before the pool is cut, over the scoped pool width, so
+    /// the results backfill past what is filtered instead of coming back short. Off for every existing caller.
     pub mod_visible: bool,
     /// Leave out these very questions, asked before in another chat ([`echo_chunk_ids`]). Set for an
     /// answer, where one takes the place of a document and scores best of all for repeating the words.
@@ -962,7 +962,7 @@ fn in_window_chat_chunk_ids(
 /// (the user's conversations), a chunk of an archived document (`documents.importance = 'archive'`,
 /// the shelf the mods API's own `documents.list` leaves out), and a chunk of an index-only document
 /// with no stored summary (its chunk text is a placeholder, and [`load_chunks`] would show only
-/// that). Asked of the candidates the two branches returned, not of the whole store, so the work is
+/// that) and no text kept either (`kept_text`), which [`crate::connector_text`] would show. Asked of the candidates the two branches returned, not of the whole store, so the work is
 /// bounded by the pool width however many chats the user has.
 fn mod_hidden_chunk_ids(
     conn: &Connection,
@@ -970,6 +970,8 @@ fn mod_hidden_chunk_ids(
 ) -> Result<std::collections::HashSet<i64>> {
     let mut stmt = conn.prepare_cached(
         "SELECT d.source_type, d.importance IS 'archive', NULLIF(d.stored_summary, '') IS NULL \
+                AND NOT EXISTS (SELECT 1 FROM document_texts t \
+                                WHERE t.document_id = d.id AND t.text IS NOT NULL) \
          FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = ?1",
     )?;
     let mut hidden = std::collections::HashSet::new();
