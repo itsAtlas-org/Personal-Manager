@@ -8,13 +8,12 @@
 
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  addPreference,
+  askAboutFocusLine,
   askAboutPm,
   changeFromFocus,
   devModeState,
   noteAsked,
   pickFocusChange,
-  resolveFlag,
   routeFocusInput,
   setWebSearchAuto,
   wordsToLookUp,
@@ -23,10 +22,9 @@ import { useTalkOn } from "../lib/dictation/on";
 import { answers as talked, ask, startLookup, useFocusTalk, withOurDates } from "../lib/focusTalk";
 import { useFocusReplies, type FocusReplies } from "../lib/focusPrefs";
 import type { AskedStep, AssistantProposed, FocusOrdered, FocusRoute } from "../lib/types";
-import { formatDateOnly } from "../lib/format";
 import { announceWebSearchChanged } from "../lib/webSearch";
 import { useTheme } from "../theme";
-import { AssistantAsk } from "./assistant/AssistantAsk";
+import { ChangePrompt } from "./assistant/ChangePrompt";
 import { ConfirmRow } from "./ConfirmRow";
 import { FocusAnswer } from "./FocusAnswer";
 import { TalkButton } from "./talk/TalkButton";
@@ -34,7 +32,7 @@ import type { TalkBarHandle } from "./talk/TalkBar";
 import type { AskedOfCalendar } from "./FocusEvent";
 import type { CalendarAsk } from "../lib/calendarAsk";
 import { Button, Input, Textarea } from "./ui";
-import { say, sayCount, sayWith } from "../kit/lib/words";
+import { say, sayCount } from "../kit/lib/words";
 
 /** A line that fits several things, to pick from. */
 type Which = {
@@ -43,7 +41,12 @@ type Which = {
   options: Extract<FocusOrdered, { result: "which" }>["options"];
 };
 /** Changes that wait for a yes, or were made and can be undone here. */
-type Changes = { kind: "changes"; proposed: AssistantProposed };
+type Changes = {
+  kind: "changes";
+  proposed: AssistantProposed;
+  /** They are about a reminder, which the briefing names. */
+  reminder: boolean;
+};
 /** What a line asks of the calendar, shown before the Calendar tab does it. */
 type OfCalendar = { kind: "calendar"; asked: AskedOfCalendar; said: string };
 
@@ -56,7 +59,7 @@ interface Draft {
   text: string;
   /** What PM asks before it goes on. "words": what the assistant would search for, to be read first. */
   pending:
-    | FocusRoute
+    | Extract<FocusRoute, { kind: "choose" }>
     | { kind: "words"; text: string; words: string }
     | Which
     | Changes
@@ -103,9 +106,8 @@ async function answer(line: string, aloud: boolean, send?: Parameters<typeof ask
 }
 
 /** The polymorphic focus box (board card 9, decisions 6–7). One typed line is classified by a
- *  background router and placed: mark a visible flag done (a deliberate user assertion — confirmed here
- *  before it commits, so nothing is ever crossed off without a vouch), capture a durable preference,
- *  ask a question, or edit a project. No pre-scoping click — natural language picks the target from the
+ *  background router and placed: mark a visible flag done or remember how the person likes things (shown here as
+ *  the change it is, #1713, before anything is stored), ask a question, or edit a project. No pre-scoping click — natural language picks the target from the
  *  visible flag set.
  *
  *  A question goes to a fresh chat. With the assistant on (#1446) one about the user's own things is
@@ -114,12 +116,12 @@ async function answer(line: string, aloud: boolean, send?: Parameters<typeof ask
  *  The chat looks it up while the box is free again, and its answer comes back under it. What the assistant
  *  writes for a search is always read first.
  *
- *  With the assistant on, a line that asks for a change gets it shown under the box, with Yes, Edit and No,
- *  and Undo after. Where it fits several things the person picks one.
+ *  With the assistant on, a line that asks for any other change gets it shown in the same way, with Yes, Edit and
+ *  No, and Undo after. Where it fits several things the person picks one.
  *
  *  A line about PM itself (#1478) is answered under the box too, from what the page knows of PM.
  *
- *  With the Voice mod and the assistant on, the box has a Talk button. What is said then goes the way of a
+ *  With the Voice mod and the assistant on, the box has an icon for a live talk. What is said then goes the way of a
  *  typed line, and what comes of it is read out (lib/talk/controller.ts).
  *
  *  `onAsk` and `onOpenProject` may say how it went: the box waits for a promise, keeps the line when it
@@ -212,7 +214,11 @@ export function FocusBox({
       const route = await routeFocusInput(line);
       switch (route.kind) {
         case "resolve":
+          show(line, await askAboutFocusLine(line, null, route.flag_id), true);
+          break;
         case "prefer":
+          show(line, await askAboutFocusLine(line, route.draft, null));
+          break;
         case "choose":
           set({ pending: route }); // stage it — the strip below goes on with it
           break;
@@ -279,14 +285,14 @@ export function FocusBox({
   }
 
   /** What came of a line that asks for a change. The line stays where nothing did. */
-  function show(line: string, ordered: FocusOrdered) {
+  function show(line: string, ordered: FocusOrdered, reminder = false) {
     switch (ordered.result) {
       case "proposed": {
         const { proposed } = ordered;
         const left = proposed.dropped;
         set({
           text: without(),
-          pending: { kind: "changes", proposed },
+          pending: { kind: "changes", proposed, reminder },
           note:
             left > 0
               ? sayCount(
@@ -322,21 +328,6 @@ export function FocusBox({
     tell("no");
     set({ pending: null });
   };
-
-  const confirmPending = () =>
-    run(async () => {
-      tell("yes");
-      if (pending?.kind === "resolve") {
-        await resolveFlag(pending.flag_id);
-        set({ note: say("Marked done: {label}", { label: pending.label }) });
-        onResolved(); // regenerate the briefing so the resolved flag drops out of it
-      } else if (pending?.kind === "prefer") {
-        const { scope, entity_id, condition, value, ends_on } = pending.draft;
-        await addPreference(scope, entity_id, condition, value, ends_on);
-        set({ note: say("Saved — PM will keep that in mind.") });
-      }
-      set({ pending: null, text: without() });
-    });
 
   const askInChat = (line: string) =>
     run(async () => {
@@ -426,99 +417,6 @@ export function FocusBox({
         </Suspense>
       )}
 
-      {pending?.kind === "resolve" && (
-        <ConfirmRow
-          prompt={
-            <>
-              {sayWith("Mark <span>{label}</span> as done?", {
-                span: (c) => <span className="font-medium text-ink2">{c}</span>,
-                label: pending.label,
-              })}
-            </>
-          }
-          yes={{ label: say("Mark done") }}
-          onYes={() => void confirmPending()}
-          onNo={refuse}
-          busy={busy}
-          compact={compact}
-        />
-      )}
-      {pending?.kind === "prefer" && (
-        <ConfirmRow
-          prompt={
-            <>
-              {pending.draft.project_name
-                ? pending.draft.condition
-                  ? pending.draft.ends_on
-                    ? sayWith(
-                        "Remember: <span>“{value}”</span> · for {projectName} · when {condition} · until {endsOn}",
-                        {
-                          span: (c) => <span className="font-medium text-ink2">{c}</span>,
-                          value: pending.draft.value,
-                          projectName: pending.draft.project_name,
-                          condition: pending.draft.condition,
-                          endsOn: formatDateOnly(pending.draft.ends_on),
-                        },
-                      )
-                    : sayWith(
-                        "Remember: <span>“{value}”</span> · for {projectName} · when {condition}",
-                        {
-                          span: (c) => <span className="font-medium text-ink2">{c}</span>,
-                          value: pending.draft.value,
-                          projectName: pending.draft.project_name,
-                          condition: pending.draft.condition,
-                        },
-                      )
-                  : pending.draft.ends_on
-                    ? sayWith(
-                        "Remember: <span>“{value}”</span> · for {projectName} · until {endsOn}",
-                        {
-                          span: (c) => <span className="font-medium text-ink2">{c}</span>,
-                          value: pending.draft.value,
-                          projectName: pending.draft.project_name,
-                          endsOn: formatDateOnly(pending.draft.ends_on),
-                        },
-                      )
-                    : sayWith("Remember: <span>“{value}”</span> · for {projectName}", {
-                        span: (c) => <span className="font-medium text-ink2">{c}</span>,
-                        value: pending.draft.value,
-                        projectName: pending.draft.project_name,
-                      })
-                : pending.draft.condition
-                  ? pending.draft.ends_on
-                    ? sayWith(
-                        "Remember: <span>“{value}”</span> · when {condition} · until {endsOn}",
-                        {
-                          span: (c) => <span className="font-medium text-ink2">{c}</span>,
-                          value: pending.draft.value,
-                          condition: pending.draft.condition,
-                          endsOn: formatDateOnly(pending.draft.ends_on),
-                        },
-                      )
-                    : sayWith("Remember: <span>“{value}”</span> · when {condition}", {
-                        span: (c) => <span className="font-medium text-ink2">{c}</span>,
-                        value: pending.draft.value,
-                        condition: pending.draft.condition,
-                      })
-                  : pending.draft.ends_on
-                    ? sayWith("Remember: <span>“{value}”</span> · until {endsOn}", {
-                        span: (c) => <span className="font-medium text-ink2">{c}</span>,
-                        value: pending.draft.value,
-                        endsOn: formatDateOnly(pending.draft.ends_on),
-                      })
-                    : sayWith("Remember: <span>“{value}”</span>", {
-                        span: (c) => <span className="font-medium text-ink2">{c}</span>,
-                        value: pending.draft.value,
-                      })}
-            </>
-          }
-          yes={{ label: say("Save") }}
-          onYes={() => void confirmPending()}
-          onNo={refuse}
-          busy={busy}
-          compact={compact}
-        />
-      )}
       {pending?.kind === "which" && (
         <div
           className="mt-2 text-sm text-ink3"
@@ -552,13 +450,20 @@ export function FocusBox({
         </div>
       )}
       {pending?.kind === "changes" && (
-        <AssistantAsk
-          key={pending.proposed.entries[0].batch}
-          proposed={pending.proposed}
-          onNow={(proposed) => set({ pending: { kind: "changes", proposed } })}
-          onDone={() => set({ pending: null, note: null })}
-          spoken={talking}
-        />
+        <div className="mt-2">
+          <ChangePrompt
+            key={pending.proposed.entries[0].batch}
+            proposed={pending.proposed}
+            onNow={(proposed) => {
+              // The briefing is written again without the reminder that is done, or with it once more.
+              const done = (of: AssistantProposed) => of.entries.some((e) => e.state === "applied");
+              if (pending.reminder && done(proposed) !== done(pending.proposed)) onResolved();
+              set({ pending: { ...pending, proposed } });
+            }}
+            onDone={() => set({ pending: null, note: null })}
+            spoken={talking}
+          />
+        </div>
       )}
       {pending?.kind === "calendar" && (
         <Suspense fallback={<span data-busy="" hidden />}>

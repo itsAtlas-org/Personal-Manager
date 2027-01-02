@@ -18,7 +18,7 @@ fn store() -> (Connection, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let conn = crate::db::open(&dir.path().join("pm.sqlite"), KEY).unwrap();
     crate::mail::store::link_gmail(&conn, "mia@example.org", false, false).unwrap();
-    crate::mail::store::link_outlook(&conn, "mia@work.example", false).unwrap();
+    crate::mail::store::link_outlook(&conn, "mia@work.example", false, false).unwrap();
     conn.execute_batch(
         "INSERT INTO mail_folders(id, source_id, path, name, role) VALUES \
              (1, 'gmail:mia@example.org', 'INBOX', 'Inbox', 'inbox'), \

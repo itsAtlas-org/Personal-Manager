@@ -11,6 +11,7 @@ use tauri::AppHandle;
 
 use crate::error::{Error, Result};
 use crate::file_reading::How;
+use crate::readers::ReadText;
 use crate::{drive, onedrive, AppState};
 
 /// The places of cloud files in `document_locations l`.
@@ -23,6 +24,16 @@ pub(super) fn account_id_of(conn: &Connection, source_id: &str) -> Result<Option
         return Ok(Some(onedrive::account_id(&email)));
     }
     Ok(drive::account_for_source(conn, source_id)?.map(|email| drive::account_id(&email)))
+}
+
+/// Every connected account that reaches a place.
+pub fn reached_by(conn: &Connection, source_id: &str) -> Result<Vec<String>> {
+    if let Some(email) = onedrive::account_of(source_id) {
+        let mut all = onedrive::list_accounts(conn)?;
+        all.retain(|account| account.email == email);
+        return Ok(all.into_iter().map(|account| account.id).collect());
+    }
+    drive::accounts_reaching(conn, source_id)
 }
 
 /// Whether other people's files are what this place is among.
@@ -97,7 +108,12 @@ impl Source {
     }
 
     /// The text PM indexes of a file.
-    pub async fn text(&self, state: &AppState, file: &Remote, how: &How) -> Result<Option<String>> {
+    pub async fn text(
+        &self,
+        state: &AppState,
+        file: &Remote,
+        how: &How,
+    ) -> Result<Option<ReadText>> {
         match (self, file) {
             (Self::Google(key), Remote::Google(file)) => {
                 drive::fetch_body(state, key, file, how).await

@@ -15,6 +15,7 @@ const ipc = vi.hoisted(() => ({
   confirmWipeIdentity: vi.fn(),
   destroyBriefingWindow: vi.fn(async () => {}),
   destroyCalendarWindow: vi.fn(async () => {}),
+  closeMoodQuestion: vi.fn(async () => {}),
   destroyMeetingPill: vi.fn(async () => {}),
   launchUninstaller: vi.fn(async () => {}),
   listOldVaults: vi.fn(async (): Promise<SizedVault[]> => []),

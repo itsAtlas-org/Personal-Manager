@@ -749,11 +749,9 @@ pub fn put_back(conn: &Connection, id: i64, was: &StoredMilestone) -> Result<()>
 ///
 /// Returns the milestone's stable id — the same value on every later call for that external row.
 ///
-/// No caller yet: the first is the Tracked Spreadsheet & Database Sync card this one unblocks. It
-/// ships now, with the columns and the index, because the invariant is only cheap to guarantee
-/// while there is still nothing writing external milestones — the same reason `Source::LocalPath`
-/// is a forward seam in `registry.rs`. Exercised by the tests below.
-#[allow(dead_code)]
+/// Everything but a `status` of `None` is written as given, so a caller that follows a list hands back what
+/// the person changed in PM where the list didn't change (`tracked::take`, the one caller). Inside the
+/// caller's transaction, like [`add_in`], with the row that says which milestone it is. Refused outside one.
 pub fn upsert_external(
     conn: &Connection,
     project: &str,
@@ -770,12 +768,12 @@ pub fn upsert_external(
     let due_date = clean(due_date);
     let state = status.map(state_for_status);
 
-    let tx = conn.unchecked_transaction()?;
+    crate::tasks::require_transaction(conn)?;
     // The project exists the way a filed one does (row, entity, registry tag), so the pickers offer it.
-    crate::projects::ensure_named(&tx, project)?;
+    crate::projects::ensure_named(conn, project)?;
     // The `ON CONFLICT` target repeats the partial index's own predicate — SQLite requires the two
     // to match before it will use a partial index to resolve an upsert.
-    tx.execute(
+    conn.execute(
         "INSERT INTO project_milestones \
              (project_name, label, due_date, source_type, external_id, status, state, sort_order) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, \
@@ -797,13 +795,40 @@ pub fn upsert_external(
              updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
         params![project, label, due_date, source_type, external_id, status, state],
     )?;
-    let id: i64 = tx.query_row(
-        "SELECT id FROM project_milestones WHERE source_type = ?1 AND external_id = ?2",
-        params![source_type, external_id],
-        |r| r.get(0),
+    external(conn, source_type, external_id)?
+        .ok_or_else(|| Error::Other("the milestone wasn't written".into()))
+}
+
+/// The milestone of an external row, while there is one: the person can remove it in PM.
+pub fn external(conn: &Connection, source_type: &str, external_id: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM project_milestones WHERE source_type = ?1 AND external_id = ?2",
+            params![source_type, external_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Put an external row's milestone in another project, which has its row in `projects` already.
+pub fn set_project(conn: &Connection, id: i64, project: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE project_milestones SET project_name = ?2, \
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
+        params![id, project],
     )?;
-    tx.commit()?;
-    Ok(id)
+    Ok(())
+}
+
+/// Make an external row's milestone the person's own: it stays as it is, and nothing outside PM changes it
+/// any more.
+pub fn let_go_of_external(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE project_milestones SET source_type = NULL, external_id = NULL, \
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
+        params![id],
+    )?;
+    Ok(())
 }
 
 /// Delete a milestone by id.
@@ -884,6 +909,30 @@ pub fn set_primary_deadline(conn: &Connection, project: &str, deadline: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`super::upsert_external`] in a transaction of its own.
+    fn upsert_external(
+        conn: &Connection,
+        project: &str,
+        source_type: &str,
+        external_id: &str,
+        label: &str,
+        due_date: Option<String>,
+        status: Option<&str>,
+    ) -> Result<i64> {
+        let tx = conn.unchecked_transaction()?;
+        let id = super::upsert_external(
+            &tx,
+            project,
+            source_type,
+            external_id,
+            label,
+            due_date,
+            status,
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
 
     fn ms(id: i64, due: Option<&str>, met: bool) -> Milestone {
         Milestone {

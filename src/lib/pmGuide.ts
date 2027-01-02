@@ -133,10 +133,13 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["meetings-", "tab/meetings"],
   // In the meeting's document, which is there without the Meetings mod too.
   ["meeting-names", "tab/documents"],
+  ["track-rows", "tab/documents"],
   ["mail-", "tab/mail"],
+  ["mood-", "tab/moods"],
   ["zone-travel", "tab/calendar"],
   ["focus-", "tab/focus"],
   ["event-reminders", "tab/focus"],
+  ["adds-up", "tab/focus"],
   ["project-", "tab/focus"],
   ["task-", "tab/focus"],
   ["dev-", "tab/dev"],
@@ -218,12 +221,14 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
 
   ["settings-voice-by", "settings/voice/sec-voice-by"],
   ["settings-voice-key", "settings/voice/sec-voice-by"],
+  ["settings-voice-own", "settings/voice/sec-voice-own"],
   ["settings-voice-tidy", "settings/voice/sec-voice-tidy"],
   ["settings-voice-aloud", "settings/voice/sec-voice-aloud"],
   ["settings-voice-model", "settings/voice/sec-voice-by"],
   ["settings-voice-try", "settings/voice/sec-voice-by"],
 
   ["settings-connected-apps", "settings/apps"],
+  ["settings-safety", "settings/data/sec-data-safety"],
   ["settings-app-lock", "settings/data/sec-data-applock"],
   ["settings-data", "settings/data/sec-data-data"],
   ["settings-vault", "settings/data/sec-data-data"],

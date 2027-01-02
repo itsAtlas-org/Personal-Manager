@@ -17,6 +17,16 @@ const ipc = vi.hoisted(() => ({
   setDocumentMetadata: vi.fn(),
   sidecarStatus: vi.fn(),
   ensureSidecar: vi.fn(),
+  joinDocumentText: vi.fn(),
+  followOriginal: vi.fn(),
+  onDocumentEdit: vi.fn(),
+  documentEditPolicy: vi.fn(),
+  lookBeforeTurning: vi.fn(),
+  turnIntoDocument: vi.fn(),
+  leaveAsFile: vi.fn(),
+  openConnectedDocument: vi.fn(),
+  saveConnectedDocument: vi.fn(),
+  allowConnectedEditing: vi.fn(),
 }));
 vi.mock("../ipc", () => ipc);
 
@@ -32,6 +42,10 @@ import {
   editDocument,
   editorShown,
   newDocument,
+  allowEditing,
+  stayFile,
+  turnDocument,
+  turnNow,
 } from "./shown";
 
 const row = (over: Partial<Document> = {}) =>
@@ -739,5 +753,199 @@ describe("the lists that show documents", () => {
     const list = [row({ id: 1 }), row({ id: 2 })];
     expect(withWritten(list, row({ id: 3 })).map((d) => d.id)).toEqual([3, 1, 2]);
     expect(withWritten(list, row({ id: 2, title: "New" }))[1].title).toBe("New");
+  });
+});
+
+describe("a document with an original in Google Drive", () => {
+  const came = (text: string, saved = text) => ({ text, saved, base_hash: "h9" });
+
+  it("takes over what changed there, beside what is being typed", async () => {
+    const s = DocumentSession.of(edit({ body: "One\n\nTwo" }), "");
+    type(s, "Oh. ");
+    ipc.joinDocumentText.mockResolvedValue(came("Oh. One\n\nTwo there", "One\n\nTwo there"));
+    expect(await s.catchUp()).toBe(true);
+    expect(ipc.joinDocumentText).toHaveBeenCalledWith(7, "One\n\nTwo", "Oh. One\n\nTwo");
+    expect(s.text()).toBe("Oh. One\n\nTwo there");
+    expect(s.dirty()).toBe(true);
+    ipc.saveDocumentText.mockResolvedValue(saved());
+    await s.save();
+    expect(ipc.saveDocumentText).toHaveBeenLastCalledWith(7, "h9", "Oh. One\n\nTwo there");
+  });
+
+  it("has nothing to save when nothing was typed", async () => {
+    const s = DocumentSession.of(edit(), "");
+    ipc.joinDocumentText.mockResolvedValue(came("Hello there\n\n* one"));
+    await s.catchUp();
+    expect(s.text()).toBe("Hello there\n\n* one");
+    expect(s.dirty()).toBe(false);
+  });
+
+  it("does the same in the Markdown", async () => {
+    const s = DocumentSession.of(edit(), "");
+    s.showMarkdown(true);
+    ipc.joinDocumentText.mockResolvedValue(came("Hello there\n\n* one"));
+    await s.catchUp();
+    expect([s.plain, s.rich, s.dirty()]).toEqual(["Hello there\n\n* one", null, false]);
+    s.showMarkdown(false);
+    expect(s.text()).toBe("Hello there\n\n* one");
+  });
+
+  it("asks again when somebody typed while it was asked", async () => {
+    const s = DocumentSession.of(edit({ body: "One" }), "");
+    const first = held<unknown>();
+    ipc.joinDocumentText.mockReturnValueOnce(first.promise);
+    ipc.joinDocumentText.mockResolvedValueOnce(came("Oh. One there", "One there"));
+    const done = s.catchUp();
+    type(s, "Oh. ");
+    first.give(came("One there"));
+    await done;
+    expect(s.text()).toBe("Oh. One there");
+  });
+
+  it("leaves the page alone when PM has the same text already", async () => {
+    const s = DocumentSession.of(edit(), "");
+    const page = s.rich!.state;
+    ipc.joinDocumentText.mockResolvedValue({ ...came("Hello\n\n* one"), base_hash: "h1" });
+    expect(await s.catchUp()).toBe(false);
+    expect(s.rich!.state).toBe(page);
+  });
+
+  it("saves on top of it when the save was made on the text before", async () => {
+    const s = DocumentSession.of(edit({ body: "One\n\nTwo" }), "");
+    type(s, "Oh. ");
+    ipc.saveDocumentText.mockResolvedValueOnce({
+      status: "refused",
+      because: "stale",
+      message: "No",
+    });
+    ipc.saveDocumentText.mockResolvedValueOnce(saved());
+    ipc.joinDocumentText.mockResolvedValue(came("Oh. One\n\nTwo there", "One\n\nTwo there"));
+    await s.save();
+    expect(ipc.saveDocumentText).toHaveBeenLastCalledWith(7, "h9", "Oh. One\n\nTwo there");
+    expect([s.landed, s.notice?.kind]).toEqual([true, "saved"]);
+  });
+
+  it("still says it when another document was changed under the editor", async () => {
+    const s = DocumentSession.of(edit(), "");
+    type(s, "Oh. ");
+    ipc.saveDocumentText.mockResolvedValue({ status: "refused", because: "stale", message: "No" });
+    ipc.joinDocumentText.mockResolvedValue(null);
+    await s.save();
+    expect(ipc.saveDocumentText).toHaveBeenCalledTimes(1);
+    expect(s.notice).toEqual({ kind: "refused", because: "stale", text: "No" });
+  });
+
+  it("takes over after a save what came during it", async () => {
+    const s = DocumentSession.of(edit(), "");
+    type(s, "Oh. ");
+    const save = held<DocumentWrite>();
+    ipc.saveDocumentText.mockReturnValue(save.promise);
+    const done = s.save();
+    expect(await s.catchUp()).toBe(false);
+    expect(ipc.joinDocumentText).not.toHaveBeenCalled();
+    ipc.joinDocumentText.mockResolvedValue(came("Oh. Hello you\n\n* one"));
+    save.give(saved());
+    await done;
+    await vi.waitFor(() => expect(s.text()).toBe("Oh. Hello you\n\n* one"));
+  });
+});
+
+describe("turning a file into a document", () => {
+  const file = row({ source_type: "index_only", source_id: "gdrive:a@example.org:F1" });
+  const own = row({ source_type: "vault", source_id: "gdrive:a@example.org:F1" });
+  const policy = (over = {}) => ({
+    mode: "in_place",
+    reason: "",
+    elsewhere: { kind: "google_doc", home: "google_drive", allowed: true, turns: false, ...over },
+  });
+  const page = { blocks: [{ t: "p", k: 1, r: [{ x: "Hello" }] }], pictures: [] };
+  beforeEach(() => {
+    ipc.documentEditPolicy.mockResolvedValue(policy());
+    ipc.lookBeforeTurning.mockResolvedValue({ status: "looked", home: "google_drive", holds: {} });
+    ipc.turnIntoDocument.mockResolvedValue({ status: "done", document: own });
+    ipc.documentEditText.mockResolvedValue(edit());
+    ipc.followOriginal.mockResolvedValue(undefined);
+    ipc.leaveAsFile.mockResolvedValue(undefined);
+    ipc.onDocumentEdit.mockResolvedValue(() => {});
+    ipc.openConnectedDocument.mockResolvedValue({
+      status: "open",
+      title: "Notes",
+      policy: policy(),
+      kind: "google_doc",
+      mark: "m",
+      body: null,
+      page,
+    });
+  });
+  const state = () => editorShown().state;
+
+  it("asks with what stays behind, and closes again for the reader", async () => {
+    const holds = { comments: 2 };
+    ipc.lookBeforeTurning.mockResolvedValue({ status: "looked", home: "google_drive", holds });
+    await turnDocument(file, "reader");
+    expect(editorShown()).toMatchObject({ state: "turning", holds, from: "reader" });
+    expect(ipc.turnIntoDocument).not.toHaveBeenCalled();
+    const heard: number[] = [];
+    const stop = onDocumentWritten((doc) => heard.push(doc.id));
+    await turnNow();
+    stop();
+    expect([state(), heard]).toEqual(["closed", [7]]);
+  });
+
+  it("goes on in the editor with the new document when it was pressed there", async () => {
+    await turnDocument(file, "editor");
+    await turnNow();
+    const shown = editorShown();
+    expect(shown.state === "open" && shown.session.holdsPictures).toBe(true);
+    expect(ipc.followOriginal).toHaveBeenCalledWith(7);
+  });
+
+  it("is asked for the permission first", async () => {
+    ipc.documentEditPolicy.mockResolvedValue(policy({ allowed: false }));
+    ipc.allowConnectedEditing.mockResolvedValue(policy());
+    await turnDocument(file, "reader");
+    expect(state()).toBe("asking");
+    await allowEditing();
+    expect(state()).toBe("turning");
+  });
+
+  it("happens by itself at the first Edit, when the account is set so and nothing is lost", async () => {
+    ipc.documentEditPolicy.mockResolvedValue(policy({ turns: true }));
+    await editDocument(file);
+    expect(ipc.turnIntoDocument).toHaveBeenCalledWith(7);
+    expect(ipc.openConnectedDocument).not.toHaveBeenCalled();
+    expect(state()).toBe("open");
+  });
+
+  it("asks at the first Edit when something is, and not again after a no", async () => {
+    ipc.documentEditPolicy.mockResolvedValue(policy({ turns: true }));
+    const holds = { suggestions: 1 };
+    ipc.lookBeforeTurning.mockResolvedValue({ status: "looked", home: "google_drive", holds });
+    await editDocument(file);
+    expect(state()).toBe("turning");
+    await stayFile();
+    expect(ipc.leaveAsFile).toHaveBeenCalledWith(7);
+    expect(ipc.turnIntoDocument).not.toHaveBeenCalled();
+    const shown = editorShown();
+    expect(shown.state === "open" && shown.session.elsewhere).toBe(true);
+  });
+
+  it("leaves the file one, and edits it, when PM can't look through it now", async () => {
+    ipc.documentEditPolicy.mockResolvedValue(policy({ turns: true }));
+    ipc.lookBeforeTurning.mockRejectedValue("offline");
+    await editDocument(file);
+    const shown = editorShown();
+    expect(shown.state === "open" && shown.session.elsewhere).toBe(true);
+  });
+
+  it("says why not", async () => {
+    await turnDocument(file, "reader");
+    ipc.turnIntoDocument.mockResolvedValue({
+      status: "refused",
+      because: "not_editable",
+      message: "An edit waits.",
+    });
+    await turnNow();
+    expect(editorShown()).toMatchObject({ state: "failed", message: "An edit waits." });
   });
 });

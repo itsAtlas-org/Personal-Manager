@@ -46,6 +46,10 @@ pub const BACKUP_RETENTION_KEY: &str = "backup_retention_n";
 /// run that [`Clock`] doesn't let move it.
 pub const LAST_BACKUP_AT_KEY: &str = "last_backup_at";
 
+/// When a backup was last saved as a file by hand. Only the safety check goes by it: where that file went,
+/// and whether it is still there, nobody knows, so no automatic backup waits because of it.
+pub const SAVED_BACKUP_AT_KEY: &str = "last_backup_saved_at";
+
 /// The PER-DESTINATION last-success stamp key (F-22). The shared [`LAST_BACKUP_AT_KEY`] advances when
 /// *any* destination succeeds, which masks a second destination that persistently fails — so each also
 /// records its own last success under `last_backup_at:<kind>` (see [`BackupDestination::kind`]). Reading

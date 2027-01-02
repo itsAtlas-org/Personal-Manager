@@ -61,6 +61,8 @@ const ANTHROPIC_KEY: &str = "anthropic_api_key";
 const BRAVE_SEARCH_KEY: &str = "brave_search_api_key";
 /// The person's own ElevenLabs key (#1268), for turning speech into words. No model provider's either.
 const ELEVENLABS_KEY: &str = "elevenlabs_api_key";
+/// The key of the file that holds the user's voice (`crate::voice_profile`), a new one each time PM learns it.
+const VOICE_PROFILE_KEY: &str = "voice_profile_key";
 /// Optional bearer token for a user-configured local OpenAI-compatible endpoint (#297). Most
 /// loopback servers need none; a remote (LAN / Tailscale) one may. Kept in the keychain like every
 /// other credential — never handed to the webview, never in settings.
@@ -569,17 +571,14 @@ impl SecretCache {
                     .into(),
             ));
         }
-        let mut bytes = Zeroizing::new([0u8; 32]);
-        getrandom::fill(bytes.as_mut_slice())
-            .map_err(|e| Error::Other(format!("rng failure: {e}")))?;
-        let key = Zeroizing::new(hex::encode(*bytes));
-        self.set(name, &key)?;
+        let key = random_key()?;
+        self.set(name, key.expose())?;
         // No read-back race guard here, deliberately. The one that used to sit at this spot re-read
         // the key hoping to spot one another launch had stored, but `set` populates the cache before
         // it touches the keychain, so the re-read was always a cache hit and could never observe another
         // process — it read as defence-in-depth while being a no-op. The cache's lock keeps two threads
         // from each making a key, and the single-instance plugin in `lib.rs` keeps two processes from it.
-        Ok(Secret::from(key))
+        Ok(key)
     }
 
     /// The registry's parsed contents; an unreadable or absent registry reads as empty, never an
@@ -630,6 +629,20 @@ impl SecretCache {
             .map_err(|e| Error::Other(format!("could not encode the saved vault keys: {e}")))?;
         self.set(VAULT_KEY_IDS, &json)?;
         self.set(&vault_key_entry(id), key)
+    }
+
+    /// Keep `key` for the vault `vault_id` under a number, unless it is kept for it already.
+    fn keep_beside(&mut self, vault_id: &str, key: &str) -> Result<()> {
+        let is_kept = |kept: &Secret| kept.expose() == key;
+        if self.kept_keys(vault_id).iter().any(is_kept) {
+            return Ok(());
+        }
+        let ids = self.vault_ids_for_sure()?;
+        let mut free = (1u32..).map(|n| kept_id(vault_id, &n.to_string()));
+        match free.find(|id| !ids.contains(id)) {
+            Some(id) => self.keep_under(&id, key),
+            None => Ok(()),
+        }
     }
 
     /// The keys that were kept for folders the vault `vault_id` was put in.
@@ -837,6 +850,20 @@ pub fn set_elevenlabs_key(value: &str) -> Result<()> {
 /// Forget the ElevenLabs key: an error, never a quiet `Ok`, when PM can't tell it is gone (as for OpenAI).
 pub fn clear_elevenlabs_key() -> Result<()> {
     cache().delete_known(ELEVENLABS_KEY, BUNDLED)
+}
+
+/// What opens the user's voice. Without it that is gone for good.
+pub fn get_voice_profile_key() -> Result<Option<Secret>> {
+    Ok(present(get(VOICE_PROFILE_KEY)?))
+}
+
+pub fn set_voice_profile_key(value: &str) -> Result<()> {
+    set(VOICE_PROFILE_KEY, value)
+}
+
+/// An error, never a quiet `Ok`, when PM can't tell that it is gone.
+pub fn clear_voice_profile_key() -> Result<()> {
+    cache().delete_known(VOICE_PROFILE_KEY, BUNDLED)
 }
 
 /// The bearer token for a user-configured local endpoint, if one was set. A blank stored value reads
@@ -1091,6 +1118,23 @@ pub fn clear_icloud_secret_for(key: &str) -> Result<()> {
     delete(key)
 }
 
+// --- the person's other devices ----------------------------------------------------------------
+/// The key that proves to one linked device that this is the one it was linked with
+/// (`<prefix><link id>`, `linked::keep`). One for each link, and never the vault's own.
+pub const LINK_KEY_PREFIX: &str = "link_key::";
+
+pub fn get_link_key(link: &str) -> Result<Option<Secret>> {
+    Ok(get(&format!("{LINK_KEY_PREFIX}{link}"))?.map(Secret::from))
+}
+
+pub fn set_link_key(link: &str, value: &str) -> Result<()> {
+    set(&format!("{LINK_KEY_PREFIX}{link}"), value)
+}
+
+pub fn delete_link_key(link: &str) -> Result<()> {
+    delete(&format!("{LINK_KEY_PREFIX}{link}"))
+}
+
 /// Read the blob with a named mail server's password by its keychain key.
 pub fn get_mail_server_secret_for(key: &str) -> Result<Option<Secret>> {
     Ok(get(key)?.map(Secret::from))
@@ -1157,6 +1201,18 @@ pub fn set_ics_feeds(value: &str) -> Result<()> {
 /// it (as before) and can never be printed to a log or error.
 pub fn get_or_create_db_key() -> Result<Secret> {
     cache().get_or_create_key(DB_KEY)
+}
+
+/// A fresh 256-bit random key, as the database takes it. Saved nowhere.
+pub(crate) fn random_key() -> Result<Secret> {
+    let mut bytes = Zeroizing::new([0u8; 32]);
+    getrandom::fill(bytes.as_mut_slice()).map_err(|e| Error::Other(format!("rng failure: {e}")))?;
+    Ok(Secret::from(Zeroizing::new(hex::encode(*bytes))))
+}
+
+/// Delete this account's device key. The next vault that needs one gets another.
+pub(crate) fn forget_device_key() -> Result<()> {
+    cache().delete_known(DB_KEY, BUNDLED)
 }
 
 // --- Per-profile cache of a shareable vault's derived key (spec §2.2) ---
@@ -1310,16 +1366,76 @@ pub fn go_back_to_vault_key(vault_id: &str, key: &Secret) -> Result<()> {
     let mut cache = cache();
     let there = cache.get_known(&vault_key_entry(vault_id), BUNDLED)?;
     if let Some(other) = there.map(Zeroizing::new) {
-        let is_kept = |kept: &Secret| kept.expose() == other.as_str();
-        if !cache.kept_keys(vault_id).iter().any(is_kept) {
-            let ids = cache.vault_ids_for_sure()?;
-            let free = (1u32..).map(|n| kept_id(vault_id, &n.to_string()));
-            if let Some(id) = free.into_iter().find(|id| !ids.contains(id)) {
-                cache.keep_under(&id, &other)?;
-            }
-        }
+        cache.keep_beside(vault_id, &other)?;
     }
     cache.cache_vault_key(vault_id, key.expose())
+}
+
+/// Keep `key` for another copy of the vault `vault_id` that nothing here knows the place of.
+pub(crate) fn keep_beside(vault_id: &str, key: &Secret) -> Result<()> {
+    cache().keep_beside(vault_id, key.expose())
+}
+
+/// Keep this account's device key for the `folder` that the vault `vault_id` was put in, if there is one and
+/// nothing is kept for that folder yet.
+pub(crate) fn keep_device_key_for(vault_id: &str, folder: &str) -> Result<()> {
+    let id = kept_id(vault_id, folder);
+    let mut cache = cache();
+    if cache.get_known(&vault_key_entry(&id), BUNDLED)?.is_some() {
+        return Ok(());
+    }
+    match cache.get_known(DB_KEY, BUNDLED)?.map(Zeroizing::new) {
+        Some(key) => cache.keep_under(&id, &key),
+        None => Ok(()),
+    }
+}
+
+// --- The key a vault is about to have (`vault::clean_up`) ---
+
+/// What it is kept as until it is the vault's own: like one that was kept for a folder, so that a wipe names
+/// it and a launch tries it ([`kept_vault_keys`]). No folder PM makes has this name.
+const NEXT: &str = "next";
+
+/// Save the key that the vault `vault_id` is about to be put under, and make certain that it is there: it is
+/// the only way into the vault from then on.
+pub(crate) fn set_next_vault_key(vault_id: &str, key: &Secret) -> Result<()> {
+    let id = kept_id(vault_id, NEXT);
+    cache().keep_under(&id, key.expose())?;
+    #[cfg(not(test))]
+    if !is_in_the_keychain(&vault_key_entry(&id), key)? {
+        return Err(Error::Other(
+            "PM couldn't save the new key in your system's keychain, so nothing was changed."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Whether the system gives `value` back for `name`, past what PM remembers of it. Tests have no keychain
+/// that does.
+#[cfg(not(test))]
+fn is_in_the_keychain(name: &str, value: &Secret) -> Result<bool> {
+    let there = if BUNDLED {
+        let raw = kc_get(BUNDLE_KEY)?.map(Zeroizing::new);
+        let mut all = raw.and_then(|raw| decode_bundle(&raw)).unwrap_or_default();
+        all.remove(name)
+    } else {
+        kc_get(name)?.map(Secret::from)
+    };
+    Ok(there.is_some_and(|there| there.expose() == value.expose()))
+}
+
+pub(crate) fn next_vault_key(vault_id: &str) -> Result<Option<Secret>> {
+    let found = cache().get_known(&vault_key_entry(&kept_id(vault_id, NEXT)), BUNDLED)?;
+    Ok(found.map(Secret::from))
+}
+
+pub(crate) fn forget_next_vault_key(vault_id: &str) -> Result<()> {
+    let id = kept_id(vault_id, NEXT);
+    let mut cache = cache();
+    cache.delete_known(&vault_key_entry(&id), BUNDLED)?;
+    cache.remember_vault_id(&id, false);
+    Ok(())
 }
 
 // --- Full keychain teardown ("Remove PM data" → OS keychain, spec §6/§8.7) ---
@@ -1341,6 +1457,7 @@ const FIXED_KEYS: &[&str] = &[
     ANTHROPIC_KEY,
     BRAVE_SEARCH_KEY,
     ELEVENLABS_KEY,
+    VOICE_PROFILE_KEY,
     LOCAL_LLM_ENDPOINT_TOKEN,
     DB_KEY,
     BACKUP_PASSPHRASE,

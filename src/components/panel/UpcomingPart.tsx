@@ -14,7 +14,7 @@ import { followStoredPrefs, hydrateStoredPrefs } from "../../lib/storedPrefs";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import { openTarget, TARGET_PREFIX } from "../../lib/targets";
 import type { AgendaEvent, Calendar } from "../../lib/types";
-import { upcomingRows, useUpcomingOverlays } from "../../lib/upcoming";
+import { upcomingOf, useUpcomingOverlays } from "../../lib/upcoming";
 import type { ModView } from "../../lib/nav";
 import { FocusUpcoming } from "../FocusUpcoming";
 import { Button } from "../ui";
@@ -67,7 +67,7 @@ export function UpcomingPart({ onOpenMod }: { onOpenMod: (view: ModView) => void
 
   if (!read) return null;
   const connect = read.connected ? undefined : () => open("place", "settings/connectors");
-  if (upcomingRows(read.events, overlays.events, overlays.today).length === 0)
+  if (upcomingOf(read.events, overlays).length === 0)
     return (
       <section className="pm-sec">
         <h2 className="pm-h2">{say("Upcoming")}</h2>

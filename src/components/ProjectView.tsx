@@ -46,6 +46,9 @@ import { DeleteDocumentButton, DeleteDocumentDialog } from "./DeleteDocumentDial
 import { ProjectEntriesPanel } from "./ProjectEntries";
 import { ProjectPeoplePanel } from "./ProjectPeople";
 import { WatchDialog } from "./WatchDialog";
+import { TrackDialog } from "./TrackDialog";
+import { TrackedLists } from "./TrackedLists";
+import { rowsByMilestone, trackItem, useTrackedIn, type TrackAsk } from "../lib/tracking";
 import { OldVersionBadge } from "./DocumentVersion";
 import { CollapseTab } from "./CollapseTab";
 import { importanceWord, rankImportance } from "../lib/importance";
@@ -55,7 +58,7 @@ import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
 import { useEntriesInProject } from "../lib/entryFiling";
 import { useWatching, watchItem, type WatchAsk } from "../lib/watching";
-import { useDocumentWrites, withWritten } from "../lib/documentWrites";
+import { useDocumentsLeft, useDocumentWrites, withWritten } from "../lib/documentWrites";
 import { editDocument } from "../lib/docEditor/shown";
 import {
   readMilestoneSort,
@@ -138,6 +141,9 @@ export function ProjectView({
   const watching = useWatching();
   const entries = useEntriesInProject(project);
   const [watchAsk, setWatchAsk] = useState<WatchAsk | null>(null);
+  const tracked = useTrackedIn(project);
+  const trackedRows = useMemo(() => rowsByMilestone(tracked), [tracked]);
+  const [trackAsk, setTrackAsk] = useState<TrackAsk | null>(null);
   // How the Milestones panel is ordered — deadline (soonest first) by default, remembered per device
   // FOR THIS PROJECT. Display-only: the backend sort_order is untouched (governing() reads it).
   //
@@ -359,6 +365,8 @@ export function ProjectView({
     );
   });
 
+  useDocumentsLeft(refreshDocuments);
+
   useEffect(() => {
     // Load this project's documents and milestones. The chat session (App-owned) re-inits itself on
     // the same project change.
@@ -548,6 +556,7 @@ export function ProjectView({
                     // Inside this project, its own page is already the one on screen.
                     openProject: d.project !== project ? onOpenProject : undefined,
                     watch: watchItem(d, watching, setWatchAsk),
+                    track: trackItem(d, setTrackAsk),
                     askDelete: () => setDeleting(d),
                   }),
                   { withFallback: true },
@@ -637,6 +646,7 @@ export function ProjectView({
       {watchAsk && (
         <WatchDialog ask={watchAsk} on={watching?.on ?? false} onClose={() => setWatchAsk(null)} />
       )}
+      {trackAsk && <TrackDialog ask={trackAsk} onClose={() => setTrackAsk(null)} />}
       {deleting && (
         <DeleteDocumentDialog
           doc={deleting}
@@ -687,10 +697,12 @@ export function ProjectView({
           </div>
         )}
       </div>
+      {showMeta && <TrackedLists project={project} lists={tracked} onChanged={refreshMilestones} />}
       <div className="mt-2">
         <MilestoneList
           project={project}
           milestones={displayMilestones}
+          tracked={trackedRows}
           onChanged={() => {
             refreshMilestones();
             // A meeting on a milestone's day isn't listed twice, so this may change with it.
@@ -801,6 +813,7 @@ export function ProjectView({
             <FallbackStrip fallback={chat.fallback} onDismiss={chat.dismissFallback} />
           )}
           <ChatView
+            conversationId={chat.convId}
             messages={chat.messages}
             prompts={chat.prompts}
             confidences={chat.confidences}

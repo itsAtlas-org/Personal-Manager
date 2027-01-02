@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use super::*;
 use crate::speech::cloud::Bill;
 use crate::speech::made_up::{http, once};
+use crate::speech::tone::Tone;
 
 /// Somebody at OpenRouter, the bills that were booked, and whether they are still the user's choice.
 fn ann() -> (Online, Arc<Mutex<Vec<Bill>>>, Arc<AtomicBool>) {
@@ -33,7 +34,9 @@ fn nothing_goes_to_a_company_that_is_no_longer_chosen() {
     let (mut ann, booked, chosen) = ann();
     chosen.store(false, Ordering::SeqCst);
     let (sound, _, mut out) = Out::scripted();
-    let why = ann.say("Your mail from the bank.", &mut out).unwrap_err();
+    let why = ann
+        .say(&["Your mail from the bank.".into()], &mut out)
+        .unwrap_err();
     assert_eq!(
         why.to_string(),
         "PM no longer sends what it says to OpenRouter."
@@ -45,8 +48,40 @@ fn nothing_goes_to_a_company_that_is_no_longer_chosen() {
 fn what_has_no_word_in_it_is_not_sent() {
     let (mut ann, booked, _) = ann();
     let (sound, _, mut out) = Out::scripted();
-    ann.say("…", &mut out).unwrap();
+    ann.say(&["…".into()], &mut out).unwrap();
     assert!(sound().is_empty() && booked.lock().unwrap().is_empty());
+}
+
+/// The tone is written back into the words only for a model that takes it, and nothing else in brackets is
+/// one. A model that doesn't would read both out.
+#[test]
+fn only_a_model_that_takes_a_tone_is_told_one() {
+    let sentence = |text: &str, tone| Sentence {
+        text: text.into(),
+        tone,
+    };
+    let sentences = [
+        sentence("Good morning.", Some(Tone::Warm)),
+        sentence("…", Some(Tone::Calm)),
+        sentence("[laughs] Call the bank is due today.", None),
+    ];
+    let (mut ann, ..) = ann();
+    ann.so_far = "There is [one]. ".into();
+    let (text, before, language) = ann.next(&sentences);
+    assert_eq!(text, "Good morning. [laughs] Call the bank is due today.");
+    assert_eq!(
+        (before.as_str(), language.as_str()),
+        ("There is [one]. ", "en")
+    );
+
+    ann.voice.model = "elevenlabs/eleven-v4-turbo".into();
+    ann.so_far = "There is [one]. ".into();
+    let (text, before, _) = ann.next(&sentences);
+    assert_eq!(
+        text,
+        "[warm] Good morning. (laughs) Call the bank is due today."
+    );
+    assert_eq!(before, "There is (one). ");
 }
 
 async fn coming(body: &str) -> Coming {

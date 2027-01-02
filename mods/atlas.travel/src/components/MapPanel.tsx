@@ -5,10 +5,13 @@
 
 import { useId, useState } from "react";
 import { Button, ConfirmDialog, Select } from "../../../../src/kit";
+import { todayIso } from "../../../../src/kit/lib/dateField";
 import { formatNumber } from "../../../../src/kit/lib/format";
 import { say, sayCount } from "../../../../src/kit/lib/words";
 import { livedIn, type Home } from "../exports/homes";
+import { oftenAt } from "../exports/often";
 import type { Seen } from "../exports/seen";
+import { offerPlaces, PmError } from "../lib/pm";
 import { byContinent, continentName } from "../places/continents";
 import { countries, countryName } from "../places/world";
 import type { Been } from "../trips/been";
@@ -228,7 +231,22 @@ function Kept({
   store: TravelStore;
 }) {
   const [housing, setHousing] = useState(false);
+  const [told, setTold] = useState<string | null>(null);
   const [asked, setAsked] = useState<"spots" | "all" | null>(null);
+  /** PM shows them in a window of its own, and the person ticks there. */
+  const offer = async () => {
+    setTold(null);
+    const places = oftenAt(seen, livedIn(homes, seen, home), todayIso());
+    if (places.length === 0) {
+      setTold(say("Travel hasn't found a place yet where you were often."));
+      return;
+    }
+    try {
+      await offerPlaces(places);
+    } catch (error) {
+      setTold(error instanceof PmError ? error.message : say("PM didn't answer."));
+    }
+  };
   const days = [...seen.keys()].sort();
   const exact = [...seen.values()].some((spots) => spots.some((s) => s.at !== null));
   return (
@@ -250,6 +268,9 @@ function Kept({
         <Button size="sm" variant="tertiary" onClick={() => setHousing(true)}>
           {say("Where you lived")}
         </Button>
+        <Button size="sm" variant="tertiary" onClick={() => void offer()}>
+          {say("Tell PM your places")}
+        </Button>
         {exact && (
           <Button size="sm" variant="tertiary" onClick={() => setAsked("spots")}>
             {say("Keep only the towns")}
@@ -259,6 +280,11 @@ function Kept({
           {say("Delete these days")}
         </Button>
       </div>
+      {told !== null && (
+        <p role="status" className="text-sm text-ink2">
+          {told}
+        </p>
+      )}
       {housing && (
         <HomesDialog
           homes={livedIn(homes, seen, home)}
