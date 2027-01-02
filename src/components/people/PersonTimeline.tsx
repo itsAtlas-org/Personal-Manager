@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The record's Timeline section (spec 6.1): "Last met 12-11-2026 (2 weeks ago)" or "Not met yet" at
-// the top, "+ Log", and the entries newest first. The first page comes with the person; "Show
+// the top, "+ Log", how often to keep in touch (#1689), and the entries newest first. The first page comes with the person; "Show
 // earlier entries" reads the next. Edit and Delete are the owner's (it holds the dialogs and does
 // the writes), so this draws and asks. A person in Trash is read-only, as their other sections are.
 //
@@ -17,8 +17,9 @@ import { lastMetLine } from "../../lib/personRecord";
 import { dayKey } from "../../lib/calendar-layout";
 import { subjectWords } from "../../lib/mail";
 import { entryWhen, entryWith, kindNoun, kindWord, withMail } from "../../lib/timeline";
-import type { MailWith, Person, TimelineEntry, TimelinePage } from "../../lib/types";
+import type { MailWith, Person, TimelineEntry, TimelinePage, TouchEvery } from "../../lib/types";
 import { Button, Collapsible } from "../ui";
+import { KeepInTouch } from "./KeepInTouch";
 import { OwnNote } from "./StoredNotes";
 import { usePersonMail } from "./usePersonMail";
 import { say } from "../../kit/lib/words";
@@ -32,6 +33,7 @@ interface Props {
   onLog: () => void;
   onEdit: (entry: TimelineEntry) => void;
   onDelete: (entry: TimelineEntry) => void;
+  onKeepInTouch: (every: TouchEvery | null) => void;
   /** Opens a mail in the Mail tab; without it a mail is only a line. */
   onOpenMail?: (id: number) => void;
 }
@@ -44,6 +46,7 @@ export function PersonTimeline({
   onLog,
   onEdit,
   onDelete,
+  onKeepInTouch,
   onOpenMail,
 }: Props) {
   const mail = usePersonMail(person);
@@ -146,6 +149,9 @@ export function PersonTimeline({
               </div>
             )}
           </div>
+          {!you && !trashed && (
+            <KeepInTouch touch={person.in_touch ?? null} today={today} onChoose={onKeepInTouch} />
+          )}
 
           {items.length === 0 ? (
             <p className="text-sm text-ink3">

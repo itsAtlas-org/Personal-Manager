@@ -37,9 +37,11 @@ import {
   driveStatus,
   oneDriveStatus,
   getPerson,
+  keepInTouch,
   labelPeople,
   mergeIdenticalPairs,
   previewLabelChange,
+  putOffReaching,
   relatePeople,
   renameLabel,
   restorePeople,
@@ -93,10 +95,13 @@ import {
   type ImportSource,
 } from "../../lib/peopleTransfer";
 import { personMenuItems, personMenuLabel } from "../../lib/personMenu";
+import { formatDateOnly } from "../../lib/format";
+import { everyWords } from "../../lib/inTouch";
 import type { SectionId } from "../../lib/personRecord";
 import type { PlaceKeys } from "../../lib/showPlace";
 import { editEntryDraft, kindNoun, newEntryDraft } from "../../lib/timeline";
 import type {
+  InteractionKind,
   LabelChangePreview,
   LabelGoogleAccount,
   MergeDone,
@@ -107,7 +112,9 @@ import type {
   PersonLabel,
   PersonRow,
   PersonSource,
+  ReachOut,
   TimelineEntry,
+  TouchEvery,
 } from "../../lib/types";
 import { CONNECTOR_ANCHORS } from "../settings/registry";
 import { Button, Callout, ConfirmDialog, Input, Popover, Select, Skeleton } from "../ui";
@@ -115,7 +122,9 @@ import { ChangesToCheck } from "./ChangesToCheck";
 import { DuplicatePeoplePanel } from "./DuplicatePeoplePanel";
 import { DeleteThereTick } from "./DeleteThereTick";
 import { EntryDialog } from "./EntryDialog";
+import { KeepInTouchOfMany } from "./KeepInTouch";
 import { OwedList } from "./OwedList";
+import { ReachOutList } from "./ReachOutList";
 import { ThisIsMe } from "./ThisIsMe";
 import { PersonTimeline } from "./PersonTimeline";
 import { ExportMenu } from "./ExportMenu";
@@ -187,6 +196,8 @@ interface Props {
   owed?: readonly OwedMeeting[];
   /** Open the meeting dialog on these meetings (App owns it). */
   onReviewMeetings?: (meetings: OwedMeeting[]) => void;
+  /** Who it is time to be in touch with: listed under the meetings. */
+  toReach?: readonly ReachOut[];
   /** The user's IANA zone, so a new entry's "today" is theirs. */
   zone?: string | null;
   /** Open Settings at Connectors, on the anchor named (`CONNECTOR_ANCHORS`), with its group unfolded:
@@ -213,6 +224,7 @@ export function PeopleView({
   onShowPlace,
   owed = [],
   onReviewMeetings,
+  toReach = [],
   zone,
   onOpenContactsSettings,
 }: Props) {
@@ -302,9 +314,11 @@ export function PeopleView({
   // Whether Google and Microsoft sign-in are set up: the reads started as Import… opens (`readSetUp`).
   const setUp = useRef<Record<"google" | "microsoft", Promise<boolean>> | null>(null);
   // The entry dialog (a new one, or an edit of `entry`) and the question before one is deleted.
-  const [logging, setLogging] = useState<{ person: PersonRow; entry: TimelineEntry | null } | null>(
-    null,
-  );
+  const [logging, setLogging] = useState<{
+    person: Pick<PersonRow, "id" | "display_name">;
+    entry: TimelineEntry | null;
+    kind?: InteractionKind;
+  } | null>(null);
   const [deletingEntry, setDeletingEntry] = useState<{
     person: PersonRow;
     entry: TimelineEntry;
@@ -525,6 +539,44 @@ export function PeopleView({
         starred,
       ),
     );
+
+  const keepUp = (ids: number[], every: TouchEvery | null) => run(() => keepInTouch(ids, every));
+
+  async function keepUpWithMany(targets: readonly PersonRow[], every: TouchEvery | null) {
+    // You are not among them: nobody keeps in touch with themselves.
+    const ids = targets.filter((r) => !r.is_me).map((r) => r.id);
+    if (!(await keepUp(ids, every))) return;
+    const n = ids.length;
+    setNote(
+      every === null
+        ? sayCount(
+            n,
+            "PM won't ask you to be in touch with 1 person.",
+            "PM won't ask you to be in touch with {n} people.",
+          )
+        : sayCount(
+            n,
+            "Keep in touch with 1 person: {often}.",
+            "Keep in touch with {n} people: {often}.",
+            { often: everyWords(every) },
+          ),
+    );
+  }
+
+  /** Later: off the list until the day the backend answers with. */
+  async function notNow(person: ReachOut, wait: TouchEvery) {
+    let until = "";
+    const ok = await run(async () => {
+      until = await putOffReaching(person.id, wait);
+    });
+    if (ok)
+      setNote(
+        say("PM asks again about {displayName} on {date}.", {
+          displayName: person.display_name,
+          date: formatDateOnly(until),
+        }),
+      );
+  }
 
   const setMe = (id: number | null) => void run(() => choosePeopleMe(id));
 
@@ -916,7 +968,7 @@ export function PeopleView({
    *  with, which the dialog says in words and stays open for; the list and the record read again
    *  whether it worked or not, so neither shows a guess. */
   async function saveEntry(
-    person: PersonRow,
+    person: Pick<PersonRow, "id">,
     entry: TimelineEntry | null,
     v: Parameters<typeof newEntryDraft>[1],
   ) {
@@ -1483,6 +1535,9 @@ export function PeopleView({
                       }
                     />
                   )}
+                  {selected.some((r) => !r.is_me) && (
+                    <KeepInTouchOfMany onChoose={(every) => void keepUpWithMany(selected, every)} />
+                  )}
                   {selected.length === 2 && (
                     <Button
                       variant="secondary"
@@ -1541,6 +1596,15 @@ export function PeopleView({
                 {filter === "All" && !searching && onReviewMeetings && (
                   <OwedList meetings={owed} onReview={onReviewMeetings} />
                 )}
+                {filter === "All" && !searching && (
+                  <ReachOutList
+                    people={toReach}
+                    today={new Date()}
+                    onOpen={(p) => openRelated(p.id)}
+                    onLog={(p) => setLogging({ person: p, entry: null, kind: "message" })}
+                    onLater={(p, wait) => void notNow(p, wait)}
+                  />
+                )}
                 <BirthdayStrip
                   birthdays={birthdays}
                   onOpen={(row) => {
@@ -1593,6 +1657,7 @@ export function PeopleView({
                   onLog={() => setLogging({ person: active, entry: null })}
                   onEdit={(entry) => setLogging({ person: active, entry })}
                   onDelete={(entry) => setDeletingEntry({ person: active, entry })}
+                  onKeepInTouch={(every) => void keepUp([active.id], every)}
                   onOpenMail={onOpenMail}
                 />
               )}
@@ -1735,6 +1800,7 @@ export function PeopleView({
                 }
               : undefined
           }
+          defaultKind={logging.kind}
           zone={zone}
           save={(v) => saveEntry(logging.person, logging.entry, v)}
           onClose={() => setLogging(null)}

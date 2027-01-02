@@ -35,6 +35,7 @@ fn who(conn: &Connection, of: &Asked) -> People {
         projects: &of.projects,
         tasks: &of.tasks,
         since: of.since,
+        last_mail: &|_| Ok(Default::default()),
     };
     who_matters(conn, &now).unwrap()
 }
@@ -114,6 +115,78 @@ fn a_guest_comes_first_with_everything_pm_knows() {
     ] {
         assert!(line.contains(part), "{part} in {line}");
     }
+}
+
+#[test]
+fn those_it_is_time_to_be_in_touch_with_matter_a_few_at_most() {
+    let (_d, conn) = store();
+    let mut ids = Vec::new();
+    for n in 0..REACH_OUT_MOST + 3 {
+        ids.push(person(&conn, &format!("Mia{n:02}"), "Moore"));
+    }
+    in_touch::keep(&conn, &ids, in_touch::Every::from_word("P6W")).unwrap();
+    conn.execute("UPDATE people SET touch_since = '2026-10-01'", [])
+        .unwrap();
+    // The one seen lately isn't due; she still says so where she is told of.
+    add_interaction(
+        &conn,
+        &InteractionDraft {
+            kind: "call".into(),
+            on_date: "2026-12-20".into(),
+            people: vec![ids[0]],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let people = who(&conn, &asked());
+    assert_eq!((people.known.len(), people.others), (REACH_OUT_MOST, 3));
+    let line = &people.known[0].line;
+    assert!(line.starts_with("Mia01 Moore: it is time to be in touch with them"));
+    assert!(line.contains(
+        "the user wants to be in touch every 6 weeks, nothing logged yet, next by 2026-11-12"
+    ));
+
+    // A mail where that may be known, and she isn't due any more.
+    detail(&conn, ids[1], "email", "mia@example.com");
+    let now = Now {
+        today: TODAY.parse().unwrap(),
+        guests: &["mia@example.com".into()],
+        titles: &[],
+        projects: &[],
+        tasks: &[],
+        since: None,
+        last_mail: &|who| {
+            assert_eq!(who, ["mia@example.com"]);
+            Ok([(who[0].to_owned(), "2026-12-21T10:00:00Z".to_owned())].into())
+        },
+    };
+    let people = who_matters(&conn, &now).unwrap();
+    let line = &people.known[0].line;
+    assert!(line.starts_with("Mia01 Moore: a guest"), "{line}");
+    assert!(!line.contains("it is time to be in touch"), "{line}");
+    assert!(line.contains("last time 2026-12-21 by mail"), "{line}");
+
+    // "Who should I reach out to?": they come first, then who was seen longest ago.
+    let asked = super::Asked {
+        today: TODAY.parse().unwrap(),
+        typed: "who should I reach out to",
+        before: None,
+        about_people: true,
+        words: &[],
+        guests: &[],
+        days: None,
+        list: Some(Order::LongestAgo),
+        project: None,
+        projects: &[],
+        tasks: &[],
+        last_mail: &|_| Ok(Default::default()),
+    };
+    let listed = asked_about(&conn, &asked).unwrap();
+    assert_eq!(listed.known.len(), ids.len());
+    assert!(listed.known[0].line.contains("next by 2026-11-12"));
+    assert!(listed.known[ids.len() - 1]
+        .line
+        .ends_with("last seen or spoken to 2026-12-20"));
 }
 
 #[test]

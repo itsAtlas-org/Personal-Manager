@@ -331,6 +331,8 @@ import type {
   PersonRef,
   TimelineCursor,
   TimelinePage,
+  TouchEvery,
+  ReachOut,
   MergeChoices,
   MergeDone,
   PeopleExportDone,
@@ -1925,6 +1927,17 @@ export const deletePeopleNow = (ids: number[]) => invoke<number>("delete_people_
 /** Star or unstar people. Resolves to how many changed. */
 export const starPeople = (ids: number[], starred: boolean) =>
   invoke<number>("star_people", { ids, starred });
+
+/** Who it is time to be in touch with, the longest overdue first. Worked out on each call. */
+export const peopleToReach = () => invoke<ReachOut[]>("people_to_reach");
+
+/** Say how often to be in touch with people; null takes it off. Resolves to how many changed. */
+export const keepInTouch = (ids: number[], every: TouchEvery | null) =>
+  invoke<number>("keep_in_touch", { ids, every });
+
+/** Not now: ask again about this person after `wait`. Resolves to that day, `YYYY-MM-DD`. */
+export const putOffReaching = (id: number, wait: TouchEvery) =>
+  invoke<string>("put_off_reaching", { id, wait });
 
 /** Every label, the one it is under, and how many people (outside Trash) are in it, by whole name. */
 export const listLabels = () => invoke<PersonLabel[]>("list_labels");

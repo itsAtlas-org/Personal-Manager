@@ -2396,6 +2396,11 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   mailbox nothing. "Not waiting" is remembered in PM only (`mail_not_waiting`, in no backup or export). Which mails are one
   conversation is what Gmail and Outlook say, and for iCloud the ids in the mails' headers
   (`mail/store/threads.rs`), so what a stranger writes there can at most put a mail in the wrong conversation.
+- **The People tab knows the day of the last mail with somebody the person keeps in touch with** (#1689), and
+  nothing else of any mail. `mail/store/last_with.rs` says it for the addresses of those the person set a period for,
+  `commands/people.rs` asks it for PM's main window and the vault's owner alone, and nothing of it is stored. The
+  assistant gets it only out of accounts with a yes (`mail_found::last_with`), and a chat only where it may see mail
+  and contacts.
 - **Tags are the person's own words, kept in PM only** (`mail/store/tags.rs`, `mail_tags` and `mail_tagged`, in no
   backup or export): the mailbox isn't told of one. Only the person puts one on a mail. A tag goes by the mail's
   Message-ID, which its sender writes, so at most a second mail in that account that claims the same one shows it too.

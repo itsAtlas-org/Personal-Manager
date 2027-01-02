@@ -3109,6 +3109,16 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_mail_messages_with
         ON mail_messages(received_at, from_address, recipients, folder_id, thread, message_id);
     "#,
+    // v111: how often the user wants to be in touch with somebody (#1689, `people/in_touch.rs`, the only code
+    // that reads or writes them). NULL for everybody until the user says so, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the column's name.
+    r#"
+    ALTER TABLE people ADD COLUMN touch_every TEXT;    -- in_touch::Every, an ISO 8601 period: 'P6W'
+    ALTER TABLE people ADD COLUMN touch_since TEXT;    -- the day that was chosen
+    ALTER TABLE people ADD COLUMN touch_snoozed TEXT;  -- "Later": not before this day, NULL = not put off
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3584,7 +3594,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 110,
+            version, 111,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3638,7 +3648,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7026,6 +7036,19 @@ mod tests {
         ] {
             assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }
+    }
+
+    /// Three new columns, empty for everybody there is.
+    #[test]
+    fn the_keep_in_touch_step_only_adds_its_columns() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN touch_every"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("ALTER TABLE PEOPLE ADD COLUMN").count(), 3);
+        assert_eq!(sql.matches(';').count(), 3);
+        assert!(!sql.contains("NOT NULL") && !sql.contains("DEFAULT"));
     }
 
     /// What is kept beside an event: two new tables and an index, and nothing else is touched.
