@@ -17,13 +17,21 @@ import { RemovePmData } from "../RemovePmData";
 import { VaultCard } from "../VaultCard";
 import { AppLockSettings } from "./AppLockSettings";
 import { RecordSettings } from "./RecordSettings";
+import { SafetyCheck } from "./SafetyCheck";
+import type { SettingsTab } from "./registry";
 import { Button, Callout, Explain, SectionInfo, SectionLabel, SettingRow, Toggle } from "../ui";
 import { say, sayWith } from "../../kit/lib/words";
 
 /** The Data & Security Settings tab. Self-contained: the app-lock toggle and the export/reveal
  *  actions each persist/run immediately through their own IPC calls, so there's nothing to batch —
  *  errors surface inline here (the StorageSettings pattern), not in a shared footer. */
-export function DataSecuritySettings() {
+export function DataSecuritySettings({
+  onGo,
+}: {
+  /** Go to a place in Settings, on this page or another. None in setup, where the safety check would only
+   *  tell a new person what they haven't set up yet. */
+  onGo?: (tab: SettingsTab, place?: string) => void;
+}) {
   const [appLock, setAppLockState] = useState<AppLockStatus | null>(useLastRead("app-lock", null));
   useKeepRead("app-lock", appLock);
   const [where, setWhere] = useState<DataLocations | null>(useLastRead("data-folder", null));
@@ -77,12 +85,27 @@ export function DataSecuritySettings() {
     <>
       {error && <Callout className="mt-4">{error}</Callout>}
 
+      {onGo && (
+        <div
+          id="sec-data-safety"
+          data-settings-section
+          className="mt-4"
+          data-help="settings-safety"
+        >
+          <SafetyCheck onGo={onGo} />
+        </div>
+      )}
+
       {/* Data and Vault were two sections about one folder, and the separation WAS the incident
           (#712): on a Mac the vault path sat as text in one of them while "Open data folder" waited
           about forty lines away in the other, and the two could point at different places. One
-          section, with the path beside the button that opens it. It comes first because it opens the
-          page with how things stand. The id stays `sec-data-data`: deep links and the rail use it. */}
-      <div id="sec-data-data" data-settings-section className="mt-4" data-help="settings-data">
+          section, with the path beside the button that opens it. The id stays `sec-data-data`: deep links and the rail use it. */}
+      <div
+        id="sec-data-data"
+        data-settings-section
+        className="mt-6 border-t border-border pt-4"
+        data-help="settings-data"
+      >
         <SectionLabel
           explain={
             <Explain title={say("What does PM keep, and where?")}>

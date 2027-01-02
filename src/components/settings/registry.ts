@@ -701,6 +701,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         hint: say("Your vault, app lock and removing data"),
         keywords: sayToFind("data security privacy safety encryption vault"),
         sections: [
+          {
+            id: "sec-data-safety",
+            label: say("Safety check"),
+            hint: say("What stands open on this computer and in PM"),
+            keywords: sayToFind(
+              "safety check security checkup guard disk encryption bitlocker filevault luks unused apps devices keys signed in accounts",
+            ),
+          },
           // Data and Vault merged into one section (#712) — the split was the incident. The id
           // is the surviving one of the two, deliberately: changing it breaks the in-rail
           // sub-nav and `scrollToSection` then silently no-ops.

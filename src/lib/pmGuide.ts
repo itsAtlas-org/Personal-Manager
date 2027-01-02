@@ -228,6 +228,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-voice-try", "settings/voice/sec-voice-by"],
 
   ["settings-connected-apps", "settings/apps"],
+  ["settings-safety", "settings/data/sec-data-safety"],
   ["settings-app-lock", "settings/data/sec-data-applock"],
   ["settings-data", "settings/data/sec-data-data"],
   ["settings-vault", "settings/data/sec-data-data"],

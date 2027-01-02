@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.520.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings › Data & Security now checks what stands open: your disk's encryption, the app lock, your last backup, and apps and keys you no longer use.",
+    ],
+  },
+  {
     version: "3.519.0-alpha",
     date: "2027-01-01",
     highlights: [
