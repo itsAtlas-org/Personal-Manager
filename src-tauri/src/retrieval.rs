@@ -51,6 +51,8 @@ const OLD_VERSION_KEEPS: f64 = 0.5;
 /// questions both versions answer, 23 only the old one does): with nothing taken off, the old version
 /// came above the newer one 25 times, with 1 once, and with 2 never. At 3, more of the old versions that
 /// alone had the answer lost first place to a document without it (5 of 23, against 2 at this value).
+/// The multilingual reranker needs no other: with 0.5 to 4 taken off, the same old versions lost their
+/// place, and from 1 on none came above its newer one (`just search-bench`, four languages).
 const OLD_VERSION_PENALTY: f32 = 2.0;
 
 /// A chunk retrieved for a query, with enough provenance to cite its document.

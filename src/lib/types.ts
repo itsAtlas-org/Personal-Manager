@@ -58,6 +58,8 @@ export interface Settings {
   /** The effective confidence-gate threshold — the minimum top rerank score for PM to trust its
    *  grounding — or null when a dev has disabled the gate. On by default; tuned in Developer mode (#402). */
   retrieval_confidence_threshold: number | null;
+  /** What the gate goes by until a dev sets another number: each reranker has its own. */
+  default_confidence_threshold: number;
   /** The cloud provider that EFFECTIVELY answers each role (settings.rs `Settings`), after the
    *  backend demotes a direct provider that isn't opted in. Everything that names "the model
    *  answering" (the composer chip, the sidebar footer, the context meter's switch button, the

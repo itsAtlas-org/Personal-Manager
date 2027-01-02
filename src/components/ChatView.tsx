@@ -679,12 +679,6 @@ function ConfidenceReadout({ confidence }: { confidence: GroundingConfidence }) 
   );
 }
 
-/** The gate's default threshold, mirrored from the backend (`db::DEFAULT_CONFIDENCE_THRESHOLD`) only to
- *  seed the control when a dev flips the gate back on. The backend is authoritative for the value
- *  actually applied — it uses this default whenever the setting is absent, so the gate is on for
- *  everyone without the frontend writing anything. */
-const DEFAULT_CONFIDENCE_THRESHOLD = -8.5;
-
 /** Developer-mode control (card #402) to tune the confidence gate live for calibration: the minimum top
  *  rerank score for PM to trust its grounding. ON by default at the calibrated threshold; a dev can
  *  change the number or switch the gate off. Off is an EXPLICIT toggle and the number box is disabled
@@ -694,14 +688,16 @@ function ConfidenceThresholdControl() {
   // `threshold`: null = gate off; a number = gate on at that score. `draft` mirrors the number box so a
   // dev can clear and retype without the committed value snapping around mid-edit.
   const [threshold, setThreshold] = useState<number | null>(null);
-  const [draft, setDraft] = useState(String(DEFAULT_CONFIDENCE_THRESHOLD));
+  const [draft, setDraft] = useState("");
+  // What the backend goes by until a number is set: seeds the box when the gate is flipped back on.
+  const [usual, setUsual] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     getSettings()
       .then((s) => {
         setThreshold(s.retrieval_confidence_threshold);
-        if (s.retrieval_confidence_threshold !== null)
-          setDraft(String(s.retrieval_confidence_threshold));
+        setUsual(s.default_confidence_threshold);
+        setDraft(String(s.retrieval_confidence_threshold ?? s.default_confidence_threshold));
       })
       .catch(() => {})
       .finally(() => setLoaded(true));
@@ -717,7 +713,7 @@ function ConfidenceThresholdControl() {
       commit(null); // switch the gate off
     } else {
       const n = Number(draft);
-      commit(draft.trim() !== "" && Number.isFinite(n) ? n : DEFAULT_CONFIDENCE_THRESHOLD);
+      commit(draft.trim() !== "" && Number.isFinite(n) ? n : usual);
     }
   };
   return (
@@ -736,7 +732,7 @@ function ConfidenceThresholdControl() {
         step="0.5"
         value={on ? draft : ""}
         disabled={!on}
-        placeholder={String(DEFAULT_CONFIDENCE_THRESHOLD)}
+        placeholder={usual === null ? undefined : String(usual)}
         aria-label={say("Confidence-gate threshold")}
         onChange={(e) => {
           const raw = e.target.value;

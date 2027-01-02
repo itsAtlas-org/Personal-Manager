@@ -1533,10 +1533,16 @@ async fn ground_turn(
     }
 }
 
+/// The line between a weak and a good match, with the confidence gate switched off too.
+pub(super) fn gate_line(conn: &Connection) -> f32 {
+    db::retrieval_confidence_threshold(conn)
+        .unwrap_or_else(|| db::default_confidence_threshold(conn))
+}
+
 /// Whether a search of the person's files found something worth asking them for. The confidence gate's
-/// own line, which holds here with the gate switched off too. Without a score there is no telling.
-fn worth_asking(found: &FilesFound, threshold: Option<f32>) -> bool {
-    let threshold = threshold.unwrap_or(db::DEFAULT_CONFIDENCE_THRESHOLD);
+/// own line ([`gate_line`]), which holds here with the gate switched off too. Without a score there is no
+/// telling.
+fn worth_asking(found: &FilesFound, threshold: f32) -> bool {
     !found.chunks.is_empty() && found.top_score.is_some_and(|score| score >= threshold)
 }
 
@@ -1792,7 +1798,7 @@ pub(super) async fn send(
         ))
         .await
         .without_chats(&turn.told_of_mail);
-        let threshold = db::retrieval_confidence_threshold(&*state.conn()?);
+        let threshold = gate_line(&*state.conn()?);
         if worth_asking(&found, threshold) {
             asks.push(Area::Files);
         }
@@ -1918,7 +1924,7 @@ pub(super) async fn send(
     }
 
     // Confidence gate (card #402): when the best retrieved file scored below the active threshold —
-    // ON by default at db::DEFAULT_CONFIDENCE_THRESHOLD, tunable/disable-able in Developer mode — swap
+    // ON by default (db::default_confidence_threshold), tunable/disable-able in Developer mode — swap
     // in the low-confidence grounding instruction so PM hedges ("I don't have that in your files")
     // instead of grounding on a weak/irrelevant match. A score only fires when reranking actually
     // produced one (the gate can't judge an ungrounded turn). Small talk sends no files at all
@@ -2791,11 +2797,7 @@ impl FilesFound {
 
     /// What the assistant is shown of it: a good match, or whatever there is where the question asked after
     /// the files themselves.
-    pub(super) fn worth_showing(
-        self,
-        threshold: Option<f32>,
-        asked_for: bool,
-    ) -> Vec<RetrievedChunk> {
+    pub(super) fn worth_showing(self, threshold: f32, asked_for: bool) -> Vec<RetrievedChunk> {
         if asked_for || worth_asking(&self, threshold) {
             self.chunks
         } else {
@@ -4915,11 +4917,10 @@ mod tests {
             top_score,
             searched: true,
         };
-        assert!(worth_asking(&found(Some(-2.0)), Some(-8.5)));
-        assert!(!worth_asking(&found(Some(-11.0)), Some(-8.5)));
-        assert!(!worth_asking(&found(Some(-11.0)), None));
-        assert!(!worth_asking(&found(None), Some(-8.5)));
-        assert!(!worth_asking(&FilesFound::default(), Some(-8.5)));
+        assert!(worth_asking(&found(Some(-2.0)), -8.5));
+        assert!(!worth_asking(&found(Some(-11.0)), -8.5));
+        assert!(!worth_asking(&found(None), -8.5));
+        assert!(!worth_asking(&FilesFound::default(), -8.5));
     }
 
     /// On a small local model the files would take all the room.
