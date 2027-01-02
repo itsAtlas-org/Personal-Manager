@@ -58,7 +58,7 @@ export const HELP_WORDS: Readonly<Record<string, string>> = {
     "connect link account gmail outlook icloud google microsoft sync",
   ),
   "settings-calendar-editing": sayToFind("change move create event google calendar allow"),
-  "settings-devices": sayToFind("phone mobile android smartphone tablet second computer app"),
+  "dev-phone": sayToFind("phone mobile android smartphone tablet second computer app"),
   "settings-backup": sayToFind("back up move new computer laptop transfer restore copy everything"),
   "settings-data": sayToFind(
     "where stored saved location folder private privacy encrypted cloud send export",
