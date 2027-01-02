@@ -157,7 +157,8 @@ release remain the open post-v1 work.
     `model_gateway.rs` (model roles, the config stamp, the model gateway), `retrieval_diag.rs`,
     `index_only.rs` (the pointer+embed observe-and-react reducer), `file_copies/` (encrypted copies of
     cloud files on this computer, so that they open offline: INVARIANTS.md I-53), `photos.rs` /
-    `spreadsheets.rs` (dedicated processors), `review.rs` (sorting-review proposal +
+    `spreadsheets.rs` (dedicated processors), `ingest/photo_towns.rs` (photos that were here before the list of
+    towns get the name of theirs), `review.rs` (sorting-review proposal +
     corrections), `projects.rs` (triage + the pure `derive_status`, spec §4.1), `entities.rs`,
     `preferences.rs`, `milestones.rs`, `flags.rs`, `project_activity.rs`,
     `briefing.rs`.
@@ -440,7 +441,8 @@ release remain the open post-v1 work.
     flew from Travel (`map.share`) to World Map (`map.layers`), which is marked by it in the same way, and `api/trip_calls.rs` the days and towns of their trips from Travel
     (`trips.share`) to Health (`trips.read`). An address becomes a
     position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
-    lists of `lists.rs` (GeoNames, the whole world by one press; the file of all countries is split into a small one for each). "Show on map" on a record in People is
+    lists of `lists.rs` (GeoNames, the whole world by one press; the file of all countries is split into a small one for each), which also says which town a position is in (`geo.rs::towns_at`, for photos).
+    "Show on map" on a record in People is
     `src/lib/showPlace.ts`, which holds the press until the map's frame can hear `map.showPlace`.
     The other read is `people.relations`, for the map of who knows whom (`mods/atlas.people-map/`):
     `api/relation_calls.rs` over `people/relations_for_mods.rs`. `health.read` is `api/health_calls.rs`, the one

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.486.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Photos say the town they were taken in, so you can ask PM for the ones from Edinburgh.",
+    ],
+  },
+  {
     version: "3.485.0-alpha",
     date: "2027-01-01",
     highlights: [

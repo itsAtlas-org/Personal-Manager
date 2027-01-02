@@ -208,7 +208,7 @@ other; to find each other they ask a public relay, `*.relay.n0.iroh.link` ([more
   them no more or you say otherwise.
 - **The lists of the world's postcodes and towns**, if you press Download for them, from GeoNames
   (`download.geonames.org`), which sees your internet address and that you asked for the whole world's, never a
-  country. PM looks addresses up in them on your computer and sends none.
+  country. PM looks up addresses, and the town a photo was taken in, on your computer and sends none of them.
 
 ### What the parts PM is built on report
 

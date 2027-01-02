@@ -2123,6 +2123,10 @@ one of three ways that don't stand in for each other:
   name, since a wrong one is worse than none. What they don't have they can't rule out: villages are only
   among the postcodes, so until those are here a town may be taken for the only one of its name,
   and now and then a village is still taken for a namesake in the same region.
+  **The town of a photo is looked up there too** (`geo.rs::towns_at`, #1707), and nobody online is asked for
+  the name of a position. The photo's text then says the town and no longer the numbers, which stay in the
+  file's header and the photo's row; a photo at sea says neither. Without the list the text has the numbers,
+  as it always had.
 
 Lists come one after another, and so do areas (`map_data/line.rs`). What waits is only what was pressed for:
 a press on Download puts one area in the line, and the one beside the postcodes their files. A

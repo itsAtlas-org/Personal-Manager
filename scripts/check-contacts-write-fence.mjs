@@ -248,7 +248,8 @@ const MOD_PEOPLE = "src-tauri/src/commands/mod_people.rs";
  *  - a mail the assistant writes for the person (#1498) gets who they told it to write to, and of others the
  *    details they asked for;
  *  - clearing the Microsoft client id (`connectors.rs`) lets go of the Outlook contacts sign-ins with it and
- *    says People changed: no contact value either way. */
+ *    says People changed: no contact value either way;
+ *  - the map's lists take a country's name from the table of how each writes an address, which has nobody in it. */
 const MAY_NAME_PEOPLE = new Map([
   ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
   [PLACE_CALLS, /\bcrate::people::for_mods::(places|Cursor)\b/g],
@@ -264,6 +265,7 @@ const MAY_NAME_PEOPLE = new Map([
     /\bcrate::people::for_assistant::(asked_about|how_many|names_somebody|Asked|Order)\b/g,
   ],
   [LETTERS, /\bcrate::people::for_assistant::(for_a_letter|whom_to_write|Letter)\b/g],
+  ["src-tauri/src/map_data/geo.rs", /\bcrate::people::address_format::by_code\b/g],
 ]);
 
 /** What either read may not hold: a way to write, and a word for any other thing PM knows of a person. */
