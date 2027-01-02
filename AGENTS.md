@@ -317,6 +317,8 @@ release remain the open post-v1 work.
     join the pool. Mail and events join in `assistant/for_chat.rs`. INVARIANTS.md I-52),
     `calendar_fresh.rs` (the ~30 s change check's bookkeeping for Google calendars, pure, kept by
     Google's clock, never this computer's);
+    `calendar_labels.rs` (Google's event labels: each calendar's list, read only once an event carries one, and
+    shown before the event's own colour; PM never changes one);
     `calendar_recur/` (repeat rules, pure: read, described, cut for a split; the read and write
     paths share it, and it never lets the `rrule` crate parse or print a rule);
     `calendar_ask.rs` (whom to ask for edit access to a Google calendar shared to view only, and the

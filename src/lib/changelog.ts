@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.490.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Events with a label from Google Calendar have the label's colour, and their details name it.",
+    ],
+  },
+  {
     version: "3.489.0-alpha",
     date: "2027-01-01",
     highlights: [

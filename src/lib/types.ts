@@ -4131,6 +4131,12 @@ export interface Attendee {
   self: boolean;
 }
 
+/** A Google Calendar event label (Rust `calendar_labels::ShownLabel`): a colour, which may have a name. */
+export interface EventLabel {
+  name: string | null;
+  color: string;
+}
+
 /** A mirrored calendar event (the agenda list + the detail popup). `start` is an ISO datetime, or a
  *  plain date for all-day events. The fields below `uid` are the richer detail the popup shows; they
  *  are populated per provider and default to empty on the assistant/focus read paths. */
@@ -4182,6 +4188,9 @@ export interface CalendarEvent {
   /** Google's own colour for the event ("1"–"11"), and its label. */
   color_id?: string | null;
   event_label_id?: string | null;
+  /** From the listed rows only: that label's name and colour ("#rrggbb"), when PM knows its calendar's
+   *  list of them. Absent otherwise. */
+  label?: EventLabel | null;
   /** The zone the start is written in (Google `start.timeZone`) and the end's (v65, Google only): an
    *  IANA name the backend could parse, else null. Not the calendar's zone. */
   start_zone?: string | null;

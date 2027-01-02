@@ -1068,6 +1068,29 @@ describe("CalendarEventPopover", () => {
     expect(queryByText("Colour")).toBeNull();
   });
 
+  it("names a label where the colour is named, before the event's own colour (#1493)", () => {
+    const card = (name: string | null) => (
+      <CalendarEventPopover
+        event={calendarEvent({
+          color_id: "1",
+          event_label_id: "l1",
+          label: { name, color: "#112233" },
+        })}
+        anchor={rect(100)}
+        calendar={null}
+        color="#000"
+        onClose={() => {}}
+      />
+    );
+    const { getByText, queryByText, rerender } = render(card("Planting"));
+    expect(getByText("Label")).toBeTruthy();
+    expect(getByText("Planting")).toBeTruthy();
+    expect(queryByText("Lavender")).toBeNull();
+    rerender(card(null));
+    expect(getByText("Colour")).toBeTruthy();
+    expect(getByText("A colour without a name")).toBeTruthy();
+  });
+
   // #884 C14b: "Going?" at the foot of the card, one per copy the user can reply from.
   describe("the reply strip", () => {
     const SAVED: WriteOutcome = { outcome: "saved", warnings: [], left_behind: [] };

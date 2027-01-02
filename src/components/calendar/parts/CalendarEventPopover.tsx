@@ -62,7 +62,7 @@ import { titleParts } from "../../../lib/eventPeople";
 import { eventIsPast, isOwedEvent } from "../../../lib/meetings";
 import { useRestoreFocus } from "../../../lib/useRestoreFocus";
 import { useDepth } from "../../../theme";
-import { eventColour } from "../../../theme/eventPalette";
+import { ownColour } from "../../../theme/eventPalette";
 import { Button, CopyLinkButton, IconButton } from "../../ui";
 import { MeetCard } from "../../people/MeetCard";
 import { Markdown } from "../../../lib/markdown";
@@ -264,8 +264,8 @@ export function CalendarEventPopover({
   describeSeries,
 }: Props) {
   const { showPower } = useDepth();
-  // The colour the event was given in Google, if any.
-  const own = eventColour(event.color_id);
+  // The colour the event was given in Google, if any: its label's, else its own.
+  const own = ownColour(event);
   const panelRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [flags, setFlags] = useState<Flag[]>([]);
@@ -605,7 +605,7 @@ export function CalendarEventPopover({
         {own && (
           // The colour the event was given in Google, by name: what carries it for anyone who can't
           // tell the fill's hue (the colour-blind axis doesn't recolour it).
-          <Field label={say("Colour")}>
+          <Field label={event.label?.name ? sayAs("event", "Label") : say("Colour")}>
             <span className="inline-flex items-center gap-1.5">
               <span
                 aria-hidden

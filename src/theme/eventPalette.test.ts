@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { eventColour, eventFill, eventHover, inkOn, PICKER_ORDER } from "./eventPalette";
+import { eventColour, eventFill, eventHover, inkOn, ownColour, PICKER_ORDER } from "./eventPalette";
 import { oklabLCH, oklchLuminance, contrastRatio } from "./oklab";
 import { fillLum, labOf, lumOfLab, lumOfSrgb } from "./paint";
 import { ACCENTS, CONTRASTS, MODES, SYSTEMS } from "./profiles";
@@ -55,6 +55,54 @@ describe("Google's event colours", () => {
     for (const id of [null, undefined, "", "0", "12", "constructor", "toString"]) {
       expect(eventColour(id)).toBeNull();
     }
+  });
+});
+
+describe("a label's colour (#1493)", () => {
+  const label = (color: string, name: string | null = null) => ({ label: { name, color } });
+
+  it("goes before the event's own, which it falls back to", () => {
+    expect(ownColour({ color_id: "5", ...label("#112233", "Planting") })).toMatchObject({
+      name: "Planting",
+      hex: "#112233",
+      ink: "#ffffff",
+    });
+    expect(ownColour({ color_id: "5" })).toBe(eventColour("5"));
+    expect(ownColour({ color_id: null, label: null })).toBeNull();
+  });
+
+  it("takes #rrggbb and nothing else", () => {
+    for (const bad of ["red", "#123", "#1234567", "url(x)", "#11223g", "#112233;x", ""]) {
+      expect(ownColour({ color_id: "5", ...label(bad) }), bad).toBe(eventColour("5"));
+    }
+    expect(ownColour(label("#ABCDEF"))?.hex).toBe("#abcdef");
+  });
+
+  it("goes by Google's name for its colour when it has none of its own", () => {
+    expect(ownColour(label("#039be5"))?.name).toBe("Peacock");
+    expect(ownColour(label("#112233"))?.name).toBe("A colour without a name");
+  });
+
+  it("is the same object each time, so a card isn't drawn again for it", () => {
+    expect(ownColour(label("#112233", "a"))).toBe(ownColour(label("#112233", "a")));
+  });
+
+  // Anybody's colour: a grid over all of sRGB, at rest and under the pointer.
+  it("has text that reads at 4.5:1 or better on any colour", () => {
+    const steps = Array.from({ length: 18 }, (_, i) => i * 15);
+    let worst = 21;
+    const byte = (n: number) => n.toString(16).padStart(2, "0");
+    const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    for (const r of steps)
+      for (const g of steps)
+        for (const b of steps) {
+          const own = ownColour(label(`#${byte(r)}${byte(g)}${byte(b)}`))!;
+          for (const f of [1, Number(eventHover(own).split("-")[1]) / 100]) {
+            const lum = (hex: string) => lumOfSrgb(channels(hex).map((c) => Math.min(1, c * f)));
+            worst = Math.min(worst, contrastRatio(lum(own.ink), lum(own.hex)));
+          }
+        }
+    expect(worst).toBeGreaterThanOrEqual(4.5);
   });
 });
 

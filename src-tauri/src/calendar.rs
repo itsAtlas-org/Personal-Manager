@@ -253,6 +253,15 @@ pub async fn fetch_calendar_list(token_key: &str) -> Result<(Vec<RawCalendar>, b
     Ok((out, !truncated))
 }
 
+/// One calendar's own address in Google's API (`calendars.get`).
+pub(crate) fn calendar_url(remote_id: &str) -> Result<reqwest::Url> {
+    let mut url = reqwest::Url::parse(CALENDAR_API).map_err(|e| Error::Other(e.to_string()))?;
+    url.path_segments_mut()
+        .map_err(|()| Error::Other("the Calendar API base can't be extended".into()))?
+        .extend(["calendars", remote_id]);
+    Ok(url)
+}
+
 /// Fetch a calendar list using an IN-HAND (not-yet-persisted) token — used right after consent to
 /// learn which Google account a fresh token grants (its primary calendar's id is the account email),
 /// before the token is saved under that account's per-account key.
