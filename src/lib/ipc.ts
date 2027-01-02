@@ -312,6 +312,7 @@ import type {
   DeletePreview,
   FileDisposition,
   MergePreview,
+  MemoryKind,
   Message,
   NameDisposition,
   ChatIdentityReport,
@@ -1171,17 +1172,25 @@ export const onQuitHeld = (handler: () => void): Promise<UnlistenFn> =>
 /** Every structured preference record (the Teach tab's list). */
 export const listPreferences = () => invoke<Preference[]>("list_preferences");
 
-/** Add a preference the user has explicitly stated (structured form or confirmed parse). Stored as
- *  user-stated + confirmed. `entityId` is required for a project-scoped preference. */
+/** What the form says of a memory beside its words, where it applies and until when. */
+export interface MemoryDetails {
+  kind: MemoryKind;
+  person_id: number | null;
+  starts_on: string | null;
+}
+
+/** Add something PM is to remember, as the user stated it (structured form or confirmed parse). Stored as
+ *  user-stated + confirmed. `entityId` is required for one of a project. */
 export const addPreference = (
   scope: string,
   entityId: number | null,
   condition: string | null,
   value: string,
   endsOn: string | null,
-) => invoke<number>("add_preference", { scope, entityId, condition, value, endsOn });
+  more: MemoryDetails,
+) => invoke<number>("add_preference", { scope, entityId, condition, value, endsOn, more });
 
-/** Edit a preference's scope/target/condition/value/end day (also marks it confirmed). */
+/** Edit what PM remembers (also marks it confirmed). */
 export const updatePreference = (
   id: number,
   scope: string,
@@ -1189,9 +1198,10 @@ export const updatePreference = (
   condition: string | null,
   value: string,
   endsOn: string | null,
-) => invoke<void>("update_preference", { id, scope, entityId, condition, value, endsOn });
+  more: MemoryDetails,
+) => invoke<void>("update_preference", { id, scope, entityId, condition, value, endsOn, more });
 
-/** Delete a preference. */
+/** Delete something PM remembers, for good. */
 export const deletePreference = (id: number) => invoke<void>("delete_preference", { id });
 
 /** Parse a free-text sentence into a draft preference (the "in your own words" path); the form
@@ -1224,10 +1234,14 @@ export const setConversationProject = (conversationId: number, project: string |
   invoke<void>("set_conversation_project", { conversationId, project });
 
 /** Delete a conversation and everything it produced (board card 7G): its messages, its session, and —
- *  if the chat was indexed — its document, chunks/vectors/FTS rows and vault file. Preferences it
- *  produced are kept. Irreversible. */
-export const deleteConversation = (conversationId: number) =>
-  invoke<void>("delete_conversation", { conversationId });
+ *  if the chat was indexed — its document, chunks/vectors/FTS rows and vault file. What PM remembers from
+ *  it is kept, without the link to it, or goes as well with `memoriesToo`. Irreversible. */
+export const deleteConversation = (conversationId: number, memoriesToo: boolean) =>
+  invoke<void>("delete_conversation", { conversationId, memoriesToo });
+
+/** How many things PM remembers, or asks about, from what was said in that chat. */
+export const memoriesFromChat = (conversationId: number) =>
+  invoke<number>("memories_from_chat", { conversationId });
 
 /**
  * Send a message and stream the assistant's reply. `onEvent` fires for every
@@ -4358,13 +4372,15 @@ export const changeFromFocus = (text: string, flag: number | null) =>
 export const pickFocusChange = (text: string, draft: AssistantDraft) =>
   invoke<FocusOrdered>("pick_focus_change", { text, draft });
 
-/** Ask about what else the router found in a line: something PM is to remember, or a reminder that is done. Works
- *  with the assistant off too. */
+/** What else the router found in a line: something PM is to remember, or a reminder that is done. Something new about
+ *  the person is kept at once and comes back as saved, unless it was said `aloud` or goes against what PM keeps: then
+ *  it waits for a yes, like the reminder. Works with the assistant off too. */
 export const askAboutFocusLine = (
   text: string,
   draft: DraftPreference | null,
   flag: number | null,
-) => invoke<FocusOrdered>("ask_about_focus_line", { text, draft, flag });
+  aloud: boolean,
+) => invoke<FocusOrdered>("ask_about_focus_line", { text, draft, flag, aloud });
 
 /** Fires when a lookup has ended by itself, with an answer or without one. */
 export const onLookedUp = (handler: () => void): Promise<UnlistenFn> =>
@@ -5174,6 +5190,9 @@ export const reviseAssistantChange = (id: number, change: AssistantChange) =>
 /** Undo these, the newest first whatever order they are in. */
 export const undoAssistantChanges = (ids: number[], anyway = false) =>
   invoke<AssistantOutcome[]>("undo_assistant_changes", { ids, anyway });
+
+/** "That isn't about me", of something PM saved by itself: it goes, and PM doesn't come with it again. */
+export const notAboutMe = (id: number) => invoke<AssistantOutcome[]>("not_about_me", { id });
 
 /** Undo the newest change that stands; again, the one before it. Empty when there is none. */
 export const undoLastAssistantChange = () =>

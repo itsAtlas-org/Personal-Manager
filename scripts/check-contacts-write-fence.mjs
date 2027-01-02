@@ -226,6 +226,9 @@ const FOR_ASSISTANT = "src-tauri/src/people/for_assistant.rs";
 const GATHER = "src-tauri/src/assistant/gather.rs";
 const FOR_CHAT = "src-tauri/src/assistant/for_chat.rs";
 const LETTERS = "src-tauri/src/assistant/letters.rs";
+/** What PM remembers about the person (#1714), and the changes it asks about. Neither asks a model (rule 10). */
+const MEMORIES = "src-tauri/src/assistant/memories.rs";
+const CHANGES = "src-tauri/src/assistant/changes.rs";
 
 /** What PM's own list of people reads for a mod that helps the person remember them (rule 12), and the commands that
  *  show it and hand on what was ticked. */
@@ -248,6 +251,8 @@ const MOD_PEOPLE = "src-tauri/src/commands/mod_people.rs";
  *    asks first when the question names somebody;
  *  - a mail the assistant writes for the person (#1498) gets who they told it to write to, and of others the
  *    details they asked for;
+ *  - what PM remembers points to a contact (#1714): which contacts a line names, by id, and for the prompt the person
+ *    answers what those are called;
  *  - clearing the Microsoft client id (`connectors.rs`) lets go of the Outlook contacts sign-ins with it and
  *    says People changed: no contact value either way;
  *  - the map's lists take a country's name from the table of how each writes an address, which has nobody in it;
@@ -271,6 +276,8 @@ const MAY_NAME_PEOPLE = new Map([
   ["src-tauri/src/map_data/geo.rs", /\bcrate::people::address_format::by_code\b/g],
   ["src-tauri/src/commands/your_places.rs", /\bcrate::people::address_text::wanted\b/g],
   ["src-tauri/src/your_places_tests.rs", /\bcrate::people::address_text::wanted\b/g],
+  [MEMORIES, /\bcrate::people::for_assistant::(about_whom|About)\b/g],
+  [CHANGES, /\bcrate::people::([Nn]amed)\b/g],
 ]);
 
 /** What either read may not hold: a way to write, and a word for any other thing PM knows of a person. */
@@ -303,14 +310,15 @@ const MODS_READS = [
   },
 ];
 
-/** What may name `for_assistant`: the module that declares it, itself, the gatherer, what a chat is given and
- *  what a mail is written from. */
+/** What may name `for_assistant`: the module that declares it, itself, the gatherer, what a chat is given,
+ *  what a mail is written from and what PM remembers. */
 const NAMES_FOR_ASSISTANT = new Set([
   "src-tauri/src/people/mod.rs",
   FOR_ASSISTANT,
   GATHER,
   FOR_CHAT,
   LETTERS,
+  MEMORIES,
 ]);
 /** What the assistant's read may not hold: a way to write, a way out, or a model to hand it to. (A Rust set's
  *  own `insert` is no statement, so the words are read as SQL has them.) */
@@ -935,7 +943,16 @@ export function scan(root) {
       if (at) {
         problems.push(
           `${at} names \`people::for_assistant\`, what the assistant may read of the address book; ` +
-            `only ${GATHER}, ${FOR_CHAT} and ${LETTERS} may`,
+            `only ${GATHER}, ${FOR_CHAT}, ${LETTERS} and ${MEMORIES} may`,
+        );
+      }
+    }
+    if (path === MEMORIES || path === CHANGES) {
+      const at = where(path, code, MODEL_PATH);
+      if (at) {
+        problems.push(
+          `${at} calls a model, and finds out whom of the contacts a memory is about: that is for the ` +
+            `person's eyes`,
         );
       }
     }

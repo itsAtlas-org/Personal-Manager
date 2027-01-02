@@ -33,8 +33,9 @@ use chrono::{NaiveDate, NaiveDateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::assistant::against;
 use crate::assistant::changes::{self, From, Now, Origin};
-use crate::assistant::memories;
+use crate::assistant::memories::{self, Said};
 use crate::error::{Error, Result};
 use crate::preferences::{self, DraftPreference};
 use crate::{chat, clock, entities, AppState};
@@ -78,12 +79,30 @@ fn written_on(pairs: &[chat::TurnPair], zone: chrono_tz::Tz) -> NaiveDate {
     clock::today_in_at(zone, at)
 }
 
+/// Something the model read out of a chat, with what PM's code made out about it.
+struct Found {
+    draft: DraftPreference,
+    /// The reply to the message it was said in ([`chat::TurnPair::turn_id`]).
+    answered_by: Option<i64>,
+    /// What PM keeps that it goes against.
+    old: Option<i64>,
+}
+
+/// The user's message that `reply` answers.
+fn message_before(conn: &Connection, conversation_id: i64, reply: i64) -> Result<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT MAX(id) FROM messages WHERE conversation_id = ?1 AND role = 'user' AND id < ?2",
+        params![conversation_id, reply],
+        |r| r.get(0),
+    )?)
+}
+
 /// Put what was found before the person, and remember how far this chat was read (`cursor_to`), all or nothing.
 /// It waits in the chat and in Teach ([`changes::suggest`]). Answers how many are new.
 fn persist_extraction(
     conn: &Connection,
     conversation_id: i64,
-    found: &[DraftPreference],
+    found: &[Found],
     cursor_to: i64,
     model: Option<&str>,
 ) -> Result<usize> {
@@ -96,7 +115,19 @@ fn persist_extraction(
         today: clock::today_sql_in(zone),
         zone,
     };
-    let drafts = memories::drafts(conn, found)?;
+    let mut drafts = Vec::new();
+    for one in found {
+        let said = Said {
+            chat: conversation_id,
+            message: one
+                .answered_by
+                .map(|reply| message_before(conn, conversation_id, reply))
+                .transpose()?
+                .flatten(),
+        };
+        let change = memories::change_for(conn, &one.draft)?;
+        drafts.extend(change.map(|c| memories::plain(memories::placed(c, one.old, Some(said)))));
+    }
     changes::suggest(conn, origin, drafts, &now, model, |tx| {
         tx.execute(
             "UPDATE chat_sessions SET prefs_covers_up_to_turn_id = ?1 WHERE conversation_id = ?2",
@@ -300,6 +331,32 @@ pub(crate) async fn extract_for_session(app: &AppHandle, conversation_id: i64) -
         ));
     };
 
+    // Which of it goes against something PM keeps, so that PM asks to replace that. Without an answer it is
+    // asked about as something new: nothing is used before the yes either way.
+    let old = go_against(app, &route, &drafts, "chat_prefs")
+        .await
+        .unwrap_or_else(|e| {
+            eprintln!("chat-prefs: couldn't compare with what PM keeps ({e})");
+            vec![None; drafts.len()]
+        });
+    let said: Vec<i64> = extractable(&pairs).map(|p| p.turn_id).collect();
+    let found: Vec<Found> = drafts
+        .into_iter()
+        .zip(old)
+        .map(|(draft, old)| Found {
+            // A chat's only new message needs no number.
+            answered_by: match said[..] {
+                [only] => Some(only),
+                _ => draft
+                    .line
+                    .and_then(|n| n.checked_sub(1))
+                    .and_then(|at| said.get(at).copied()),
+            },
+            draft,
+            old,
+        })
+        .collect();
+
     // 4. Short write lock: land the records (resolve + dedup) and advance the cursor together; log spend.
     let inserted = {
         let state = app.state::<AppState>();
@@ -310,12 +367,43 @@ pub(crate) async fn extract_for_session(app: &AppHandle, conversation_id: i64) -
             .model
             .as_deref()
             .or(Some(route.primary_model_id()));
-        let inserted = persist_extraction(&conn, conversation_id, &drafts, cursor_to, model)?;
+        let inserted = persist_extraction(&conn, conversation_id, &found, cursor_to, model)?;
         crate::commands::log_usage(&conn, "chat_prefs", model, &completion.usage, &meta);
         inserted
     };
     let _ = app.emit(crate::commands::ASSISTANT_CHANGED, ());
     Ok(inserted)
+}
+
+/// For each of `found`, what PM keeps that it goes against ([`against`]). Asks no model where PM keeps nothing.
+pub(crate) async fn go_against(
+    app: &AppHandle,
+    plan: &crate::llm_gateway::Plan,
+    found: &[DraftPreference],
+    spent_on: &str,
+) -> Result<Vec<Option<i64>>> {
+    let asked = {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        against::Asked::read(&conn, found)?
+    };
+    let Some(asked) = asked else {
+        return Ok(vec![None; found.len()]);
+    };
+    let shape = against::shape();
+    let crate::llm_gateway::LlmOutcome { completion, meta } =
+        crate::llm_gateway::complete(app, plan, &asked.messages, false, Some(&shape)).await?;
+    {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        let model = completion
+            .model
+            .as_deref()
+            .or(Some(plan.primary_model_id()));
+        crate::commands::log_usage(&conn, spent_on, model, &completion.usage, &meta);
+    }
+    let reply = completion.usable_text();
+    asked.answer(reply.ok_or_else(|| Error::Other("the reply could not be used".into()))?)
 }
 
 /// Extract from every session that has completed turns past its extraction cursor — the launch catch-up
@@ -492,8 +580,17 @@ mod tests {
             project_name: project.map(String::from),
             condition: None,
             value: value.into(),
-            ends_on: None,
+            ..DraftPreference::default()
         }
+    }
+
+    fn found(drafts: &[DraftPreference]) -> Vec<Found> {
+        let each = drafts.iter().cloned().map(|draft| Found {
+            draft,
+            answered_by: None,
+            old: None,
+        });
+        each.collect()
     }
 
     /// "Until Friday" counts from the person's day the newest message was written on: stored times
@@ -533,10 +630,13 @@ mod tests {
         all.map(|e| {
             let change = serde_json::to_value(&e.change).unwrap();
             let set = change.as_object().unwrap().iter();
-            let set = set.filter(|(_, v)| !v.is_null()).map(|(_, v)| match v {
-                serde_json::Value::String(s) => s.clone(),
-                other => other.to_string(),
-            });
+            let says = |v: &serde_json::Value| !v.is_null() && *v != serde_json::json!([]);
+            let set = set
+                .filter(|(key, v)| *key != "chat" && says(v))
+                .map(|(_, v)| match v {
+                    serde_json::Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                });
             set.collect::<Vec<_>>().join(" | ")
         })
         .collect()
@@ -554,7 +654,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = open_db(dir.path());
         let conv = session(&conn, None);
-        let say = |ends_on| persist_extraction(&conn, conv, &[paris(ends_on)], 2, None).unwrap();
+        let say =
+            |ends_on| persist_extraction(&conn, conv, &found(&[paris(ends_on)]), 2, None).unwrap();
 
         assert_eq!(say(None), 1);
         assert_eq!(say(Some("9999-01-01")), 0);
@@ -575,7 +676,8 @@ mod tests {
         };
         let id = add("I am in Paris").unwrap();
         preferences::set_ends_on(&conn, id, Some("9999-01-01")).unwrap();
-        let say = |ends_on| persist_extraction(&conn, conv, &[paris(ends_on)], 2, None).unwrap();
+        let say =
+            |ends_on| persist_extraction(&conn, conv, &found(&[paris(ends_on)]), 2, None).unwrap();
 
         assert_eq!(say(None), 0);
         assert_eq!(say(Some("9999-01-01")), 0, "the same end is nothing new");
@@ -604,7 +706,7 @@ mod tests {
             draft("global", None, "Use DD-MM-YYYY dates"),
             draft("global", None, "  use dd-mm-yyyy dates  "), // the same, in other letters
         ];
-        let say = || persist_extraction(&conn, conv, &drafts, 4, Some("a/model")).unwrap();
+        let say = || persist_extraction(&conn, conv, &found(&drafts), 4, Some("a/model")).unwrap();
         assert_eq!(say(), 1);
         assert_eq!(say(), 0, "the same turns read again");
 
@@ -625,13 +727,57 @@ mod tests {
         assert_eq!(cursor, Some(4));
     }
 
+    /// It names the very message, and deleted it isn't learned from there again: no message is read twice.
+    #[test]
+    fn a_memory_points_to_its_message_and_a_deleted_one_is_not_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_db(dir.path());
+        let conv = session(&conn, None);
+        let say = |role: &str, content: &str| {
+            let sql = "INSERT INTO messages(conversation_id, role, content) VALUES (?1, ?2, ?3)";
+            conn.execute(sql, params![conv, role, content]).unwrap();
+            conn.last_insert_rowid()
+        };
+        say("user", "What is due this week, and what can wait?");
+        say("assistant", "Nothing.");
+        let line = say("user", "Good. I never work on Sundays");
+        let reply = say("assistant", "Noted.");
+        let new_ones = || {
+            let sql =
+                "SELECT prefs_covers_up_to_turn_id FROM chat_sessions WHERE conversation_id = ?1";
+            let read: Option<i64> = conn.query_row(sql, [conv], |r| r.get(0)).unwrap();
+            chat::completed_turn_pairs_after(&conn, conv, read).unwrap()
+        };
+        assert_eq!(new_ones().len(), 2);
+        let one = Found {
+            draft: draft("global", None, "Never works on Sundays"),
+            answered_by: Some(reply),
+            old: None,
+        };
+        persist_extraction(&conn, conv, &[one], reply, None).unwrap();
+        let now = Now {
+            today: "2026-12-29".into(),
+            zone: chrono_tz::UTC,
+        };
+        let waiting = changes::waiting(&conn).unwrap()[0].id;
+        let _ = changes::decide(&conn, &[waiting], true, false, &now).unwrap();
+        let kept = preferences::list_preferences(&conn).unwrap().remove(0);
+        assert_eq!(
+            (kept.conversation_id, kept.message_id),
+            (Some(conv), Some(line))
+        );
+
+        memories::delete(&conn, kept.id).unwrap();
+        assert!(new_ones().is_empty());
+    }
+
     #[test]
     fn a_project_that_is_not_there_is_left_out_and_never_made() {
         let dir = tempfile::tempdir().unwrap();
         let conn = open_db(dir.path());
         let conv = session(&conn, None);
         let drafts = [draft("project", Some("Nonesuch"), "Keep replies terse")];
-        persist_extraction(&conn, conv, &drafts, 8, None).unwrap();
+        persist_extraction(&conn, conv, &found(&drafts), 8, None).unwrap();
         assert_eq!(waits(&conn), ["add_memory | Keep replies terse"]);
         let projects = entities::canonical_project_names(&conn).unwrap();
         assert!(!projects.iter().any(|p| p == "Nonesuch"));

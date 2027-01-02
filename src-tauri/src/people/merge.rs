@@ -727,6 +727,9 @@ pub struct UndoStep {
     folded_tasks: Vec<TaskRow>,
     added_tasks: Vec<TaskRow>,
     moved_sources: Vec<i64>,
+    /// What PM remembers about the folded person (`preferences`). A merge from before that has none.
+    #[serde(default)]
+    moved_memories: Vec<i64>,
     /// Photos that came along with those links. A merge from before PM kept photos has none.
     #[serde(default)]
     moved_photos: Vec<i64>,
@@ -1028,6 +1031,15 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         rows
     };
     let folded_events = super::on_events::rows_of(tx, from)?;
+    let moved_memories = ids_of(
+        tx,
+        "SELECT id FROM preferences WHERE person_id = ?1 ORDER BY id",
+        &[int(from)],
+    )?;
+    tx.execute(
+        "UPDATE preferences SET person_id = ?1 WHERE person_id = ?2",
+        params![into, from],
+    )?;
     let folded_tasks = super::on_tasks::rows_of(tx, from)?;
     let moved_sources = ids_of(
         tx,
@@ -1256,6 +1268,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         moved_me,
         relinked,
         moved_sources,
+        moved_memories,
         moved_photos,
         dropped_creates,
         pairs_before,
@@ -1493,6 +1506,12 @@ fn hand_back(tx: &Connection, s: &UndoStep) -> Result<()> {
     super::on_events::unfollow_merge(tx, s.folded, s.survivor, &s.folded_events, &s.added_events)?;
     super::on_tasks::unfollow_merge(tx, s.folded, s.survivor, &s.folded_tasks, &s.added_tasks)?;
     super::photos::unfollow_merge(tx, s.folded, s.survivor, &s.moved_photos)?;
+    for memory in &s.moved_memories {
+        tx.execute(
+            "UPDATE preferences SET person_id = ?1 WHERE id = ?2 AND person_id = ?3",
+            params![s.folded, memory, s.survivor],
+        )?;
+    }
     Ok(())
 }
 

@@ -103,6 +103,28 @@ fn two_people_nobody_touched_since_are_as_they_were() {
     );
 }
 
+/// What PM remembers about somebody goes back with them (`preferences.person_id`).
+#[test]
+fn a_memory_goes_back_to_whom_it_is_about() {
+    use crate::preferences::{add_preference, describe};
+    let (_d, conn) = store();
+    let (a, b, _x) = rich_pair(&conn);
+    let about = |id: i64| {
+        let m = add_preference(&conn, "global", None, None, "Likes tea", "user", 1.0, true);
+        let m = m.unwrap();
+        describe(&conn, m, "fact", Some(id), None).unwrap();
+        m
+    };
+    let (of_a, of_b) = (about(a), about(b));
+    merge_ab(&conn, a, b);
+    separate(&conn, a, of(&conn, a).unwrap()[0].id).unwrap();
+    let whom = |m: i64| -> Option<i64> {
+        let sql = "SELECT person_id FROM preferences WHERE id = ?1";
+        conn.query_row(sql, [m], |r| r.get(0)).unwrap()
+    };
+    assert_eq!((whom(of_a), whom(of_b)), (Some(a), Some(b)));
+}
+
 #[test]
 fn what_was_changed_since_stays_with_whoever_stayed() {
     let (_d, conn) = store();

@@ -26,6 +26,7 @@ export const canEdit = ({ change }: AssistantEntry) =>
     "milestone_date",
     "add_memory",
     "edit_memory",
+    "replace_memory",
     "move_thing",
   ].includes(change.kind);
 
@@ -94,7 +95,8 @@ export function ChangeEditor({
   const [value, setValue] = useState(text("value"));
   const [condition, setCondition] = useState(text("condition"));
   const [endsOn, setEndsOn] = useState(text("ends_on"));
-  const isMemory = change.kind === "add_memory" || change.kind === "edit_memory";
+  const isNew = change.kind === "add_memory" || change.kind === "replace_memory";
+  const isMemory = isNew || change.kind === "edit_memory";
   const isTask = change.kind === "add_task" || change.kind === "edit_task";
   const set = (part: Partial<Values>) => setNow((v) => ({ ...v, ...part }));
 
@@ -118,7 +120,7 @@ export function ChangeEditor({
           ? { ...change, status }
           : change.kind === "milestone_date"
             ? { ...change, date }
-            : change.kind === "add_memory"
+            : change.kind === "add_memory" || change.kind === "replace_memory"
               ? { ...change, value, condition: condition || null, ends_on: endsOn || null }
               : change.kind === "edit_memory"
                 ? { ...change, value, ends_on: endsOn || null }
@@ -236,7 +238,7 @@ export function ChangeEditor({
               />
             )}
           </Field>
-          {text("condition") && change.kind === "add_memory" && (
+          {text("condition") && isNew && (
             <Field label={say("Only when")}>
               {(a11y) => (
                 <Input
@@ -254,7 +256,7 @@ export function ChangeEditor({
                 id={a11y.id}
                 className="h-9 px-3 text-sm"
                 ariaLabel={say("Until")}
-                clearable={change.kind === "add_memory"}
+                clearable={isNew}
                 value={endsOn}
                 onCommit={setEndsOn}
               />

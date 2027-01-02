@@ -108,34 +108,62 @@ pub async fn change_from_focus(
     ordered
 }
 
-/// What else a line in the Focus box would change, asked about like any change (#1713): PM is to remember `draft`, or
-/// the reminder `flag` is done. The router found it, which the box has with the assistant off too, so this doesn't
-/// need it on either.
+/// What else a line in the Focus box would change: PM is to remember `draft`, or the reminder `flag` is done. The router
+/// found it, which the box has with the assistant off too, so this doesn't need it on either. A reminder is asked
+/// about like any change (#1713). Something new about the person is kept at once and shown as saved, unless it goes
+/// against what PM keeps or was said `aloud` ([`memories::said_in_focus`]).
 #[tauri::command]
 pub async fn ask_about_focus_line(
     window: tauri::Window,
     text: String,
     draft: Option<DraftPreference>,
     flag: Option<i64>,
+    aloud: bool,
 ) -> Result<Ordered> {
     require_changes_window(&window)?;
     let app = window.app_handle().clone();
     let typed = focus::typed(&text)?;
-    let said = typed.clone();
-    let proposed = write(window, move |conn, _, now| {
-        let change = match (&draft, flag) {
-            (Some(draft), _) => memories::change_for(conn, draft)?,
-            (None, id) => id.map(|id| Change::ResolveFlag { id }),
-        };
+    let state = app.state::<AppState>();
+    let asked = ask_about(window, &app, typed.clone(), draft, flag, aloud);
+    let ordered = state.in_one_vault(Box::pin(asked)).await.map(ordered);
+    log_what_came(&app, &typed, &ordered);
+    ordered
+}
+
+async fn ask_about(
+    window: tauri::Window,
+    app: &AppHandle,
+    said: String,
+    draft: Option<DraftPreference>,
+    flag: Option<i64>,
+    aloud: bool,
+) -> Result<Proposed> {
+    let old = match &draft {
+        Some(draft) => goes_against(app, draft).await,
+        None => Ok(None),
+    };
+    write(window, move |conn, _, now| {
+        if let Some(draft) = &draft {
+            let kept = memories::said_in_focus(conn, &said, draft, old, aloud, now)?;
+            return Ok((kept, Aftermath::default()));
+        }
+        let change = flag.map(|id| Change::ResolveFlag { id });
         let drafts = change.map(memories::plain).into_iter().collect();
         let origin = Origin::of(From::Focus);
         let proposed = changes::propose(conn, origin, &said, drafts, Small::Ask, now, None)?;
         Ok((proposed, Aftermath::default()))
     })
-    .await;
-    let ordered = proposed.map(ordered);
-    log_what_came(&app, &typed, &ordered);
-    ordered
+    .await
+}
+
+/// What PM keeps that the line goes against, as the assistant's own model sees it: what was typed here is for no other.
+async fn goes_against(app: &AppHandle, draft: &DraftPreference) -> Result<Option<i64>> {
+    let plan = llm_gateway::resolve_plan(app, Role::Assistant)?
+        .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))?
+        .while_somebody_waits();
+    let found = std::slice::from_ref(draft);
+    let old = crate::chat_prefs::go_against(app, &plan, found, "background").await?;
+    Ok(old.into_iter().next().flatten())
 }
 
 /// The person picked which one they meant.

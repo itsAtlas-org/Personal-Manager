@@ -2553,7 +2553,7 @@ mod tests {
             ),
             (
                 "preferences",
-                "INSERT INTO preferences(scope, value) VALUES ('global', 'strong tea')",
+                "INSERT INTO preferences(scope, value, source) VALUES ('global', 'strong tea', 'user')",
             ),
             (
                 "connector_sources",

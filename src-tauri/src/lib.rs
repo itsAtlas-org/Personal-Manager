@@ -3798,6 +3798,8 @@ pub fn run() {
             commands::note_event_change,
             commands::set_event_undone,
             commands::undo_last_assistant_change,
+            commands::not_about_me,
+            commands::memories_from_chat,
             commands::assistant_try,
             commands::chat_access,
             commands::answer_chat_access,

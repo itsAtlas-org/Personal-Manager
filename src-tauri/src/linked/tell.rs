@@ -12,11 +12,12 @@ use super::cards::Board;
 use super::say::{Field, Thing};
 use super::store::{self, Fields, Known};
 use crate::error::Result;
-use crate::marks::{self, CARD, KINDS};
+use crate::marks::{self, CARD, KINDS, MEMORY};
 
 /// All kinds, each after those it can name.
 pub(super) fn kinds() -> impl DoubleEndedIterator<Item = &'static str> {
-    KINDS.iter().map(|k| k.name).chain([CARD])
+    let told = KINDS.iter().map(|k| k.name).filter(|k| *k != MEMORY);
+    told.chain([CARD])
 }
 
 /// What `device` doesn't know of `kind` after turn `sent`.

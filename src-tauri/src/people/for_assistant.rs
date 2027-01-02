@@ -9,8 +9,8 @@
 //! this computer. The Assistant page in Settings says so beside the switches that stop it.
 //!
 //! `scripts/check-contacts-write-fence.mjs` holds this file to that (rule 10): it writes nothing, it names
-//! nothing that reaches the network or a model, and only `assistant/gather.rs`, `assistant/for_chat.rs` and
-//! `assistant/letters.rs` may name it, each for its own functions. A mod and the MCP server still get nothing from here.
+//! nothing that reaches the network or a model, and only `assistant/gather.rs`, `assistant/for_chat.rs`,
+//! `assistant/letters.rs` and `assistant/memories.rs` ([`about_whom`], #1714) may name it, each for its own functions. A mod and the MCP server still get nothing from here.
 //!
 //! **Not everybody.** An address book can hold thousands of people. The assistant gets those in the events
 //! of the next days, with a birthday soon, seen or added since the last look, those it is time to be in touch
@@ -504,6 +504,67 @@ pub fn whom_to_write(conn: &Connection, typed: &str) -> Result<Vec<(String, Vec<
     Ok(out)
 }
 
+/// Whom a line the user wants remembered is about. No model sees this.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub enum About {
+    /// Nobody in the address book.
+    Nobody,
+    One(i64),
+    /// The name is that of each of these.
+    Which(Vec<i64>),
+}
+
+/// Who `text` is about: one person by what they are called, or by what they are to the user ("my sister"). Where
+/// it names several by names of their own, it is about the first; where one name fits several, PM doesn't choose.
+pub fn about_whom(conn: &Connection, text: &str) -> Result<About> {
+    let rows = everybody(conn)?;
+    let nicknames = values_of(conn, KIND_NICKNAME)?;
+    let you = me::me(conn)?;
+    let folded = fold_key(text);
+    let said = name_check::split(&folded);
+    // Each with where in the text they come first, and with what they are called there.
+    let mut named: Vec<(usize, i64, HashSet<String>)> = Vec::new();
+    for id in named_by(&rows, &nicknames, text, false) {
+        let Some(row) = rows.iter().find(|r| r.id == id) else {
+            continue;
+        };
+        let first = (row.given.as_deref()).or_else(|| row.name.split_whitespace().next());
+        let known_as = nicknames.get(&id).into_iter().flatten().map(String::as_str);
+        let called: HashSet<String> = [Some(row.name.as_str()), first, row.family.as_deref()]
+            .into_iter()
+            .flatten()
+            .chain(known_as)
+            .map(fold_key)
+            .filter(|key| name_check::is_in(key, &folded, &said))
+            .collect();
+        let place = called.iter().filter_map(|key| folded.find(key)).min();
+        named.push((place.unwrap_or(folded.len()), id, called));
+    }
+    for (place, id, word) in yours_at(conn, text)? {
+        match named.iter_mut().find(|(_, known, _)| *known == id) {
+            Some((at, _, called)) => {
+                *at = place.min(*at);
+                called.insert(word);
+            }
+            None => named.push((place, id, HashSet::from([word]))),
+        }
+    }
+    named.retain(|(_, id, _)| you != Some(*id));
+    named.sort_by_key(|(place, ..)| *place);
+    let Some((_, first, of_first)) = named.first() else {
+        return Ok(About::Nobody);
+    };
+    let same: Vec<i64> = named
+        .iter()
+        .filter(|(_, _, called)| !called.is_disjoint(of_first))
+        .map(|(_, id, _)| *id)
+        .collect();
+    Ok(match same.len() {
+        0 | 1 => About::One(*first),
+        _ => About::Which(same),
+    })
+}
+
 /// Whom `text` names: by their whole name, else by a first name, a nickname or a family name. With a whole
 /// name in it, the others who share only a part of that name aren't meant.
 fn named_by(
@@ -560,28 +621,36 @@ fn named_by(
 
 /// Whom the user calls theirs in `text`: "my sister", "my colleagues".
 fn yours_by_word(conn: &Connection, text: &str) -> Result<Vec<i64>> {
+    let mut out: Vec<i64> = yours_at(conn, text)?
+        .into_iter()
+        .map(|(_, id, _)| id)
+        .collect();
+    out.sort_unstable();
+    Ok(out)
+}
+
+/// The same, each with where in the text that stands and the word.
+fn yours_at(conn: &Connection, text: &str) -> Result<Vec<(usize, i64, String)>> {
     let folded = fold_key(text);
     let spaced = spaced(&folded);
     if !spaced.contains(" my ") {
         return Ok(Vec::new());
     }
     let relations = values_of(conn, KIND_TO_YOU)?;
-    let mut out: Vec<i64> = relations
+    Ok(relations
         .into_iter()
-        .filter(|(_, values)| {
-            values.iter().any(|v| {
+        .filter_map(|(id, values)| {
+            values.iter().find_map(|v| {
                 let word = self::spaced(&fold_key(v));
                 let word = word.trim();
-                !word.is_empty()
-                    && ["", "s"]
-                        .iter()
-                        .any(|end| spaced.contains(&format!(" my {word}{end} ")))
+                let at = ["", "s"]
+                    .iter()
+                    .find_map(|end| spaced.find(&format!(" my {word}{end} ")));
+                at.filter(|_| !word.is_empty())
+                    .map(|at| (at, id, format!("my {word}")))
             })
         })
-        .map(|(id, _)| id)
-        .collect();
-    out.sort_unstable();
-    Ok(out)
+        .collect())
 }
 
 /// The words of a folded line as the rules here read them ([`crate::lang`]), one space around each.

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What another device of the person's has to be told of (INVARIANTS.md I-54): for every task, stack, project,
-//! milestone and Pinboard card, an id that is the same on all devices, and when each part of it last changed.
+//! milestone, Pinboard card and thing PM remembers, an id that is the same on all devices, and when each part of it
+//! last changed.
 //!
 //! Nothing is sent anywhere by this. It is what a link between two devices needs to have been kept all along:
 //! a time can't be worked out afterwards, and a thing that is gone leaves nothing to read.
@@ -71,8 +72,12 @@ pub(crate) const CLASH: &str = "clash";
 pub(crate) const BOARD: (&str, &str) = ("atlas.pinboard", "board");
 pub(crate) const CARD: &str = "card";
 
+/// What PM remembers about the person. It has its ids and marks, and the link neither sends nor takes it
+/// (`linked::tell::kinds`, INVARIANTS.md I-61): that is a decision of its own.
+pub(crate) const MEMORY: &str = "memory";
+
 /// In the order in which one can name another.
-pub(crate) const KINDS: [Kind; 5] = [
+pub(crate) const KINDS: [Kind; 6] = [
     Kind {
         name: PROJECT,
         table: "projects",
@@ -180,6 +185,35 @@ pub(crate) const KINDS: [Kind; 5] = [
         names: &[],
         once: &[],
         stays: &["id"],
+    },
+    Kind {
+        name: MEMORY,
+        table: "preferences",
+        key: "id",
+        own_id: false,
+        carried: &[
+            "scope",
+            "entity_id",
+            "condition",
+            "value",
+            "user_confirmed",
+            "kind",
+            "person_id",
+            "starts_on",
+            "ends_on",
+            "replaces",
+        ],
+        light: &[],
+        names: &[],
+        // Said once, with the memory. The chat it was said in is on this device.
+        once: &["source", "created_at"],
+        stays: &[
+            "id",
+            "confidence",
+            "updated_at",
+            "conversation_id",
+            "message_id",
+        ],
     },
 ];
 

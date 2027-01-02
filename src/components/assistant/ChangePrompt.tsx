@@ -13,16 +13,23 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from
 import {
   assistantLog,
   decideAssistantChanges,
+  notAboutMe,
   onAssistantChanged,
+  reviseAssistantChange,
   setAssistantSmall,
   undoAssistantChanges,
 } from "../../lib/ipc";
-import type { AssistantEntry, AssistantOutcome, AssistantProposed } from "../../lib/types";
+import type {
+  AssistantChange,
+  AssistantEntry,
+  AssistantOutcome,
+  AssistantProposed,
+} from "../../lib/types";
 import { Button, Callout } from "../ui";
 import { ChangeFrame } from "./ChangeFrame";
 import { canEdit, ChangeEditor } from "./ChangeEditor";
 import { ChangeText, MovedOn } from "./ChangeText";
-import { heading, origin, verb } from "./changeWords";
+import { heading, isNewMemory, origin, verb } from "./changeWords";
 import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 /** A press that was meant: not Enter still held down from before, and not the second half of a double click, which
@@ -67,6 +74,8 @@ export function ChangePrompt({
 }) {
   const [entries, setEntries] = useState(proposed.entries);
   const [offer, setOffer] = useState(proposed.offer);
+  /** PM saved it without asking, so the person may say that PM got it wrong altogether. */
+  const [atOnce] = useState(proposed.entries.every((e) => e.state === "applied"));
   // One that waits can change while it is shown, when something else does.
   const fresh = JSON.stringify(proposed.entries);
   const [seen, setSeen] = useState(fresh);
@@ -154,6 +163,28 @@ export function ChangePrompt({
     return e.state === "proposed" ? e.since : [];
   };
   const asks = waits.filter((e) => since(e).length === 0);
+  /** The name in it fits several contacts, and only the person knows which. */
+  const unclear = asks.some((e) => e.which?.length);
+  const choose = (entry: AssistantEntry, person: number | null) =>
+    run(async () => {
+      const next = { ...entry.change, person, which: [] } as AssistantChange;
+      const now = await reviseAssistantChange(entry.id, next);
+      stands(
+        entries.map((e) => (e.id === now.id ? now : e)),
+        offer,
+      );
+    });
+  const notMe = (entry: AssistantEntry) =>
+    run(async () => {
+      const outcome = (await notAboutMe(entry.id))[0];
+      if (outcome?.result !== "done") {
+        if (outcome) setHeld({ [entry.id]: { action: "undo", outcome } });
+        return;
+      }
+      const now = entries.map((e) => (e.id === entry.id ? { ...e, state: "undone" as const } : e));
+      stands(now, offer);
+      setSaid(heading(now));
+    });
   const refuse = (of: AssistantEntry[]) =>
     run(async () => {
       await decideAssistantChanges(ids(of), false);
@@ -179,6 +210,31 @@ export function ChangePrompt({
           return (
             <li key={entry.id}>
               <ChangeText entry={entry} asks />
+              {waiting && !!entry.which?.length && (
+                <div className="mt-2" role="group" aria-label={say("Who is it about?")}>
+                  <p className="text-sm text-ink2">{say("Who is it about?")}</p>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    {entry.which.map((p) => (
+                      <Button
+                        key={p.id}
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void choose(entry, p.id)}
+                      >
+                        {p.hint ? `${p.name} (${p.hint})` : p.name}
+                      </Button>
+                    ))}
+                    <Button
+                      size="sm"
+                      variant="tertiary"
+                      disabled={busy}
+                      onClick={() => void choose(entry, null)}
+                    >
+                      {say("Somebody else")}
+                    </Button>
+                  </div>
+                </div>
+              )}
               {from && (
                 <p data-origin="" className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">
                   {origin(entry)}
@@ -221,16 +277,18 @@ export function ChangePrompt({
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {asks.length > 0 && (
             <>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={busy}
-                data-say="yes"
-                data-ask={sayCount(asks.length, "Shall I do that?", "Shall I do all of that?")}
-                {...onPurpose(() => void act("yes", ids(asks)))}
-              >
-                {sayCount(asks.length, "Yes", "Yes, all")}
-              </Button>
+              {!unclear && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={busy}
+                  data-say="yes"
+                  data-ask={sayCount(asks.length, "Shall I do that?", "Shall I do all of that?")}
+                  {...onPurpose(() => void act("yes", ids(asks)))}
+                >
+                  {sayCount(asks.length, "Yes", "Yes, all")}
+                </Button>
+              )}
               {entries.length === 1 && canEdit(entries[0]) && (
                 <Button size="sm" disabled={busy} onClick={() => setEditing(true)}>
                   {say("Edit")}
@@ -255,6 +313,16 @@ export function ChangePrompt({
               onClick={() => void act("undo", ids(made))}
             >
               {say("Undo")}
+            </Button>
+          )}
+          {atOnce && made.length === 1 && isNewMemory(made[0]) && (
+            <Button
+              variant="tertiary"
+              size="sm"
+              disabled={busy}
+              onClick={() => void notMe(made[0])}
+            >
+              {say("That isn't about me")}
             </Button>
           )}
           {waits.length === 0 && (

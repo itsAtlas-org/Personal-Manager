@@ -113,9 +113,9 @@ export function useProjectChat(project: string | null) {
   /** Delete a past chat from the sidebar (card 7G). If it was the one open in the pane, reset to a
    *  fresh chat; then refresh this project's list. Irreversible — the caller confirms first. */
   const deleteConversation = useCallback(
-    async (id: number) => {
+    async (id: number, memoriesToo: boolean) => {
       try {
-        await apiDeleteConversation(id);
+        await apiDeleteConversation(id, memoriesToo);
       } catch (e) {
         chat.setError(String(e));
         return;

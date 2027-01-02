@@ -310,6 +310,33 @@ fn a_crowd_is_cut_to_the_most_that_one_bundle_reads() {
     assert_eq!((people.known.len(), people.others), (PEOPLE_MOST, 5));
 }
 
+/// Code finds whom a line that is remembered is about. It never picks between two of the same name.
+#[test]
+fn a_line_is_about_the_first_who_is_named_and_two_of_one_name_are_both_given() {
+    let (_d, conn) = store();
+    let mia = person(&conn, "Mia", "Moore");
+    let ben = person(&conn, "Ben", "Hale");
+    detail(&conn, ben, KIND_TO_YOU, "brother");
+    let about = |text: &str| about_whom(&conn, text).unwrap();
+    assert_eq!(about("I like tea"), About::Nobody);
+    assert_eq!(about("Mia likes tea"), About::One(mia));
+    assert_eq!(about("My brother is allergic to nuts"), About::One(ben));
+    assert_eq!(about("Mia met Ben at school"), About::One(mia));
+
+    let other = person(&conn, "Mia", "Stone");
+    match about("Mia likes tea") {
+        About::Which(mut ids) => {
+            ids.sort_unstable();
+            assert_eq!(ids, [mia, other]);
+        }
+        one => panic!("{one:?}"),
+    }
+    assert_eq!(about("Mia Stone likes tea"), About::One(other));
+    assert_eq!(about("My brother likes Mia's cooking"), About::One(ben));
+    detail(&conn, other, KIND_TO_YOU, "brother");
+    assert!(matches!(about("My brother likes tea"), About::Which(ids) if ids.len() == 2));
+}
+
 #[test]
 fn reading_writes_nothing() {
     let (_d, conn) = store();
