@@ -711,9 +711,8 @@ pub enum SeriesRefusal {
     /// An Outlook series with a Teams call cut in two: its description, which the new part would take
     /// along, holds the joining details of a call the new part hasn't got.
     MeetingOnOutlook,
-    /// "This and following" past an iCloud series' first occurrence.
-    FollowingOnIcloud,
-    /// A new time or repeat for an iCloud series with occurrences changed or removed on their own.
+    /// A new time or repeat for an iCloud series with occurrences changed or removed on their own, or one
+    /// cut in two before such an occurrence.
     OwnChangesOnIcloud,
     /// The same, where PM couldn't read whether there are any.
     OwnChangesUnread,
@@ -949,15 +948,10 @@ impl fmt::Display for SeriesRefusal {
                 "Outlook keeps this online meeting's joining details in its description, so PM \
                  doesn't cut it in two. Change this one or all of them, or do it in Outlook."
             ),
-            SeriesRefusal::FollowingOnIcloud => write!(
-                f,
-                "PM can't change an iCloud event from one occurrence on yet. Change this one or all of \
-                 them, or do it in Apple's Calendar."
-            ),
             SeriesRefusal::OwnChangesOnIcloud => write!(
                 f,
                 "Some occurrences of this event were changed or removed on their own, and would lose \
-                 their place in it. Change every occurrence's time or repeat in Apple's Calendar."
+                 their place in it. Change only this one, or do it in Apple's Calendar."
             ),
             SeriesRefusal::OwnChangesUnread => write!(
                 f,

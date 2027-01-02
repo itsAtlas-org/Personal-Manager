@@ -1014,8 +1014,8 @@ Changing a Google event (#884), an Outlook one (#1490) or an iCloud one (#1491) 
 (`shared::caller_may_write`; the briefing window and any window added later are refused), its private
 `google_io`, `outlook_io` and `icloud_events` are the only code that sends a calendar write (`outlook_io`
 alone may name `microsoft::calendar_request`, the one function that can change anything in an Outlook
-calendar, and `icloud_events` alone `dav::Client::save_to_icloud_calendar`, the one that can in an iCloud
-calendar), and the webview's wrappers are imported only by the editor's hook. The one other thing that writes is a mod's list
+calendar, and `icloud_events` alone `dav::Client::save_to_icloud_calendar` and `move_icloud_event`, the
+two that can in an iCloud calendar), and the webview's wrappers are imported only by the editor's hook. The one other thing that writes is a mod's list
 the user turned on (below), through that same path, with a hook of its own. No module that calls a model names any of it,
 sends an authorised Google request, or holds a Google or Outlook calendar API URL; no other module holds
 such a URL beside anything that could send more than a read; and the write path calls no model.
@@ -1090,6 +1090,8 @@ is saved, and removing the account's calendars clears it. Syncing (`calendar_icl
 asks with PROPFIND, REPORT and GET only. A change is one event file, read fresh, changed line by line
 (`calendar_write/icloud/`: what PM doesn't model goes back as it was) and sent with that version's
 `If-Match`, or `If-None-Match: *` for a new one, so nothing changed at Apple meanwhile is overwritten.
+"This and following" is two files, the rest of the series beginning as a copy of its own event, and an event
+goes to another calendar of the account by a MOVE, whole or not at all and never over another file.
 An event with guests is never changed, since it isn't known whether Apple emails them, and a calendar
 shared to read stays read-only.
 
@@ -1860,7 +1862,7 @@ written only from Google's reply (R3).
 
 PM changes the user's real iCloud Contacts (updates, creates and deletes, and its lists while the
 account keeps them in sync) by writing whole cards, so the path is narrower still. The DAV client has one function that changes
-a contact, `dav::Client::write_to_icloud` (PUT and DELETE; there is no other verb; the one for events is
+a contact, `dav::Client::write_to_icloud` (PUT and DELETE, no other verb; the two for events are
 I-22's), and only
 `contacts_sync/icloud_io.rs`, private to the sync, may name it; only `contacts_sync/outbound_icloud.rs`
 takes that sender. Every write is conditional: a new card only where nothing is, a change or a delete

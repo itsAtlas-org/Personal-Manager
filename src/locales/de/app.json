@@ -4831,7 +4831,7 @@
   "PM can't add guests to iCloud events yet.": "PM kann iCloud-Terminen noch keine Gäste hinzufügen.",
   "PM can't add that.": "Das kann PM nicht hinzufügen.",
   "PM can't allow that combination of permissions.": "PM kann diese Kombination von Erlaubnissen nicht zulassen.",
-  "PM can't change an iCloud event's colour, visibility, guests, video call or calendar.": "Farbe, Sichtbarkeit, Gäste, Videoanruf und Kalender eines iCloud-Termins kann PM nicht ändern.",
+  "PM can't change an iCloud event's colour, visibility, guests or video call.": "Farbe, Sichtbarkeit, Gäste und Videoanruf eines iCloud-Termins kann PM nicht ändern.",
   "PM can't change focus time, out of office, working locations or other special Google events.": "Fokuszeiten, Abwesenheiten, Arbeitsorte und andere besondere Google-Termine kann PM nicht ändern.",
   "PM can't change the list {name} in {provider} without losing something of it, so what you do to that label stays in PM.": "PM kann die Liste {name} in {provider} nicht ändern, ohne etwas daraus zu verlieren. Was du mit dem Label machst, bleibt deshalb in PM.",
   "PM can't change this part without a connection.": "Ohne Verbindung kann PM diesen Teil nicht ändern.",

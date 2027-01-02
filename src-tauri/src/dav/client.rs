@@ -3,14 +3,15 @@
 
 //! PM's own DAV client, for Apple (iCloud). It reads with PROPFIND, REPORT and GET ([`Client::read`])
 //! and changes one card ([`Client::write_to_icloud`]) or one event file
-//! ([`Client::save_to_icloud_calendar`]) with PUT or DELETE. There is no PROPPATCH, MKCOL, MOVE or POST.
+//! ([`Client::save_to_icloud_calendar`]) with PUT or DELETE, and puts one event file on another of the
+//! account's calendars with MOVE ([`Client::move_icloud_event`]). There is no PROPPATCH, MKCOL or POST.
 //!
 //! - **A write function for each kind, with one caller each.** They are named apart from the reads so
 //!   the write fences can hold the first to the iCloud contacts sender (`contacts_sync/icloud_io.rs`,
-//!   INVARIANTS.md I-40) and the second to the iCloud event sender
+//!   INVARIANTS.md I-40) and the other two to the iCloud event sender
 //!   (`commands/calendar_edit/icloud_events.rs`, I-22). Every write carries a condition, and there are
 //!   three ([`Write`]): a new item only where nothing is, and a change or a delete only of the version
-//!   PM has just read. No write can say "whatever is there" ([`Version`] can't hold `*`, which iCloud
+//!   PM has just read. A move has both: only this version, and only where nothing is. No write can say "whatever is there" ([`Version`] can't hold `*`, which iCloud
 //!   has backwards).
 //! - **One transport, one hop loop.** Each account has its own `reqwest::Client` with redirects
 //!   switched off, and [`Client::read`] follows at most [`MAX_REDIRECTS`] itself. reqwest's own
@@ -504,6 +505,45 @@ impl<T: Transport> Client<T> {
             .await
     }
 
+    /// Put the one event file at `from` at `to`, on another calendar of the account, with its name and
+    /// all that is in it: only this version of it, and only where nothing is (412 for either).
+    /// (INVARIANTS.md I-22: called as [`Self::save_to_icloud_calendar`] is.) Both are places the password
+    /// may go to. Answered as [`Self::put_or_delete`] says, but no redirect is followed.
+    pub async fn move_icloud_event(
+        &self,
+        from: &Url,
+        to: &Url,
+        over: &Version,
+    ) -> Result<Written, DavError> {
+        if !href::credentials_allowed(to) {
+            return Err(DavError::HostRefused);
+        }
+        let (reply, _) = self
+            .go(
+                Request {
+                    method: "MOVE",
+                    headers: vec![
+                        ("destination", to.to_string()),
+                        ("overwrite", "F".to_string()),
+                        ("if-match", over.0.clone()),
+                    ],
+                    body: None,
+                    max_body: LISTING_CAP,
+                    redirects: &[],
+                    one_card: true,
+                },
+                from,
+            )
+            .await?;
+        if matches!(reply.status, 300..=399) {
+            return Err(DavError::BadRedirect);
+        }
+        Ok(Written {
+            status: reply.status,
+            version: reply.header("etag").and_then(Version::of),
+        })
+    }
+
     /// Every status but a refused password and a 429 comes back as the answer, for the caller to judge
     /// by what it asked. [`DavError::Offline`] says no answer came, **not that nothing changed**: the
     /// caller reads the item again before it believes either. Only a redirect that says to repeat the
@@ -983,6 +1023,49 @@ mod tests {
         let sent = c.save_to_icloud_calendar(Write::Delete { version: &v1 }, &elsewhere);
         assert!(matches!(sent.await, Err(DavError::HostRefused)));
         assert_eq!(c.transport.seen().len(), 2);
+    }
+
+    /// One file goes to another calendar under its version and never over another file; a redirect isn't
+    /// followed, since where it would go was named in a header.
+    #[tokio::test]
+    async fn an_event_file_goes_to_another_calendar_or_nowhere() {
+        let from = url("https://p12-caldav.icloud.com/1/calendars/home/a.ics");
+        let to = url("https://p12-caldav.icloud.com/1/calendars/work/a.ics");
+        let v1 = version("\"v1\"");
+        for status in [201, 204, 403, 412, 500] {
+            let c = client(ScriptedHops::new(move |_| Ok(reply(status, &[], ""))));
+            let done = c.move_icloud_event(&from, &to, &v1).await.unwrap();
+            assert_eq!((done.status, done.accepted()), (status, status < 300));
+            let seen = c.transport.seen();
+            let [sent] = &seen[..] else {
+                panic!("one request")
+            };
+            assert_eq!((sent.method, sent.body.as_deref()), ("MOVE", None));
+            assert_eq!(sent.url, from.as_str());
+            for (name, value) in [
+                ("destination", to.as_str()),
+                ("overwrite", "F"),
+                ("if-match", "\"v1\""),
+            ] {
+                assert_eq!(sent.header(name), Some(value));
+            }
+        }
+        let c = client(ScriptedHops::new(|_| {
+            Ok(reply(
+                307,
+                &[("Location", "https://p9-caldav.icloud.com/a.ics")],
+                "",
+            ))
+        }));
+        assert!(c.move_icloud_event(&from, &to, &v1).await.is_err());
+        assert_eq!(c.transport.seen().len(), 1);
+        // Neither half may be anywhere but Apple's.
+        let elsewhere = url("https://caldav.example.com/a.ics");
+        for (from, to) in [(&from, &elsewhere), (&elsewhere, &to)] {
+            let sent = c.move_icloud_event(from, to, &v1).await;
+            assert!(matches!(sent, Err(DavError::HostRefused)));
+        }
+        assert_eq!(c.transport.seen().len(), 1);
     }
 
     #[tokio::test]

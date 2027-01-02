@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A scripted iCloud calendar server for tests: discovery, the calendar list, sync-collection with a
-//! change log, calendar-multiget, GET, and PUT and DELETE under their conditions, with iCloud's quirks
+//! change log, calendar-multiget, GET, and PUT, DELETE and MOVE under their conditions, with iCloud's quirks
 //! (a calendar lists itself among its own items) and the ways a server can let PM down, as knobs.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use chrono::{Duration, Utc};
+use reqwest::Url;
 
 use crate::dav::client::fake::{client, reply, ScriptedHops, Seen};
 use crate::dav::client::{Client, DavError, HopReply};
@@ -179,6 +180,49 @@ impl State {
     }
 }
 
+/// A MOVE of one file, as RFC 4918 says it: this version of it, and never over another.
+fn take(s: &mut State, seen: &Seen, calendar: &str, name: &str) -> Result<HopReply, DavError> {
+    let fault = s.knobs.faults.pop_front();
+    if let Some(Fault::Refuse(status)) = fault {
+        return status_only(status);
+    }
+    assert_eq!(seen.header("overwrite"), Some("F"));
+    let to = seen.header("destination").expect("a place to go");
+    let to = Url::parse(to).expect("a whole address");
+    let to = to.path().strip_prefix(HOME).expect("the same home");
+    let (to, as_name) = to.split_once('/').expect("a file");
+    let (to, as_name) = (to.to_string(), as_name.to_string());
+    if s.knobs
+        .read_only
+        .iter()
+        .any(|id| *id == to || *id == calendar)
+    {
+        return status_only(403);
+    }
+    let held = s.calendars[calendar].objects.get(name).cloned();
+    let Some((version, text)) = held else {
+        return status_only(404);
+    };
+    let this = seen.header("if-match") == Some(format!("\"{version}\"").as_str());
+    let free = s
+        .calendars
+        .get(&to)
+        .map(|cal| !cal.objects.contains_key(&as_name));
+    match (this, free) {
+        (_, None) => return status_only(409),
+        (true, Some(true)) => {}
+        _ => return status_only(412),
+    }
+    s.seq += 2;
+    let seq = s.seq;
+    s.set(seq - 1, calendar, name, None);
+    s.set(seq, &to, &as_name, Some(&text));
+    if let Some(Fault::MadeThen(status)) = fault {
+        return status_only(status);
+    }
+    Ok(reply(201, &[], ""))
+}
+
 impl Server {
     /// A server with one event calendar, "Home", and a list of reminders.
     pub fn usual() -> Server {
@@ -326,6 +370,10 @@ impl Server {
                 if matches!(method, "PUT" | "DELETE") {
                     let (id, name) = (id.to_string(), name.to_string());
                     return s.change(seen, &id, &name);
+                }
+                if method == "MOVE" {
+                    let (id, name) = (id.to_string(), name.to_string());
+                    return take(&mut s, seen, &id, &name);
                 }
                 if body.contains("calendar-multiget") {
                     match &mut s.knobs.multigets {

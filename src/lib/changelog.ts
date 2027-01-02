@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.541.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "iCloud events: change or delete ”This and following”, and move an event to another calendar.",
+    ],
+  },
+  {
     version: "3.540.0-alpha",
     date: "2027-01-01",
     highlights: [
