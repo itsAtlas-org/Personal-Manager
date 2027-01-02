@@ -45,7 +45,7 @@ use super::{
     require_transaction, touch_people, LeapDay, DETAILS_MAX, LABELS_PER_PERSON_MAX, NOTES_MAX,
     PROVIDER_VCARD, STATE_PENDING_CREATE,
 };
-use super::{pairs, partial_date};
+use super::{note_blocks, pairs, partial_date};
 use crate::contacts_accounts::{Acct, AcctKey};
 use crate::error::{Error, Result};
 
@@ -774,6 +774,7 @@ struct Plan {
     met_where: String,
     met_on: Option<String>,
     notes: String,
+    note_blocks: Option<String>,
     starred: bool,
     created_at: String,
     folded_idents: Vec<String>,
@@ -874,6 +875,18 @@ fn plan(conn: &Connection, into: i64, from: i64, choices: &MergeChoices) -> Resu
             "The two sets of notes together are too long to keep both.",
         ));
     }
+    // Whichever words are kept keep their formatting; the same words take it from whoever has it.
+    let (ours, theirs) = (
+        note_blocks::fit(&note_blocks::of(conn, into)?, &notes),
+        note_blocks::fit(&note_blocks::of(conn, from)?, &notes),
+    );
+    let note_blocks = if diff.notes && choices.notes == Some(NotesChoice::Both) {
+        note_blocks::stored(&[ours, theirs].concat(), &notes)
+    } else if ours.is_empty() {
+        note_blocks::stored(&theirs, &notes)
+    } else {
+        note_blocks::stored(&ours, &notes)
+    };
 
     let details = plan_details(&a.details, &b.details);
     if a.details.len() + b.details.len() - details.dropped > DETAILS_MAX {
@@ -919,6 +932,7 @@ fn plan(conn: &Connection, into: i64, from: i64, choices: &MergeChoices) -> Resu
         met_where,
         met_on,
         notes,
+        note_blocks,
         starred: a.starred || b.starred,
         created_at: if b.created_at < a.created_at {
             b.created_at.clone()
@@ -1176,7 +1190,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         "UPDATE people SET display_name = ?2, name_prefix = ?3, given_name = ?4, middle_name = ?5, \
                            family_name = ?6, name_suffix = ?7, birthday = ?8, met_where = ?9, \
                            met_on = ?10, notes = ?11, starred = ?12, created_at = ?13, \
-                           merged_uids = ?14, leap_day = ?15 \
+                           merged_uids = ?14, leap_day = ?15, note_blocks = ?16 \
           WHERE id = ?1",
         params![
             into,
@@ -1193,7 +1207,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
             plan.starred,
             plan.created_at,
             serde_json::to_string(&plan.folded_idents).map_err(|_| refuse("internal error"))?,
-            plan.leap_day.map(LeapDay::word)
+            plan.leap_day.map(LeapDay::word),
+            plan.note_blocks
         ],
     )?;
 

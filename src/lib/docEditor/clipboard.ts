@@ -75,10 +75,10 @@ const paragraph = (words: string): PMNode =>
   S.nodes.paragraph.create(null, words ? S.text(words) : null);
 
 /** Text put in as it is, a paragraph for each line. */
-function literal(text: string): Slice {
+function literal(text: string, blanks = false): Slice {
   const lines = text
     .split("\n")
-    .filter((line, i, all) => line !== "" || all.length === 1 || i === 0);
+    .filter((line, i, all) => blanks || line !== "" || all.length === 1 || i === 0);
   return new Slice(Fragment.from(lines.map(paragraph)), 1, 1);
 }
 
@@ -102,6 +102,17 @@ export interface PasteInto {
   to?: unknown;
   /** What the clipboard has beside the words. */
   html?: string;
+  /** The page is words, not Markdown (a person's notes): each line stays one, the blank ones too. */
+  lines?: boolean;
+}
+
+/** A person's notes hold no pictures: what a document has of them stays there. */
+function withoutPictures(content: Fragment): Fragment {
+  const kept: PMNode[] = [];
+  content.forEach((n) => {
+    if (!isPicture(n)) kept.push(n.isLeaf ? n : n.copy(withoutPictures(n.content)));
+  });
+  return Fragment.from(kept);
 }
 
 /** What a paste puts in the document. */
@@ -112,19 +123,18 @@ export function pastedSlice(raw: string, into: PasteInto): Slice {
     // Words selected from the middle of one cell to the middle of another are not cells to put in:
     // prosemirror-tables can't make a rectangle of them, and throws.
     const { openStart, openEnd } = last.slice;
-    const slice =
-      last.from === (into.to ?? null)
-        ? last.slice
-        : new Slice(withoutFile(last.slice.content), openStart, openEnd);
-    const { content } = slice;
+    const own = last.from === (into.to ?? null);
+    const kept = own ? last.slice.content : withoutFile(last.slice.content);
+    const content = into.lines ? withoutPictures(kept) : kept;
+    const slice = own && !into.lines ? last.slice : new Slice(content, openStart, openEnd);
     const cells = content.firstChild?.type === S.nodes.table && openStart < 2 && openEnd < 2;
     return into.cell && !cells ? inOneLine(content) : slice;
   }
   const formatted = into.plain ? null : pastedBlocks(into.html ?? "");
   if (formatted) return into.cell ? cellSlice(formatted) : asSlice(formatted, text);
   // A table longer than a page takes would freeze it, so its lines come in as they are.
-  if (into.plain || hasLongTables(text)) {
-    const slice = literal(text);
+  if (into.plain || into.lines || hasLongTables(text)) {
+    const slice = literal(text, into.lines);
     return into.cell ? inOneLine(slice.content) : slice;
   }
   let blocks: Fragment;

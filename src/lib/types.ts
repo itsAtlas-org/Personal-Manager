@@ -6877,6 +6877,8 @@ export interface Person {
   /** `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. */
   met_on: string | null;
   notes: string;
+  /** The notes in their blocks where any has formatting, else empty or absent. */
+  note_blocks?: NoteBlock[];
   starred: boolean;
   /** When they went to Trash, or null. */
   /** This person is the user. Absent reads as not. */
@@ -7051,6 +7053,13 @@ export interface PersonDetailDraft {
   linked: number | null;
 }
 
+/** A part of somebody's notes (`people::note_blocks`): its plain words, and the same as Markdown where
+ *  they have formatting. */
+export interface NoteBlock {
+  text: string;
+  md?: string;
+}
+
 /** One person to create or save (`people::PersonDraft`): the whole record. Every field is
  *  required on purpose: Rust defaults an omitted one, and a save writes every column, so a
  *  draft that left out `notes` or `starred` would blank them on the stored person. */
@@ -7067,6 +7076,7 @@ export interface PersonDraft {
   met_where: string;
   met_on: string | null;
   notes: string;
+  note_blocks: NoteBlock[];
   starred: boolean;
   details: PersonDetailDraft[];
 }

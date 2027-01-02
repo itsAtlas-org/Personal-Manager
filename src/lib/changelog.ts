@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.527.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Notes about a person can have headings, lists and highlighted words."],
+  },
+  {
     version: "3.526.0-alpha",
     date: "2027-01-01",
     highlights: ["Contact files bring their photos along, and take them with them."],

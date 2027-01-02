@@ -15,7 +15,16 @@
 // (http, https or mailto); anything else, a handle or a `javascript:` string, is text with Copy.
 // There are no `tel:` links.
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { copyViaHost, openContextMenu } from "../../lib/contextMenu";
 import { meMenuItem } from "../../lib/personMenu";
 import { useRememberedFold } from "../../lib/foldPrefs";
@@ -74,6 +83,10 @@ import { usePersonTasks } from "./usePersonTasks";
 import { YouBadge } from "./YouBadge";
 import { gateOf, NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
 import { say, sayAs, sayCommas } from "../../kit/lib/words";
+
+const FormattedNotes = lazy(() =>
+  import("./FormattedNotes").then((m) => ({ default: m.FormattedNotes })),
+);
 
 interface Props {
   /** The list's row for them: the header until their full record arrives. */
@@ -534,6 +547,10 @@ function Sections({
   }, [person.leap_day]);
 
   // Drawn in the person's own order; an empty one is not drawn.
+  // As typed: words without formatting are not Markdown, and a file's are untrusted.
+  const plainNotes = (
+    <p className="whitespace-pre-wrap break-words text-sm text-ink2">{person.notes}</p>
+  );
   const blocks: Partial<Record<SectionId, ReactNode>> = {
     contact: has("contact") && (
       <RecordSection id="contact">
@@ -702,8 +719,13 @@ function Sections({
     ),
     notes: has("notes") && (
       <RecordSection id="notes">
-        {/* Plain text, as typed: notes are not Markdown here, and a file's notes are untrusted. */}
-        <p className="whitespace-pre-wrap break-words text-sm text-ink2">{person.notes}</p>
+        {person.note_blocks?.length ? (
+          <Suspense fallback={plainNotes}>
+            <FormattedNotes notes={person.notes} blocks={person.note_blocks} />
+          </Suspense>
+        ) : (
+          plainNotes
+        )}
         <StoredNote field="notes" />
       </RecordSection>
     ),

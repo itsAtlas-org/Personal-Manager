@@ -227,6 +227,13 @@ const CAN: Record<ToolbarMenu, FormatKey> = {
 };
 /** What there is to press in a file that can't have formatting. */
 const WORDS_ONLY = GROUPS.filter(([first]) => first.key === "undo" || first.key === "find");
+/** What a short note is written with. Everything else still works by its keys, or pasted. */
+const NOTE_KEYS = new Set<ToolbarKey>([
+  ...(["h2", "bold", "italic", "underline", "strike", "highlight", "link", "clear"] as const),
+  ...(["bullet", "number", "checkbox"] as const),
+]);
+const NOTE = GROUPS.map((g) => g.filter((b) => NOTE_KEYS.has(b.key))).filter((g) => g.length > 0);
+const SETS = { all: GROUPS, words: WORDS_ONLY, note: NOTE } as const;
 
 const WITHOUT_PICTURES = GROUPS.map((group) => group.filter((b) => b.key !== "picture"));
 
@@ -235,8 +242,8 @@ export interface ToolbarHandle {
 }
 
 interface Props {
-  /** A plain text file: nothing in it is formatting. */
-  onlyText: boolean;
+  /** All of it, what there is in a plain text file (nothing in it is formatting), or a note's. */
+  set: keyof typeof SETS;
   /** The document can hold pictures. */
   pictures: boolean;
   /** What the place the cursor is in has, and what can be done there. */
@@ -254,10 +261,11 @@ interface Props {
 }
 
 export function EditorToolbar(props: Props) {
-  const { onlyText, pictures, now, linking, finding, onPress, onTable, onLeave, ref } = props;
-  const groups = onlyText ? WORDS_ONLY : pictures ? GROUPS : WITHOUT_PICTURES;
+  const { set, pictures, now, linking, finding, onPress, onTable, onLeave, ref } = props;
+  const groups = set === "all" && !pictures ? WITHOUT_PICTURES : SETS[set];
+  const ofDocument = set !== "note";
   const [sizing, setSizing] = useState(false);
-  const [stop, setStop] = useState<ToolbarKey>("undo");
+  const [stop, setStop] = useState<ToolbarKey>(groups[0][0].key);
   const buttons = useRef(new Map<ToolbarKey, HTMLButtonElement>());
 
   useImperativeHandle(ref, () => ({ focus: () => buttons.current.get(stop)?.focus() }));
@@ -288,7 +296,7 @@ export function EditorToolbar(props: Props) {
     <div
       role="toolbar"
       aria-label={say("Formatting")}
-      data-help="document-editor-format"
+      data-help={ofDocument ? "document-editor-format" : undefined}
       className="flex flex-wrap items-center gap-y-1"
       onKeyDown={onKeyDown}
     >

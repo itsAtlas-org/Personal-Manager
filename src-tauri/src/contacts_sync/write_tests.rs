@@ -211,6 +211,7 @@ pub(super) fn draft_of(p: &Person) -> PersonDraft {
         met_where: p.met_where.clone(),
         met_on: p.met_on.clone(),
         notes: p.notes.clone(),
+        note_blocks: Vec::new(),
         starred: p.starred,
         details: p
             .details

@@ -359,6 +359,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Who they are related to: a word for it, and a name. As you type the name, PM searches your people. Pick someone and their name becomes a link that follows when they are renamed, and their own page says it too (Sister of …), with nothing written there. Or keep the name as you typed it. PM may ask whether a name you typed earlier is someone in your People, and links nobody by itself. Google, Apple and exported files get the name only.",
     ),
   },
+  "people-notes": {
+    title: say("Their notes"),
+    body: say(
+      "Anything you want to remember about them, with headings, bold, highlights, links, lists and checklists. Each line stays a line, as address books show them. Google and Apple keep notes as plain text, so they get your words without the formatting: a list as lines that start with a dash, and a link as its words with the address behind. When a note is changed there, the lines that stayed the same keep their formatting here. Exported contact files hold both, and other apps read the plain words.",
+    ),
+  },
   "people-social": {
     title: say("Social profiles"),
     body: say(

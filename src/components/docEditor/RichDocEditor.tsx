@@ -36,7 +36,6 @@ import { documentLinkName } from "../../lib/documentLinks";
 import { openDocumentLink } from "../../lib/openDocumentLink";
 import { itemAt } from "../../lib/docEditor/lists";
 import { isCode } from "../../lib/docEditor/schema";
-import type { DocumentSession } from "../../lib/docEditor/session";
 import { leaveBlock, TABLE_ACTIONS, TABLE_COMMANDS } from "../../lib/docEditor/tables";
 import { openLink } from "../../lib/linkFailure";
 import { picturesPasted } from "../../lib/pictures";
@@ -210,8 +209,18 @@ export interface RichDocHandle {
   cursorAt: (x: number, y: number) => void;
 }
 
+/** What is being written: a document's session, or a person's notes. */
+export interface PageSession {
+  /** Null while a document is shown as Markdown. */
+  rich: { state: EditorState } | null;
+  setState: (state: EditorState) => void;
+  subscribe: (tell: () => void) => () => void;
+  /** As `PasteInto.lines`. */
+  lines?: boolean;
+}
+
 interface Props {
-  session: DocumentSession;
+  session: PageSession;
   /** The accessible name: the document's title. */
   label: string;
   /** Take focus as it mounts. */
@@ -220,8 +229,9 @@ interface Props {
   onToolbar: () => void;
   /** Ctrl or Cmd and K. */
   onLink: () => void;
-  /** Something was pasted that has no words: the pictures in it, if it has any. */
-  onPictures: (pasted: Promise<Blob[]>) => void;
+  /** Something was pasted that has no words: the pictures in it, if it has any. Left out where the page
+   *  holds none. */
+  onPictures?: (pasted: Promise<Blob[]>) => void;
   /** Tell a screen reader about something that only shows. */
   onSay: (words: string) => void;
   ref?: Ref<RichDocHandle>;
@@ -280,7 +290,7 @@ export function RichDocEditor(props: Props) {
       const plain = shift;
       shift = false;
       const pictures = typeof from === "string" ? null : picturesPasted(from);
-      if (pictures) return latest.current.onPictures(pictures);
+      if (pictures) return latest.current.onPictures?.(pictures);
       const { text, html } = typeof from === "string" ? { text: from, html: "" } : pasted(from);
       if (!text) return;
       const { $from } = view.state.selection;
@@ -293,6 +303,7 @@ export function RichDocEditor(props: Props) {
         cell: isInTable(view.state),
         among: $from.parent.content.size > 0,
         to: session,
+        lines: session.lines,
         html,
       };
       // With text and nothing else, ProseMirror asks `clipboardTextParser` below and never its parser.

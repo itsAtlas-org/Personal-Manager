@@ -718,7 +718,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         <div className="min-w-0 flex-1 basis-80">
           <EditorToolbar
             ref={toolbar}
-            onlyText={session.onlyText}
+            set={session.onlyText ? "words" : "all"}
             pictures={holdsPictures}
             now={now}
             linking={linking}
