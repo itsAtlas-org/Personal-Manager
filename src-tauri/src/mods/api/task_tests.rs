@@ -864,3 +864,19 @@ async fn the_editor_refuses_an_unknown_task_a_bad_prefill_and_an_unreadable_proj
         .await,
     );
 }
+
+/// A task leaves PM through two doors, and this is the mods' (INVARIANTS.md I-40; the other is the `tasks`
+/// tool's, in `mods/mcp/dispatch_tests.rs`): a mod that reads the tasks is told nothing of the people on them,
+/// not even that there are some.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mod_is_not_told_who_a_task_is_for() {
+    let perms = ["tasks.read", "projects.read", "calendar.read"];
+    let (host, s) = first(TASK_MOD, &perms);
+    let (linked, plain) = seed_linked(&host);
+    let before = value(call(&host, &s, "tasks.list", json!({})).await);
+    assert_eq!(before["tasks"].as_array().unwrap().len(), 2);
+    let put = host.sql(|c| crate::tasks::put_two_people_on(c, &[linked, plain]));
+    assert_eq!(put, 4);
+    let after = value(call(&host, &s, "tasks.list", json!({})).await);
+    assert_eq!(before, after);
+}

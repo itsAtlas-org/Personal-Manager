@@ -18,7 +18,7 @@ import { draftNote, eventDaySpan, isEventPast } from "../../../lib/calendar-layo
 import { isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { formatClockIso } from "../../../lib/format";
 import { isAnyDialogOpen } from "../../../lib/useDialogLayer";
-import { eventColour } from "../../../theme/eventPalette";
+import { ownColour } from "../../../theme/eventPalette";
 import { IconButton } from "../../ui";
 import { EventChip } from "./EventChip";
 import { longDay } from "./useMonthGrid";
@@ -180,7 +180,7 @@ export function DayListPanel({
               <EventChip
                 summary={drawnTitle(ev)}
                 color={colorOf(drawnSource(ev))}
-                own={eventColour(ev.color_id)}
+                own={ownColour(ev)}
                 timeLabel={ev.all_day || !startsToday ? "" : formatClockIso(ev.start)}
                 showTime
                 wrap

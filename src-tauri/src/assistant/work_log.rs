@@ -20,6 +20,9 @@
 //! keeps the newest entry, and each line with the first and the last day it was there ([`Seen`]): so it knows
 //! since when something waits, and what was finished lately. All of it is one row of `settings`, and goes when
 //! the person stops. The entry also goes when the document leaves PM.
+//!
+//! **Each app has a log of its own** (#1501): a document, its newest entry and its memory, none of which another
+//! log touches. What is read and said of them is one section, with the app's name on every line.
 
 use std::collections::HashMap;
 
@@ -38,6 +41,8 @@ use crate::locations;
 
 const KEY: &str = "assistant_work_log";
 
+/// How many logs there can be at once.
+const LOGS_MOST: usize = 8;
 /// The most lines of one entry that are read, and the most of one line.
 const LINES_MOST: usize = 80;
 const LINE_CHARS: usize = 400;
@@ -53,7 +58,7 @@ const REMEMBER_MOST: usize = 400;
 /// What was finished is still told of for this long.
 const FINISHED_DAYS: i64 = 14;
 
-/// The document that was chosen, and what PM last read of it.
+/// One log: the document that was chosen, and what PM last read of it.
 #[derive(Clone, Serialize, Deserialize)]
 struct Kept {
     /// The file wherever it is reached from ([`locations::provenance_key`]), so it is still the same one
@@ -139,12 +144,29 @@ fn remember(seen: &mut Vec<Seen>, entries: &[Log], now: DateTime<Utc>) {
     seen.truncate(REMEMBER_MOST);
 }
 
-fn kept(conn: &Connection) -> Result<Option<Kept>> {
-    Ok(db::get_setting(conn, KEY)?.and_then(|text| serde_json::from_str(&text).ok()))
+/// What the row holds: a list, or the one log an earlier PM kept by itself.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Row {
+    Many(Vec<Kept>),
+    One(Box<Kept>),
 }
 
-fn keep(conn: &Connection, log: &Kept) -> Result<()> {
-    let text = serde_json::to_string(log)
+/// The logs, in the order they were chosen.
+fn kept(conn: &Connection) -> Result<Vec<Kept>> {
+    let text = db::get_setting(conn, KEY)?;
+    Ok(match text.and_then(|t| serde_json::from_str(&t).ok()) {
+        Some(Row::Many(logs)) => logs,
+        Some(Row::One(log)) => vec![*log],
+        None => Vec::new(),
+    })
+}
+
+fn keep(conn: &Connection, logs: &[Kept]) -> Result<()> {
+    if logs.is_empty() {
+        return db::delete_setting(conn, KEY);
+    }
+    let text = serde_json::to_string(logs)
         .map_err(|e| Error::Other(format!("PM couldn't keep what it read: {e}")))?;
     db::set_setting(conn, KEY, &text)
 }
@@ -172,9 +194,9 @@ fn file_of(link: &str) -> Option<String> {
         .flatten()
 }
 
-/// Read the document at `link` from now on, in place of any other and of what PM remembers of that. It has to
-/// be one PM already has: PM opens no link by itself.
-pub fn choose(conn: &Connection, link: &str) -> Result<()> {
+/// Read the document at `link` from now on, beside the others. Its key, which names the log from here on. It has
+/// to be one PM already has: PM opens no link by itself.
+pub fn choose(conn: &Connection, link: &str) -> Result<String> {
     let file = file_of(link).ok_or_else(|| {
         Error::Other("That isn't a link to a Google document. Copy it from the address bar.".into())
     })?;
@@ -185,27 +207,42 @@ pub fn choose(conn: &Connection, link: &str) -> Result<()> {
                 .into(),
         ));
     }
-    if kept(conn)?.is_some_and(|log| log.file == file) {
-        return Ok(());
+    let mut logs = kept(conn)?;
+    if logs.iter().any(|log| log.file == file) {
+        return Ok(file);
     }
-    keep(
-        conn,
-        &Kept {
-            file,
-            log: None,
-            read_at: None,
-            version: None,
-            tried_at: None,
-            error: None,
-            seen: Vec::new(),
-        },
-    )
+    if logs.len() >= LOGS_MOST {
+        return Err(Error::Other(format!(
+            "PM reads {LOGS_MOST} of these at most. Stop one first."
+        )));
+    }
+    logs.push(Kept {
+        file: file.clone(),
+        log: None,
+        read_at: None,
+        version: None,
+        tried_at: None,
+        error: None,
+        seen: Vec::new(),
+    });
+    keep(conn, &logs)?;
+    Ok(file)
 }
 
-/// Stop reading it, and forget all that was read.
-pub fn stop(conn: &Connection) -> Result<()> {
-    super::entry_filing::forget_names(conn)?;
-    db::delete_setting(conn, KEY)
+/// Stop reading the log `file`, and forget all that was read of it.
+pub fn stop(conn: &Connection, file: &str) -> Result<()> {
+    let mut logs = kept(conn)?;
+    logs.retain(|log| log.file != file);
+    let still: Vec<&str> = logs
+        .iter()
+        .flat_map(|log| {
+            let now = log.log.iter().flat_map(|l| &l.lines).map(|l| &l.text);
+            now.chain(log.seen.iter().map(|s| &s.text))
+        })
+        .filter_map(|line| Some(name_in(line)?.0))
+        .collect();
+    super::entry_filing::forget_names_but(conn, &still)?;
+    keep(conn, &logs)
 }
 
 /// A document to read at its source.
@@ -216,47 +253,60 @@ pub struct Wanted {
     file: String,
 }
 
-/// The chosen document, to be read now whether or not it changed.
-pub fn to_read(conn: &Connection) -> Result<Option<Wanted>> {
-    let Some(log) = kept(conn)? else {
-        return Ok(None);
-    };
-    let row = row(conn, &log.file)?;
-    Ok(row.map(|row| Wanted {
+fn wanted(conn: &Connection, log: &Kept) -> Result<Option<Wanted>> {
+    Ok(row(conn, &log.file)?.map(|row| Wanted {
         document: row.id,
         seen: None,
-        file: log.file,
+        file: log.file.clone(),
     }))
 }
 
-/// The same for the schedule: only when the last try was a while ago, and only if it changed. When the document has left PM, its
-/// text goes too.
-pub fn due(conn: &Connection, now: DateTime<Utc>) -> Result<Option<Wanted>> {
-    let Some(mut log) = kept(conn)? else {
-        return Ok(None);
-    };
-    let wanted = to_read(conn)?;
-    if wanted.is_none() && log.log.take().is_some() {
-        log.read_at = None;
-        log.version = None;
-        keep(conn, &log)?;
+/// The document of the log `file`, to be read now whether or not it changed.
+pub fn to_read(conn: &Connection, file: &str) -> Result<Option<Wanted>> {
+    match kept(conn)?.iter().find(|log| log.file == file) {
+        Some(log) => wanted(conn, log),
+        None => Ok(None),
     }
-    let waited = source::waited(log.tried_at.map(|at| at.0), now);
-    Ok(wanted.filter(|_| waited).map(|wanted| Wanted {
-        seen: log.version,
-        ..wanted
-    }))
 }
 
-/// Keep what reading `of` came to. Nothing is kept when another document was chosen meanwhile, or none; a
-/// failure leaves the last entry.
+/// The same for the schedule, of every log: only when its last try was a while ago, and only if it changed. When
+/// a document has left PM, its text goes too.
+pub fn due(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Wanted>> {
+    let mut logs = kept(conn)?;
+    let mut all = Vec::new();
+    let mut left = false;
+    for log in &mut logs {
+        let Some(wanted) = wanted(conn, log)? else {
+            if log.log.take().is_some() {
+                log.read_at = None;
+                log.version = None;
+                left = true;
+            }
+            continue;
+        };
+        if source::waited(log.tried_at.map(|at| at.0), now) {
+            all.push(Wanted {
+                seen: log.version.clone(),
+                ..wanted
+            });
+        }
+    }
+    if left {
+        keep(conn, &logs)?;
+    }
+    Ok(all)
+}
+
+/// Keep what reading `of` came to. Nothing is kept when that log was stopped meanwhile; a failure leaves the
+/// last entry.
 pub fn keep_reading(
     conn: &Connection,
     of: &Wanted,
     read: std::result::Result<Reading, String>,
     now: DateTime<Utc>,
 ) -> Result<()> {
-    let Some(mut log) = kept(conn)?.filter(|l| l.file == of.file) else {
+    let mut logs = kept(conn)?;
+    let Some(log) = logs.iter_mut().find(|l| l.file == of.file) else {
         return Ok(());
     };
     log.tried_at = Some(At(now));
@@ -275,7 +325,7 @@ pub fn keep_reading(
         }
         Err(why) => log.error = Some(why),
     }
-    keep(conn, &log)
+    keep(conn, &logs)
 }
 
 // --- the text ---
@@ -362,7 +412,7 @@ impl Log {
     }
 }
 
-/// "2026-12-29 21:45 UTC", the same in RFC 3339, or only the date.
+/// "2026-12-29 21:45 UTC", the same without its zone or in RFC 3339, or only the date.
 fn instant(text: &str) -> Option<DateTime<Utc>> {
     let text = text.trim_matches(|c: char| c.is_whitespace() || matches!(c, '*' | '#' | ':'));
     if let Ok(at) = DateTime::parse_from_rfc3339(text) {
@@ -371,7 +421,9 @@ fn instant(text: &str) -> Option<DateTime<Utc>> {
     if let Ok(day) = NaiveDate::parse_from_str(text, "%Y-%m-%d") {
         return Some(day.and_time(NaiveTime::MIN).and_utc());
     }
-    let bare = text.strip_suffix("UTC")?.trim();
+    // A time without its zone is taken for this one: some hours off is nearer than no day at all.
+    let bare = ["UTC", "GMT"].iter().find_map(|z| text.strip_suffix(z));
+    let bare = bare.unwrap_or(text).trim();
     NaiveDateTime::parse_from_str(bare, "%Y-%m-%d %H:%M")
         .ok()
         .map(|at| at.and_utc())
@@ -489,47 +541,62 @@ fn with_memory(log: &Kept, now: DateTime<Utc>) -> Option<(Log, Vec<&Seen>)> {
     Some((read, earlier))
 }
 
-/// The section of the bundle, and the document it is from, once one was chosen and read. Each line is a
+/// The section of the bundle, and the documents it is from, once one was chosen and read. Each line is a
 /// thing of its own: two of them are two points of a plan.
-pub fn section(conn: &Connection, now: DateTime<Utc>) -> Result<Option<(i64, Gathered)>> {
-    let Some(log) = kept(conn)? else {
+pub fn section(conn: &Connection, now: DateTime<Utc>) -> Result<Option<(Vec<i64>, Gathered)>> {
+    let logs = kept(conn)?;
+    let mut all = Vec::new();
+    for log in &logs {
+        if let (Some(read), Some(row)) = (with_memory(log, now), row(conn, &log.file)?) {
+            all.push((read, row));
+        }
+    }
+    if all.is_empty() {
         return Ok(None);
-    };
-    let (Some((read, earlier)), Some(row)) = (with_memory(&log, now), row(conn, &log.file)?) else {
-        return Ok(None);
-    };
-    let note = age(&read, now);
-    let app = read.app.map(|a| format!("{a}, ")).unwrap_or_default();
-    let item = |rank: u8, says: String, text: &str| {
-        let target = Target::Work {
-            document: row.id,
-            line: name_of(text),
+    }
+    // One note speaks for the section. Where the logs differ, the old ones say it on their lines.
+    let ages: Vec<_> = all.iter().map(|((read, _), _)| age(read, now)).collect();
+    let note = ages[0].filter(|_| ages.iter().all(|a| *a == ages[0]));
+    let mut items = Vec::new();
+    for (((read, earlier), row), old) in all.iter().zip(&ages) {
+        let mut app = read
+            .app
+            .clone()
+            .unwrap_or_else(|| data_line(&row.title, HEADING_CHARS));
+        if old.is_some() && note.is_none() {
+            app.push_str(" (this may be out of date)");
+        }
+        let item = |rank: u8, says: String, text: &str| {
+            let target = Target::Work {
+                document: row.id,
+                line: name_of(text),
+            };
+            Item::new(rank, format!("{app}, {says}: {text}"))
+                .about(target, data_line(text, LABEL_CHARS))
         };
-        Item::new(rank, format!("{app}{says}: {text}")).about(target, data_line(text, LABEL_CHARS))
-    };
-    let mut items: Vec<Item> = read
-        .lines
-        .iter()
-        .map(|l| {
+        items.extend(read.lines.iter().map(|l| {
             let since = l.since.filter(|_| l.part != Part::Finished);
             let since = since.map(|d| format!(" since {}", d.0)).unwrap_or_default();
             item(l.part as u8, format!("{}{since}", l.part.says()), &l.text)
-        })
-        .collect();
-    items.extend(earlier.into_iter().map(|s| {
-        let says = format!("{} by {}", s.part.says(), s.first.0);
-        item(Part::Notes as u8 + 1, says, &s.text)
-    }));
+        }));
+        items.extend(earlier.iter().map(|s| {
+            let says = format!("{} by {}", s.part.says(), s.first.0);
+            item(Part::Notes as u8 + 1, says, &s.text)
+        }));
+    }
+    // What waits comes before what is finished, whichever app says it.
+    items.sort_by_key(|i| i.rank);
+    let documents = all.iter().map(|(_, row)| row.id).collect();
     let gathered = Gathered {
         note,
         ..Gathered::new(Kind::Work, items)
     };
-    Ok(Some((row.id, gathered)))
+    Ok(Some((documents, gathered)))
 }
 
-/// The document's key ([`source::row`]), while one is chosen.
-pub fn file(conn: &Connection) -> Result<Option<String>> {
-    Ok(kept(conn)?.map(|log| log.file))
+/// The documents' keys ([`source::row`]).
+pub fn files(conn: &Connection) -> Result<Vec<String>> {
+    Ok(kept(conn)?.into_iter().map(|log| log.file).collect())
 }
 
 /// A line that begins with the name of a piece of work, as in "Boat: choose the sail".
@@ -564,14 +631,18 @@ fn name_in(line: &str) -> Option<(&str, &str)> {
 }
 
 /// What waits, what is worked on and what was finished lately, by the name each line begins with, in the order of
-/// the log. `None` while no document is chosen or it was never read.
-pub fn named(conn: &Connection, now: DateTime<Utc>) -> Result<Option<NamedLog>> {
-    let Some(log) = kept(conn)? else {
-        return Ok(None);
-    };
-    let (Some((read, earlier)), Some(row)) = (with_memory(&log, now), row(conn, &log.file)?) else {
-        return Ok(None);
-    };
+/// each log. A log that was never read isn't among them.
+pub fn named(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<NamedLog>> {
+    let mut all = Vec::new();
+    for log in kept(conn)? {
+        if let (Some(read), Some(row)) = (with_memory(&log, now), row(conn, &log.file)?) {
+            all.push(named_of(read, row.id, now));
+        }
+    }
+    Ok(all)
+}
+
+fn named_of((read, earlier): (Log, Vec<&Seen>), document: i64, now: DateTime<Utc>) -> NamedLog {
     let newest = read.day(now);
     let now_there = read
         .lines
@@ -593,17 +664,19 @@ pub fn named(conn: &Connection, now: DateTime<Utc>) -> Result<Option<NamedLog>> 
             })
         })
         .collect();
-    Ok(Some(NamedLog {
+    NamedLog {
         app: read.app,
-        document: row.id,
+        document,
         updated: read.updated.map(String::from),
         lines,
-    }))
+    }
 }
 
-/// What the Developer tab shows.
+/// What the Developer tab shows of one log.
 #[derive(Serialize)]
 pub struct State {
+    /// Names the log, for reading it again and for stopping it.
+    pub file: String,
     /// The chosen document; `None` when it has left PM.
     pub document: Option<Shown>,
     pub app: Option<String>,
@@ -625,17 +698,19 @@ pub struct Shown {
     pub title: String,
 }
 
-/// `None` while no document is chosen.
-pub fn state(conn: &Connection, now: DateTime<Utc>) -> Result<Option<State>> {
-    let Some(log) = kept(conn)? else {
-        return Ok(None);
-    };
+/// The logs as they stand, in the order they were chosen.
+pub fn state(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<State>> {
+    let logs = kept(conn)?;
+    logs.into_iter().map(|log| shown(conn, log, now)).collect()
+}
+
+fn shown(conn: &Connection, log: Kept, now: DateTime<Utc>) -> Result<State> {
     let document = row(conn, &log.file)?.map(|r| Shown {
         id: r.id,
         title: r.title,
     });
     let read = with_memory(&log, now).map(|(read, _)| read);
-    Ok(Some(State {
+    Ok(State {
         document,
         age: read.as_ref().and_then(|r| age(r, now)),
         updated: read.as_ref().and_then(|r| r.updated).map(String::from),
@@ -645,7 +720,8 @@ pub fn state(conn: &Connection, now: DateTime<Utc>) -> Result<Option<State>> {
         remembered: log.seen.len(),
         remembered_since: log.seen.iter().map(|s| s.first).min(),
         error: log.error,
-    }))
+        file: log.file,
+    })
 }
 
 #[cfg(test)]

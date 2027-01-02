@@ -444,3 +444,45 @@ fn the_same_export_again_changes_nothing_and_a_newer_one_only_what_is_new() {
     let taken = store::take(&conn, &source, &one(&[("activities.csv", &more)]).batch, 3).unwrap();
     assert_eq!((taken.new, taken.changed), (1, 0));
 }
+
+const MOODS: &str = "\u{feff}full_date,date,weekday,time,mood,activities,scales,note_title,note\n\
+2026-05-02,May 2,Saturday,9:40 PM,good,\"reading | garden\",,\"A title\",\"<p>First &amp; <b>second</b></p><p>line</p>\"\n\
+2026-05-02,May 2,Saturday,8:00 AM,rad,\"\",,\"\",\"\"\n\
+2026-05-01,May 1,Friday,some time,Sparkly,\"reading\",,\"\",\"\"\n\
+yesterday,,,8:00 AM,rad,\"\",,\"\",\"\"\n";
+
+#[test]
+fn daylios_moods() {
+    let found = one(&[("daylio_export_2026_05_02.csv", MOODS)]);
+    assert_eq!((found.kind, found.unread), (SourceKind::Daylio, 1));
+    assert!(found.batch.records.is_empty() && found.batch.days.is_empty());
+    let [evening, morning, before] = &found.moods[..] else {
+        panic!("three entries");
+    };
+    assert_eq!(evening.time.as_deref(), Some("21:40"));
+    assert_eq!(evening.activities, ["reading", "garden"]);
+    assert_eq!(evening.title.as_deref(), Some("A title"));
+    assert_eq!(evening.note.as_deref(), Some("First & second\nline"));
+    assert_eq!(morning.time.as_deref(), Some("08:00"));
+    assert!(morning.activities.is_empty() && morning.note.is_none());
+    assert_eq!(
+        (before.time.as_deref(), before.name.as_str()),
+        (None, "Sparkly")
+    );
+    assert_eq!(before.day, day("2026-05-01"));
+}
+
+/// An older file has fewer columns, and in another order.
+#[test]
+fn two_exports_of_moods_are_one() {
+    let older = "mood,full_date,date,weekday,time,activities,note\n\
+        bad,2026-05-02,May 2,Saturday,8:00 AM,,put right later\n\
+        meh,2026-04-01,April 1,Wednesday,8:00 AM,,\n";
+    let found = one(&[("a.csv", older), ("b.csv", MOODS)]);
+    let days: Vec<String> = found.moods.iter().map(|m| m.day.to_string()).collect();
+    assert_eq!(
+        days,
+        ["2026-05-02", "2026-05-02", "2026-05-01", "2026-04-01"]
+    );
+    assert_eq!(found.moods[1].name, "rad");
+}

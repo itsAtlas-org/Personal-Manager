@@ -23,6 +23,8 @@ const ipc = vi.hoisted(() => ({
   addInteraction: vi.fn(),
   updateInteraction: vi.fn(),
   deleteInteraction: vi.fn(),
+  mailWithPerson: vi.fn(),
+  showMailWithPeople: vi.fn(),
   // The people notice's listeners, so a test can say "something changed".
   listeners: [] as (() => void)[],
 }));
@@ -166,6 +168,8 @@ beforeEach(() => {
   ipc.addInteraction.mockResolvedValue(11);
   ipc.updateInteraction.mockResolvedValue(undefined);
   ipc.deleteInteraction.mockResolvedValue(undefined);
+  ipc.mailWithPerson.mockResolvedValue({ linked: false, shown: false, entries: [], next: null });
+  ipc.showMailWithPeople.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -515,5 +519,108 @@ describe("the meetings waiting at the top of the All view", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Starred/ }));
     await act(async () => {});
     expect(screen.queryByRole("region", { name: "Meetings waiting for an answer" })).toBeNull();
+  });
+});
+
+describe("mail with somebody, in their timeline (#1506)", () => {
+  const email = (value: string) => ({ id: 1, kind: "email", label: "", value }) as never;
+  const ADA = { details: [email("ada@example.com")] };
+  const mail = (id: number, over = {}) => ({
+    id,
+    received_at: "2026-11-15T12:00:00Z",
+    subject: `About the hall ${id}`,
+    from_them: true,
+    mails: 1,
+    ...over,
+  });
+  const page = (entries: unknown[], next: unknown = null) => ({
+    linked: true,
+    shown: true,
+    entries,
+    next,
+  });
+  const button = (name: string) => within(timeline()).queryByRole("button", { name });
+
+  it("has no word of mail without a mailbox, and asks for none without an address", async () => {
+    store.person = personWith([entry()], ADA);
+    await view();
+    await openAda();
+    expect(ipc.mailWithPerson).toHaveBeenCalledWith(1, null);
+    expect(button("Show mail")).toBeNull();
+    cleanup();
+    ipc.mailWithPerson.mockClear();
+    store.person = personWith([entry()]);
+    await view();
+    await openAda();
+    expect(ipc.mailWithPerson).not.toHaveBeenCalled();
+  });
+
+  it("is off at first, and one press shows it for everybody", async () => {
+    store.person = personWith([entry()], ADA);
+    ipc.mailWithPerson.mockResolvedValue({ ...page([]), shown: false });
+    await view();
+    await openAda();
+    ipc.mailWithPerson.mockResolvedValue(page([mail(7)]));
+    fireEvent.click(await within(timeline()).findByRole("button", { name: "Show mail" }));
+    expect(await within(timeline()).findByText("About the hall 7")).toBeTruthy();
+    expect(ipc.showMailWithPeople).toHaveBeenCalledWith(true);
+    ipc.mailWithPerson.mockResolvedValue({ ...page([]), shown: false });
+    fireEvent.click(button("Hide mail")!);
+    await waitFor(() => expect(button("Show mail")).toBeTruthy());
+    expect(ipc.showMailWithPeople).toHaveBeenLastCalledWith(false);
+    expect(within(timeline()).queryByText("About the hall 7")).toBeNull();
+  });
+
+  it("stands among the entries by its day, opens in Mail, and is no meeting", async () => {
+    store.person = personWith(
+      [
+        entry({ id: 12, kind: "call", on_date: "2026-11-20" }),
+        entry({ id: 10, kind: "note", on_date: "2026-11-12" }),
+      ],
+      ADA,
+    );
+    ipc.mailWithPerson.mockResolvedValue(
+      page([mail(7, { mails: 3, from_them: false, subject: "" })]),
+    );
+    const onOpenMail = vi.fn();
+    await view({ onOpenMail });
+    await openAda();
+    fireEvent.click(await within(timeline()).findByRole("button", { name: "(no subject)" }));
+    expect(onOpenMail).toHaveBeenCalledWith(7);
+    const items = within(timeline()).getAllByRole("listitem");
+    expect(items.map((li) => li.querySelector("span")?.textContent)).toEqual([
+      "Call",
+      "Mail",
+      "Note",
+    ]);
+    expect(items[1].textContent).toContain("to them");
+    expect(items[1].textContent).toContain("3 mails");
+    expect(within(items[1]).queryByRole("button", { name: /Edit|Delete/ })).toBeNull();
+    expect(within(timeline()).getByText("Not met yet")).toBeTruthy();
+  });
+
+  it("reads earlier mail on request, and says so when it can't", async () => {
+    store.person = personWith([], ADA);
+    const next = { received_at: "2026-11-15T12:00:00Z", id: 7 };
+    ipc.mailWithPerson.mockImplementation(async (_: number, after: unknown) =>
+      after ? page([mail(3, { received_at: "2026-11-01T12:00:00Z" })]) : page([mail(7)], next),
+    );
+    await view();
+    await openAda();
+    fireEvent.click(await within(timeline()).findByRole("button", { name: "Show earlier mail" }));
+    expect(await within(timeline()).findByText("About the hall 3")).toBeTruthy();
+    expect(within(timeline()).getByText("About the hall 7")).toBeTruthy();
+    expect(button("Show earlier mail")).toBeNull();
+
+    ipc.showMailWithPeople.mockRejectedValue("PM is locked.");
+    fireEvent.click(button("Hide mail")!);
+    expect((await within(timeline()).findByRole("alert")).textContent).toContain("PM is locked.");
+  });
+
+  it("asks for nothing for somebody in Trash, or on your own record", async () => {
+    store.person = personWith([entry()], { ...ADA, is_me: true });
+    await view();
+    await openAda();
+    expect(ipc.mailWithPerson).not.toHaveBeenCalled();
   });
 });

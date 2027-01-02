@@ -24,6 +24,8 @@ vi.mock("../../../lib/ipc", () => ({
   changeTaskStatus: vi.fn(async () => {}),
   // What the task editor reads and writes when it opens.
   addTask: vi.fn(async () => 1),
+  changePeopleOnTask: vi.fn(async () => {}),
+  peopleOnTasks: vi.fn(async () => ({})),
   addTaskStack: vi.fn(async () => 1),
   updateTask: vi.fn(async () => {}),
   deleteTask: vi.fn(async () => {}),

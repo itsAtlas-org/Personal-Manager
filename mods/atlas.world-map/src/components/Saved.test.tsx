@@ -119,3 +119,36 @@ it("all of them can be taken away again, after a question", async () => {
   expect(drawn(page)).toBeNull();
   expect(screen.getByRole("dialog").textContent).toContain("takeout.google.com");
 });
+
+it("the ones that are found go to PM's own window, to tick there", async () => {
+  const map = fakeMapData({ streaming: true });
+  const places = [...PLACES, { ...PLACES[0], name: "\u202eOdd\nname", list: "Odd" }];
+  const page = await openPage({}, { map, seed: { saved: toStored(places), settings: {} } });
+  await page.press("Find one");
+  const dialog = within(screen.getByRole("dialog"));
+  const find = (value: string) =>
+    fireEvent.change(dialog.getByLabelText("Find a saved place"), { target: { value } });
+  find("zoe");
+  await page.press("Tell PM which are yours");
+  expect(page.pm.of("places.offer")).toEqual([
+    { places: [{ name: "Café Zoë", kind: "other", at: [16.4, 48.2], exact: "postcode" }] },
+  ]);
+  // A name from a file is made one that PM takes, so that it doesn't keep the others out.
+  find("odd");
+  await page.press("Tell PM which are yours");
+  expect(page.pm.of("places.offer")[1]).toMatchObject({
+    places: [{ name: "Odd name", exact: "spot" }],
+  });
+  map.setPermission("places.offer", false);
+  await page.press("Tell PM which are yours");
+  expect(screen.getByRole("dialog").textContent).toContain("That permission is off");
+});
+
+it("one goes there from its card", async () => {
+  const page = await open(PLACES);
+  await act(async () => page.drawing.options().events.pickedSaved(2));
+  await page.press("Tell PM it's yours");
+  expect(page.pm.of("places.offer")).toEqual([
+    { places: [{ name: "Tarn", kind: "other", at: [13.1, 47.6], exact: "spot" }] },
+  ]);
+});

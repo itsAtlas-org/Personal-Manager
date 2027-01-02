@@ -58,6 +58,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
 }));
 
 import { DocumentsView } from "./DocumentsView";
+import { announceLeft } from "../lib/documentWrites";
 import { ReaderProvider } from "../lib/reader";
 import { CapabilityProvider } from "../lib/capabilities";
 import { ThemeProvider } from "../theme";
@@ -195,6 +196,16 @@ describe("an open Documents list and the local-folder watcher", () => {
 
     vi.useRealTimers();
     expect(await screen.findByText("back-again.txt")).toBeTruthy();
+  });
+
+  it("re-reads when documents left with their account, as Settings lies over an open list", async () => {
+    await view();
+    const reaps = ipc.reapDeletedVaultDocuments.mock.calls.length;
+    data.docs = [doc({ title: "still-here.txt" })];
+    act(() => announceLeft());
+    expect(await screen.findByText("still-here.txt")).toBeTruthy();
+    expect(screen.queryByText("new-quote.txt")).toBeNull();
+    expect(ipc.reapDeletedVaultDocuments.mock.calls.length).toBe(reaps);
   });
 
   it("stops listening when the view goes away", async () => {

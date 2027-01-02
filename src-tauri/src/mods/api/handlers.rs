@@ -15,9 +15,10 @@ use serde_json::Value;
 use super::{
     ai, booking_calls, calendar_calls, doc_storage, document_calls, documents, embeddings,
     file_calls, focus_calls, health_calls, layer_calls, limits, link_calls, map_calls,
-    milestone_calls, net_fetch, note_calls, overlay_calls, people_pick_calls, pick_calls,
-    picture_calls, place_calls, project_calls, relation_calls, search_calls, storage, surface,
-    sync_calls, task_calls, voice_calls, Authorised, Host, ModError, PageAction, Reply,
+    milestone_calls, net_fetch, note_calls, overlay_calls, own_place_calls, people_pick_calls,
+    pick_calls, picture_calls, place_calls, project_calls, relation_calls, search_calls, storage,
+    surface, sync_calls, task_calls, thing_calls, trip_calls, voice_calls, Authorised, Host,
+    ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +68,8 @@ pub enum Method {
     UiOpenPerson,
     // The panel on Focus, API 1.5.
     FocusPanelSet,
+    // What the mod has that PM's assistant may suggest to change, API 1.23.
+    AssistantThingsSet,
     // The person's own pick of their calendar's repeating events, API 1.6.
     UiPickCalendarEvents,
     // A list for the person's Google Calendar, API 1.6 too.
@@ -100,6 +103,14 @@ pub enum Method {
     UiSaveFile,
     // How the person walked, slept and trained, API 1.18.
     HealthRead,
+    // When they were away and where, from one mod of Atlas's to another, API 1.22.
+    TripsSet,
+    TripsRead,
+    // The person's own places, API 1.25.
+    PlacesRead,
+    PlacesDone,
+    // The ones a mod offers for that list, API 1.26.
+    PlacesOffer,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -107,7 +118,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 63] = [
+    pub const ALL: [Method; 69] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -149,6 +160,7 @@ impl Method {
         Self::PeopleDone,
         Self::UiOpenPerson,
         Self::FocusPanelSet,
+        Self::AssistantThingsSet,
         Self::UiPickCalendarEvents,
         Self::CalendarSyncSet,
         Self::CalendarSyncGet,
@@ -171,6 +183,11 @@ impl Method {
         Self::UiSavePicture,
         Self::UiSaveFile,
         Self::HealthRead,
+        Self::TripsSet,
+        Self::TripsRead,
+        Self::PlacesRead,
+        Self::PlacesDone,
+        Self::PlacesOffer,
     ];
 
     pub fn name(self) -> &'static str {
@@ -208,6 +225,7 @@ impl Method {
             Self::ShellOpenLink => "shell.openLink",
             Self::CalendarOverlaySet => "calendar.overlay.set",
             Self::FocusPanelSet => "focus.panel.set",
+            Self::AssistantThingsSet => "assistant.things.set",
             Self::DocumentsSearch => "documents.search",
             Self::CalendarAgenda => "calendar.agenda",
             Self::MapStatus => "map.status",
@@ -238,6 +256,11 @@ impl Method {
             Self::UiSavePicture => "ui.savePicture",
             Self::UiSaveFile => "ui.saveFile",
             Self::HealthRead => "health.read",
+            Self::TripsSet => "trips.set",
+            Self::TripsRead => "trips.read",
+            Self::PlacesRead => "places.read",
+            Self::PlacesDone => "places.done",
+            Self::PlacesOffer => "places.offer",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -307,6 +330,7 @@ pub(super) async fn run<H: Host>(
         Method::PeopleDone => place_calls::done(host, auth, args).await,
         Method::UiOpenPerson => place_calls::open_person(args),
         Method::FocusPanelSet => focus_calls::set(host, auth, args).await,
+        Method::AssistantThingsSet => thing_calls::set(host, auth, args).await,
         Method::UiPickCalendarEvents => pick_calls::pick(args),
         Method::CalendarSyncSet => sync_calls::set(host, auth, args).await,
         Method::CalendarSyncGet => sync_calls::get(host, auth, args).await,
@@ -330,6 +354,12 @@ pub(super) async fn run<H: Host>(
         Method::UiSavePicture => picture_calls::save(args),
         Method::UiSaveFile => file_calls::save(args),
         Method::HealthRead => health_calls::read(host, auth, args).await,
+        Method::TripsSet => trip_calls::set(host, auth, args).await,
+        Method::TripsRead => trip_calls::read(host, auth, args).await,
+        Method::PlacesRead => own_place_calls::read(host, auth, args).await,
+        // The same mark as the people's and the layers'.
+        Method::PlacesDone => place_calls::done(host, auth, args).await,
+        Method::PlacesOffer => own_place_calls::offer(args),
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

@@ -7,11 +7,10 @@
 // (reading it throws), so none of this may depend on it.
 
 import { act, cleanup, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostError, type ModHost } from "../../../../src/kit/host";
 import { connectPm } from "../lib/pm";
-import { deck, point } from "../recall/testing";
-import { writeDecks, type Shelved } from "../recall/stored";
+import { deck, point, storedAs } from "../recall/testing";
 import { memoryPm } from "../testing";
 import { boot, NO_ANSWER, NOT_FRAMED, STARTING } from "./boot";
 
@@ -44,7 +43,7 @@ const SETS = [
 
 async function start(where: unknown = { on: "tab", line: null }) {
   const pm = await memoryPm({
-    seed: { sets: writeDecks(SETS as Shelved[]) },
+    seed: storedAs(SETS),
     answers: {
       "theme.get": THEME,
       "ui.where": where,
@@ -63,7 +62,7 @@ describe("boot", () => {
   it("draws the page in PM's theme, with what is kept", async () => {
     await start();
     expect(document.documentElement.style.getPropertyValue("--bg")).toBe("oklch(0.2 0 0)");
-    expect(screen.getByText("Biology test")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Biology test" })).toBeTruthy();
   });
 
   it("draws the quiz alone on Focus, beginning with the line that was pressed", async () => {
@@ -72,9 +71,32 @@ describe("boot", () => {
     expect(document.querySelector("main")).toBeNull();
   });
 
+  it("tells PM how tall it is on Focus, and not in its tab", async () => {
+    let heard: () => void = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(hear: () => void) {
+          heard = hear;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const tall = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue({ height: 183.2 } as DOMRect);
+    const pm = await start({ on: "focus", line: "p1:back" });
+    const resize = vi.spyOn(pm.host, "resize");
+    heard();
+    expect(resize).toHaveBeenCalledWith(184);
+    tall.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it("draws the whole page when PM can't say where it is", async () => {
     await start({ on: "elsewhere" });
-    expect(screen.getByText("Biology test")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Biology test" })).toBeTruthy();
   });
 
   it("says it is starting until PM answers, then says why it can't start", async () => {
@@ -91,11 +113,11 @@ describe("boot", () => {
 
   it("answers a suspend only once what is being stored has been tried", async () => {
     const pm = await start({ on: "focus", line: "p1:back" });
-    act(() => screen.getByRole("button", { name: "Show the answer" }).click());
+    act(() => screen.getByRole("button", { name: "Click to show the answer" }).click());
     let written = () => {};
     pm.answer("storage.set", () => new Promise((done) => (written = () => done({ revision: 2 }))));
     await act(async () => {
-      screen.getByRole("button", { name: "Knew it" }).click();
+      screen.getByRole("button", { name: /^Knew it/ }).click();
       await pm.quiet();
     });
     pm.emit("lifecycle.suspend");

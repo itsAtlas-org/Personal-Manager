@@ -388,7 +388,7 @@ fn not_everything(conn: &Connection) -> Result<Vec<AccountLeft>> {
             .iter()
             .find(|a| a.provider == provider && a.owner.eq_ignore_ascii_case(&email))
             .map(|a| &a.sign_in);
-        let all = there.is_some_and(|s| s.sends && s.rules && (s.files || !google));
+        let all = there.is_some_and(|s| s.sends && s.rules && s.files);
         look(Service::Mail, there.is_some(), all);
 
         if !left.is_empty() {

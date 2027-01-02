@@ -118,7 +118,7 @@ fn a_merge_keeps_both_and_each_once() {
 fn it_goes_to_no_account_and_no_file() {
     let (_dir, conn) = store();
     let ada = add(&conn, "Ada", &["flatmate"]);
-    let file = build(&conn, &ExportScope::Ids(vec![ada]), false).unwrap();
+    let file = build(&conn, &ExportScope::Ids(vec![ada]), false, true).unwrap();
     let text = String::from_utf8(file.vcf).unwrap();
     assert!(text.contains("Ada") && !text.to_lowercase().contains("flatmate"));
     let row = CardDetail {

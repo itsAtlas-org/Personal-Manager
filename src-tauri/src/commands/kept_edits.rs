@@ -21,12 +21,14 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::connected_edit::{find, require_the_main_window, Found, Sidecar};
+use super::linked_documents::{self, LinkedTo};
 use crate::blocking::spawn_blocking_result;
 use crate::connected_edit::{
     self,
     drive_io::InDrive,
     join::{Clash, Side},
     kept::{self, Fresh, KeptEdit, Listed, State, What, Why},
+    linked,
     onedrive_io::InOneDrive,
     page,
     send::{self, Chosen, Edit, Outcome, Place, Sent, Version},
@@ -57,7 +59,7 @@ const SOON: Duration = Duration::from_secs(10);
 #[derive(Default)]
 pub struct EditsAtHand {
     /// Held while an edit is on its way.
-    turn: tokio::sync::Mutex<()>,
+    pub(super) turn: tokio::sync::Mutex<()>,
     open: Mutex<Vec<AtHand>>,
 }
 
@@ -128,12 +130,12 @@ impl EditsAtHand {
 // --- the place -----------------------------------------------------------------------------------
 
 /// A document in the cloud.
-struct InTheCloud<'a> {
-    at: At,
+pub(super) struct InTheCloud<'a> {
+    pub at: At,
     engine: &'a Sidecar,
 }
 
-enum At {
+pub(super) enum At {
     GoogleDoc(InDrive),
     Drive(InDrive),
     OneDrive(InOneDrive),
@@ -195,7 +197,7 @@ pub(crate) async fn doc_to_edit(app: &AppHandle, source_id: &str) -> Option<Vec<
 // --- open ----------------------------------------------------------------------------------------
 
 /// Whether an error says that the source couldn't be asked, rather than what it answered.
-fn is_away(e: &Error) -> bool {
+pub(super) fn is_away(e: &Error) -> bool {
     matches!(e, Error::Http(_)) || source::is_signed_out(e)
 }
 
@@ -285,7 +287,7 @@ async fn from_copy(
     Ok((opened, kept_at))
 }
 
-fn place<'a>(found: &Found, engine: &'a Sidecar) -> InTheCloud<'a> {
+pub(super) fn place<'a>(found: &Found, engine: &'a Sidecar) -> InTheCloud<'a> {
     let token_key = found.target.token_key.clone().unwrap_or_default();
     let id = found.target.at.clone();
     let at = match (found.target.home, found.elsewhere.kind) {
@@ -331,12 +333,7 @@ pub(super) async fn save(
         // PM was started again since, or the editor went on from a version long gone.
         return Ok(Err(connected_edit::stale(found.target.home)));
     };
-    let ahead = match google::clock_ahead_ms() {
-        Some(ahead) => Some(ahead),
-        None => {
-            db::get_setting(&*state.conn()?, CLOCK_AHEAD_KEY)?.and_then(|ahead| ahead.parse().ok())
-        }
-    };
+    let ahead = ahead(&*state.conn()?)?;
     let edit = Edit {
         kind: found.elsewhere.kind,
         mark: mark.into(),
@@ -369,8 +366,16 @@ pub(super) async fn save(
     deliver(app, doc_id, found, &kept).await.map(Ok)
 }
 
+/// How far the providers' clock is ahead of this computer's, or was when PM last heard of it.
+pub(super) fn ahead(conn: &Connection) -> Result<Option<i64>> {
+    Ok(match google::clock_ahead_ms() {
+        Some(ahead) => Some(ahead),
+        None => db::get_setting(conn, CLOCK_AHEAD_KEY)?.and_then(|ahead| ahead.parse().ok()),
+    })
+}
+
 /// What an error on the way says of an edit, and whether it is worth trying again at once.
-fn said(e: &Error) -> (State, Option<Why>, bool) {
+pub(super) fn said(e: &Error) -> (State, Option<Why>, bool) {
     match e {
         Error::Http(_) => (State::Waiting, None, true),
         e if source::is_signed_out(e) => (State::Stuck, Some(Why::SignedOut), false),
@@ -382,7 +387,7 @@ fn said(e: &Error) -> (State, Option<Why>, bool) {
 }
 
 /// Send a kept edit, and write down what came of it. Call it with the turn held.
-async fn deliver(
+pub(super) async fn deliver(
     app: &AppHandle,
     doc_id: i64,
     found: &Found,
@@ -440,20 +445,12 @@ async fn finish<'a>(
     conn: impl Fn() -> Result<crate::DbGuard<'a>>,
 ) -> Result<()> {
     if sent.apart {
-        let version = mine(app, &kept.edit).await?;
         let project: String = conn()?.query_row(
             "SELECT project FROM documents WHERE id = ?1",
             [doc_id],
             |r| r.get(0),
         )?;
-        own_document(
-            app,
-            kept.edit.kind,
-            &version,
-            &own_title(&kept.title),
-            &project,
-        )
-        .await?;
+        edit_as_its_own(app, doc_id, kept, &own_title(&kept.title), &project).await?;
     }
     let now = Utc::now();
     let fresh = |what, side, version| Fresh {
@@ -483,15 +480,18 @@ async fn finish<'a>(
         let data = paths::data_dir(app)?;
         let _ = kept::keep_before(&conn, &data, &fresh(What::Before, Side::There, before), now);
     }
-    app.state::<AppState>()
-        .edits_at_hand
-        .put(found.epoch, doc_id, &sent.saved.opened, now);
+    if !found.linked {
+        // The editor has PM's own text of a linked one.
+        app.state::<AppState>()
+            .edits_at_hand
+            .put(found.epoch, doc_id, &sent.saved.opened, now);
+    }
     Ok(())
 }
 
 /// What follows an edit that was sent, behind what the person is waiting for: the copy is the document as it
 /// is now.
-fn after(app: &AppHandle, doc_id: i64, changed: bool) {
+pub(super) fn after(app: &AppHandle, doc_id: i64, changed: bool) {
     let _ = app.emit(DOCUMENT_EDIT, doc_id);
     if changed {
         copy_again(app, doc_id);
@@ -555,6 +555,7 @@ async fn take_turn(
             break;
         }
     }
+    linked_documents::take_turns(app, now).await?;
     Ok(if due { Some(now) } else { tidied })
 }
 
@@ -562,6 +563,10 @@ async fn take_turn(
 /// held.
 async fn try_to_send(app: &AppHandle, doc_id: i64, kept: &KeptEdit) -> Result<bool> {
     let state = app.state::<AppState>();
+    if linked::is_linked(&*state.conn()?, doc_id)? {
+        linked_documents::step(app, doc_id, false).await?;
+        return Ok(true);
+    }
     let why = match find(app, doc_id)? {
         Ok(found) if found.elsewhere.allowed => {
             return Ok(match deliver(app, doc_id, &found, kept).await? {
@@ -597,7 +602,7 @@ async fn try_to_send(app: &AppHandle, doc_id: i64, kept: &KeptEdit) -> Result<bo
 
 // --- versions as documents -----------------------------------------------------------------------
 
-async fn mine(app: &AppHandle, edit: &Edit) -> Result<Version> {
+pub(super) async fn mine(app: &AppHandle, edit: &Edit) -> Result<Version> {
     send::mine(edit, Home::GoogleDrive, true, &Sidecar(app.clone()))
         .await?
         .map_err(|no| Error::Other(no.message))
@@ -609,8 +614,24 @@ fn own_title(title: &str) -> String {
     format!("{title} (edited in PM)")
 }
 
+/// The edit of a document that waits, as a document of its own.
+async fn edit_as_its_own(
+    app: &AppHandle,
+    doc_id: i64,
+    kept: &KeptEdit,
+    title: &str,
+    project: &str,
+) -> Result<DocumentWrite> {
+    // PM has the text of a linked one, with its pictures.
+    if let Some(made) = linked_documents::as_its_own(app, doc_id, title, project).await? {
+        return Ok(made);
+    }
+    let held = mine(app, &kept.edit).await?;
+    own_document(app, kept.edit.kind, &held, title, project).await
+}
+
 /// Make a document of PM's own out of a version.
-async fn own_document(
+pub(super) async fn own_document(
     app: &AppHandle,
     kind: Kind,
     version: &Version,
@@ -629,6 +650,16 @@ async fn own_document(
             }
         }
     };
+    create(app, title, project, text).await
+}
+
+/// A new document of PM's own, which the lists hear of.
+pub(super) async fn create(
+    app: &AppHandle,
+    title: &str,
+    project: &str,
+    text: String,
+) -> Result<DocumentWrite> {
     let (title, project) = (title.to_string(), project.to_string());
     let app = app.clone();
     spawn_blocking_result("keep version", move || {
@@ -645,7 +676,7 @@ async fn own_document(
     .await
 }
 
-fn blocks(page: &Value) -> &[Value] {
+pub(super) fn blocks(page: &Value) -> &[Value] {
     page["blocks"].as_array().map_or(&[], Vec::as_slice)
 }
 
@@ -687,10 +718,13 @@ async fn shown(app: &AppHandle, kind: Kind, version: Version) -> Result<VersionV
 /// The document with the edit of it that isn't where it lives yet, for the reader.
 pub(super) async fn edit_to_show(app: &AppHandle, doc_id: i64) -> Result<Option<VersionView>> {
     let kept = kept::of(&*app.state::<AppState>().conn()?, doc_id)?;
-    Ok(match kept {
-        Some(kept) => Some(shown(app, kept.edit.kind, mine(app, &kept.edit).await?).await?),
-        None => None,
-    })
+    // PM has the text of a linked document itself.
+    Ok(
+        match kept.filter(|kept| !matches!(kept.edit.base, Raw::Page(_))) {
+            Some(kept) => Some(shown(app, kept.edit.kind, mine(app, &kept.edit).await?).await?),
+            None => None,
+        },
+    )
 }
 
 // --- commands ------------------------------------------------------------------------------------
@@ -712,11 +746,16 @@ pub struct DocumentVersions {
     pub home: Home,
     pub edit: Option<WaitingEdit>,
     pub versions: Vec<Listed>,
+    /// For a document of PM's own that stays in step with the one there.
+    pub linked: Option<LinkedTo>,
 }
 
 /// Where a document lives, also when it is gone there.
 fn home_of(conn: &Connection, doc_id: i64) -> Result<Home> {
-    let place = crate::locations::fetchable(conn, doc_id)?.map(|at| at.source_id);
+    let place = match linked::of(conn, doc_id)? {
+        Some(link) => Some(link.source_id),
+        None => crate::locations::fetchable(conn, doc_id)?.map(|at| at.source_id),
+    };
     Ok(match place.as_deref().unwrap_or_default() {
         at if at.starts_with("onedrive:") => Home::OneDrive,
         at if at.starts_with("local:") => Home::Computer,
@@ -724,8 +763,12 @@ fn home_of(conn: &Connection, doc_id: i64) -> Result<Home> {
     })
 }
 
-fn versions(conn: &Connection, doc_id: i64) -> Result<DocumentVersions> {
+/// Blocking, and called with no DB guard held.
+fn versions(state: &AppState, doc_id: i64) -> Result<DocumentVersions> {
+    let linked = linked_documents::standing(state, doc_id)?;
+    let conn = &*state.conn()?;
     Ok(DocumentVersions {
+        linked,
         home: home_of(conn, doc_id)?,
         edit: kept::of(conn, doc_id)?.map(|kept| WaitingEdit {
             state: kept.state,
@@ -740,7 +783,7 @@ fn versions(conn: &Connection, doc_id: i64) -> Result<DocumentVersions> {
 #[tauri::command]
 pub async fn list_document_versions(app: AppHandle, doc_id: i64) -> Result<DocumentVersions> {
     spawn_blocking_result("versions", move || {
-        versions(&*app.state::<AppState>().conn()?, doc_id)
+        versions(&app.state::<AppState>(), doc_id)
     })
     .await
 }
@@ -786,8 +829,8 @@ pub async fn keep_document_version(
     let Some(kept) = kept::of(&*state.conn()?, doc_id)? else {
         return Err(Error::Other("This edit has been sent meanwhile.".into()));
     };
-    let held = mine(&app, &kept.edit).await?;
-    let made = own_document(&app, kept.edit.kind, &held, &title, &project).await?;
+    let made = edit_as_its_own(&app, doc_id, &kept, &title, &project).await?;
+    linked_documents::undo(&app, doc_id).await?;
     kept::done(&*state.conn()?, &kept.id, kept.rev)?;
     after(&app, doc_id, false);
     Ok(made)
@@ -804,6 +847,9 @@ pub async fn delete_document_version(
     require_the_main_window(&window)?;
     let state = app.state::<AppState>();
     let _turn = state.edits_at_hand.turn.lock().await;
+    if id.is_none() {
+        linked_documents::undo(&app, doc_id).await?;
+    }
     let conn = state.conn()?;
     match id {
         Some(id) => {
@@ -816,8 +862,8 @@ pub async fn delete_document_version(
             }
         }
     }
-    let left = versions(&conn, doc_id)?;
     drop(conn);
+    let left = versions(&state, doc_id)?;
     after(&app, doc_id, false);
     Ok(left)
 }
@@ -840,8 +886,7 @@ pub async fn send_document_edit(
     if let Some(kept) = kept {
         try_to_send(&app, doc_id, &kept).await?;
     }
-    let conn = state.conn()?;
-    versions(&conn, doc_id)
+    versions(&state, doc_id)
 }
 
 #[cfg(test)]

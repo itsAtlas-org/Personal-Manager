@@ -14,8 +14,8 @@ use serde_json::json;
 use super::card::Card;
 use super::export::{self, ExportScope, TIMELINE_STEM};
 use super::import::{
-    self, commit_held, commit_in, prepare, preview_counts, read_capped, ImportHold, ImportOptions,
-    ImportResult, STALE, TOO_BIG,
+    self, commit_file_in, commit_held, commit_in, prepare, preview_counts, read_capped, ImportHold,
+    ImportOptions, ImportResult, ParsedFile, STALE, TOO_BIG,
 };
 use super::merge::MergeChoices;
 use super::tests::{add_meeting, count, detail, draft, leapling, person, store, stored_leap, text};
@@ -120,13 +120,13 @@ fn card_of(conn: &Connection, id: i64) -> Card {
 }
 
 fn export_vcf(conn: &Connection, scope: &ExportScope) -> String {
-    String::from_utf8(export::build(conn, scope, false).unwrap().vcf).unwrap()
+    String::from_utf8(export::build(conn, scope, false, true).unwrap().vcf).unwrap()
 }
 
 fn import_text(conn: &Connection, vcf: &str, options: &ImportOptions) -> ImportResult {
     let parsed = prepare(parse_vcf(vcf.as_bytes()));
     let tx = conn.unchecked_transaction().unwrap();
-    let result = commit_in(&tx, &parsed.cards, options).unwrap();
+    let result = commit_file_in(&tx, &parsed.cards, options).unwrap();
     tx.commit().unwrap();
     result
 }
@@ -147,7 +147,9 @@ fn export_then_import_is_identity() {
     let conf = create_label(&conn, "Conference 2026").unwrap();
     label_people(&conn, &[id], family).unwrap();
     label_people(&conn, &[id], conf).unwrap();
+    in_touch::keep(&conn, &[id], in_touch::Every::from_word("P6W")).unwrap();
     let original = card_of(&conn, id);
+    assert!(original.keep_in_touch.is_some());
 
     let vcf = export_vcf(&conn, &all());
     // What was written reads back as exactly the card it was written from.
@@ -168,6 +170,31 @@ fn export_then_import_is_identity() {
     again.ident = None;
     expected.ident = None;
     assert!(again == expected, "the imported person differs");
+}
+
+/// A file fills in how often to be in touch where PM has nothing, and never changes what PM has.
+#[test]
+fn a_file_says_how_often_to_be_in_touch_only_where_pm_has_nothing() {
+    let (_dir, conn) = store();
+    let file = |word: &str| card_file(&["UID:ann-1", &format!("X-PM-KEEP-IN-TOUCH:{word}")]);
+    let every = |id| {
+        get_person(&conn, id)
+            .unwrap()
+            .in_touch
+            .map(|t| t.every.word())
+    };
+    let first = import_text(&conn, &card_file(&["UID:ann-1"]), &plain());
+    let id = first.touched[0];
+    assert!(every(id).is_none());
+    assert_eq!(import_text(&conn, &file("P6W"), &plain()).updated, 1);
+    assert_eq!(every(id).as_deref(), Some("P6W"));
+    assert_eq!(import_text(&conn, &file("P6W"), &plain()).unchanged, 1);
+    let other = import_text(&conn, &file("P1W"), &plain());
+    assert_eq!(other.kept[0].fields, ["how often to be in touch"]);
+    // A word that is no period is left out, as if the line wasn't there.
+    let odd = import_text(&conn, &file("=HYPERLINK(1)"), &plain());
+    assert_eq!((odd.unchanged, odd.kept.len()), (1, 0));
+    assert_eq!(every(id).as_deref(), Some("P6W"));
 }
 
 #[test]
@@ -431,7 +458,7 @@ fn a_folded_uid_resolves_to_the_survivor() {
 }
 
 #[test]
-fn a_reimport_by_uid_only_adds_and_lists_what_pm_kept() {
+fn a_reimport_by_uid_adds_what_is_new_and_leaves_what_the_user_changed() {
     let (_dir, conn) = store();
     let first = "BEGIN:VCARD\nUID:file-uid-1\nFN:Cleo Example\nBDAY:1990-04-15\nEMAIL:cleo@example.com\nEND:VCARD\n";
     let result = import_text(&conn, first, &plain());
@@ -459,9 +486,8 @@ fn a_reimport_by_uid_only_adds_and_lists_what_pm_kept() {
     let second = "BEGIN:VCARD\nUID:file-uid-1\nFN:Cleo Example\nBDAY:1990-04-15\nEMAIL:cleo@example.com\nEMAIL:cleo.new@example.com\nTEL:+44 20 7946 0103\nEND:VCARD\n";
     let result = import_text(&conn, second, &plain());
     assert_eq!((result.added, result.updated), (0, 1));
-    assert_eq!(result.kept.len(), 1);
-    assert_eq!(result.kept[0].name, "Cleo Example");
-    assert_eq!(result.kept[0].fields, vec!["birthday"]);
+    // The file says what it said before, so PM's birthday is no question.
+    assert_eq!((result.kept.len(), result.asked), (0, 0));
     let after = get_person(&conn, id).unwrap();
     assert_eq!(after.born_on.as_deref(), Some("1991-01-01"));
     assert_eq!(
@@ -759,7 +785,7 @@ fn people_in_trash_are_never_exported() {
         assert!(!vcf.contains("Trashed"));
     }
     trash_people(&conn, &[keep], &[]).unwrap();
-    assert!(export::build(&conn, &all(), true).is_err());
+    assert!(export::build(&conn, &all(), true, true).is_err());
 }
 
 #[test]
@@ -933,7 +959,7 @@ fn a_formula_in_a_name_is_neutralised_in_the_csv() {
         params![meeting],
     )
     .unwrap();
-    let out = export::build(&conn, &all(), true).unwrap();
+    let out = export::build(&conn, &all(), true, true).unwrap();
     assert_eq!(out.people, 4);
     let csv = String::from_utf8(out.csv.unwrap()).unwrap();
     let mut lines = csv.split("\r\n");
@@ -974,8 +1000,17 @@ fn the_timeline_leaves_out_people_in_trash_and_only_comes_when_asked() {
     let b = person(&conn, "Ben", "Example");
     add_meeting(&conn, "2026-03-02", "lunch", &[a, b]);
     trash_people(&conn, &[b], &[]).unwrap();
-    assert!(export::build(&conn, &all(), false).unwrap().csv.is_none());
-    let csv = String::from_utf8(export::build(&conn, &all(), true).unwrap().csv.unwrap()).unwrap();
+    assert!(export::build(&conn, &all(), false, true)
+        .unwrap()
+        .csv
+        .is_none());
+    let csv = String::from_utf8(
+        export::build(&conn, &all(), true, true)
+            .unwrap()
+            .csv
+            .unwrap(),
+    )
+    .unwrap();
     assert!(csv.contains("Ann Example"));
     assert!(!csv.contains("Ben Example"));
 }
@@ -985,7 +1020,7 @@ fn writing_puts_the_spreadsheet_beside_the_file_and_never_replaces_one() {
     let (_dir, conn) = store();
     let a = person(&conn, "Ann", "Example");
     add_meeting(&conn, "2026-03-02", "lunch", &[a]);
-    let out = export::build(&conn, &all(), true).unwrap();
+    let out = export::build(&conn, &all(), true, true).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let dest = dir.path().join("people");
     let first = export::write(&dest, &out).unwrap();
@@ -1141,7 +1176,7 @@ fn a_matched_person_at_the_details_limit_is_told_what_was_left_out() {
 fn a_vcf_added_to_a_name_never_replaces_a_file_that_is_there() {
     let (_dir, conn) = store();
     create_person(&conn, &draft("Writer", "Example")).unwrap();
-    let exported = export::build(&conn, &all(), false).unwrap();
+    let exported = export::build(&conn, &all(), false, true).unwrap();
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("people.vcf"), b"keep me").unwrap();
     let done = export::write(&dir.path().join("people"), &exported).unwrap();
@@ -1194,4 +1229,129 @@ fn a_similar_name_is_reviewed_but_does_not_hold_back_the_google_tick() {
     );
     let (free, held) = import::google_candidates(Some(&strong), &result.created);
     assert_eq!((free.len(), held), (1, 0));
+}
+
+// --- photos -------------------------------------------------------------------------------------------------
+
+/// A picture of one colour, as a card writes it.
+fn photo_line(shade: u8) -> String {
+    use base64::Engine;
+    let picture = image::RgbImage::from_pixel(60, 40, image::Rgb([shade, 0, 0]));
+    let mut file = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
+    let letters = base64::engine::general_purpose::STANDARD.encode(file.into_inner());
+    format!("PHOTO;ENCODING=b;TYPE=PNG:{letters}\r\n")
+}
+
+fn with_photo(uid: &str, name: &str, photo: &str) -> String {
+    format!("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:{uid}\r\nFN:{name}\r\n{photo}EMAIL:{name}@example.com\r\nEND:VCARD\r\n")
+}
+
+fn import_file(conn: &Connection, vcf: &[u8]) -> (ParsedFile, ImportResult) {
+    let file = super::import::read(vcf);
+    let tx = conn.unchecked_transaction().unwrap();
+    let result = commit_file_in(&tx, &file.cards, &ImportOptions::default()).unwrap();
+    tx.commit().unwrap();
+    (file, result)
+}
+
+fn photo_rows(conn: &Connection) -> i64 {
+    conn.query_row("SELECT COUNT(*) FROM person_photos", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn photos_travel_in_a_contact_file_both_ways() {
+    let (_d, conn) = store();
+    let at = "PHOTO;VALUE=uri:https://example.org/who-opens-this.jpg\r\n";
+    let vcf = [
+        with_photo("a", "ada", &photo_line(200)),
+        // Nobody: the photos after it still belong to their own cards.
+        format!("BEGIN:VCARD\r\n{}END:VCARD\r\n", photo_line(9)),
+        with_photo("b", "ben", at),
+        with_photo("c", "cleo", "PHOTO;ENCODING=b:bm8gcGljdHVyZQ==\r\n"),
+        with_photo("d", "dora", ""),
+        with_photo("e", "emil", &photo_line(90)),
+    ]
+    .concat();
+    let (file, result) = import_file(&conn, vcf.as_bytes());
+    assert_eq!((result.added, file.photos_left), (5, 2));
+    let shade = |conn: &Connection, id: i64| {
+        photos::large(conn, id).unwrap().map(|jpeg| {
+            let picture = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+            assert_eq!(picture.dimensions(), (60, 40));
+            picture.get_pixel(5, 5).0[0]
+        })
+    };
+    let shades: Vec<_> = result.touched.iter().map(|id| shade(&conn, *id)).collect();
+    assert!(shades[0].unwrap() > 190);
+    assert_eq!(shades[1..4], [None, None, None]);
+    assert!((80..100).contains(&shades[4].unwrap()));
+
+    // The same file again changes nothing, and a new photo in it is taken.
+    let (_, again) = import_file(&conn, vcf.as_bytes());
+    assert_eq!(
+        (again.updated, again.unchanged, photo_rows(&conn)),
+        (0, 5, 2)
+    );
+    let (_, newer) = import_file(&conn, with_photo("a", "ada", &photo_line(20)).as_bytes());
+    assert_eq!((newer.updated, photo_rows(&conn)), (1, 2));
+    assert!(shade(&conn, result.touched[0]).unwrap() < 30);
+    // What a file leaves out stays.
+    import_file(&conn, with_photo("a", "ada", "").as_bytes());
+    assert!(shade(&conn, result.touched[0]).is_some());
+
+    // PM's own file brings them to another PM, and adds nothing to this one.
+    let out = export::build(&conn, &all(), false, true).unwrap().vcf;
+    assert_eq!(import_file(&conn, &out).1.updated, 0);
+    assert_eq!(photo_rows(&conn), 2);
+    let (_d2, other) = store();
+    assert_eq!(import_file(&other, &out).1.added, 5);
+    assert_eq!(photo_rows(&other), 2);
+    let plain = export::build(&conn, &all(), false, false).unwrap().vcf;
+    assert!(!String::from_utf8(plain).unwrap().contains("PHOTO"));
+}
+
+#[test]
+fn a_photo_in_a_utf_16_file_and_one_without_an_id_are_kept_too() {
+    let (_d, conn) = store();
+    let text = with_photo("a", "ada", &photo_line(200)).replace("UID:a\r\n", "")
+        + &with_photo("b", "ben", &photo_line(100)).replace("UID:b\r\n", "");
+    let mut vcf = vec![0xFF, 0xFE];
+    vcf.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+    let (_, result) = import_file(&conn, &vcf);
+    assert_eq!((result.added, photo_rows(&conn)), (2, 2));
+}
+
+#[test]
+fn a_linked_contacts_photo_is_shown_before_one_from_a_file() {
+    let (_d, conn) = store();
+    let (_, result) = import_file(&conn, with_photo("a", "ada", &photo_line(200)).as_bytes());
+    let id = result.touched[0];
+    let from_file = photos::number(&conn, id).unwrap();
+    conn.execute(
+        "INSERT INTO person_photos(person_id, provider, account, external_id, mark, changed_at, \
+                                   small, picture) \
+         VALUES (?1, 'google', 'me@example.com', 'people/c1', 'm', '2020-01-01T00:00:00Z', x'01', x'02')",
+        [id],
+    )
+    .unwrap();
+    assert_eq!(photos::large(&conn, id).unwrap(), Some(vec![2]));
+    let shown = photos::number(&conn, id).unwrap();
+    assert_ne!(shown, from_file);
+    assert_eq!(photos::numbers(&conn).unwrap().get(&id), shown.as_ref());
+}
+
+#[test]
+fn a_file_can_not_make_pm_draw_or_hold_pictures_without_end() {
+    let vcf: String = (0..40)
+        .map(|n| with_photo(&n.to_string(), "ada", &photo_line(n)))
+        .collect();
+    let places = parse_vcf(vcf.as_bytes()).photos;
+    assert_eq!(places.iter().flatten().count(), 40);
+    let some = photos::of_file_within(vcf.as_bytes(), &places, 1);
+    assert!((1..=4).contains(&some), "one for each thread: {some}");
+    assert_eq!(photos::of_file_within(vcf.as_bytes(), &places, 1 << 20), 40);
 }

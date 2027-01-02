@@ -30,7 +30,7 @@ use crate::file_copies::{self as copies, stamp};
 /// PM keeps what was there before once in this time, however often it saves.
 const BEFORE_EVERY: TimeDelta = TimeDelta::minutes(10);
 /// An edit that couldn't be sent for a reason of its own is tried again after this.
-const TRY_AGAIN: TimeDelta = TimeDelta::minutes(30);
+pub(super) const TRY_AGAIN: TimeDelta = TimeDelta::minutes(30);
 
 /// How an edit that wasn't sent stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +53,8 @@ pub enum Why {
     NotAllowed,
     /// The account wants a new sign-in.
     SignedOut,
+    /// PM has no account any more that reaches it: the person disconnected it.
+    Disconnected,
     /// The edit doesn't fit in what is there now, or the source refused it.
     Refused,
     /// Another app has the document open there and keeps others from saving it. It waits.
@@ -76,14 +78,14 @@ pub(crate) struct KeptEdit {
 }
 
 /// An enum as the word it is stored by.
-fn word<T: Serialize>(of: &T) -> String {
+pub(super) fn word<T: Serialize>(of: &T) -> String {
     match serde_json::to_value(of) {
         Ok(Value::String(word)) => word,
         _ => String::new(),
     }
 }
 
-fn from_word<T: for<'a> Deserialize<'a>>(word: String) -> Result<T> {
+pub(super) fn from_word<T: for<'a> Deserialize<'a>>(word: String) -> Result<T> {
     serde_json::from_value(Value::String(word)).map_err(|_| odd())
 }
 
@@ -91,23 +93,23 @@ fn odd() -> Error {
     Error::Other("PM can't read something it kept of an edit.".into())
 }
 
-fn to_json<T: Serialize + ?Sized>(of: &T) -> Result<Vec<u8>> {
+pub(super) fn to_json<T: Serialize + ?Sized>(of: &T) -> Result<Vec<u8>> {
     serde_json::to_vec(of).map_err(|_| odd())
 }
 
-fn to_text<T: Serialize + ?Sized>(of: &T) -> Result<String> {
+pub(super) fn to_text<T: Serialize + ?Sized>(of: &T) -> Result<String> {
     serde_json::to_string(of).map_err(|_| odd())
 }
 
-fn from_json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+pub(super) fn from_json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     serde_json::from_slice(bytes).map_err(|_| odd())
 }
 
-fn pack(bytes: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn pack(bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(zstd::stream::encode_all(bytes, 3)?)
 }
 
-fn unpack(bytes: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn unpack(bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(zstd::stream::decode_all(bytes)?)
 }
 
@@ -115,7 +117,7 @@ fn random_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
-fn time(at: &str) -> Result<DateTime<Utc>> {
+pub(super) fn time(at: &str) -> Result<DateTime<Utc>> {
     at.parse().map_err(|_| odd())
 }
 
@@ -131,6 +133,7 @@ pub(crate) fn keep(
     let (form, base) = match &edit.base {
         Raw::File(bytes) => ("file", pack(bytes)?),
         Raw::Doc(doc) => ("doc", pack(&to_json(doc)?)?),
+        Raw::Page(page) => ("page", pack(&to_json(page)?)?),
     };
     conn.execute(
         "INSERT INTO document_edits(id, document_id, title, kind, mark, base_form, base, base_at, change, \
@@ -196,10 +199,10 @@ fn edit_from(r: &Row<'_>) -> rusqlite::Result<Result<KeptEdit>> {
             edit: Edit {
                 kind: from_word(kind)?,
                 mark,
-                base: if form == "doc" {
-                    Raw::Doc(from_json(&base)?)
-                } else {
-                    Raw::File(base)
+                base: match form.as_str() {
+                    "doc" => Raw::Doc(from_json(&base)?),
+                    "page" => Raw::Page(from_json(&base)?),
+                    _ => Raw::File(base),
                 },
                 base_at: time(&base_at)?,
                 change: from_json::<Change>(&unpack(&change)?)?,
@@ -243,8 +246,13 @@ pub(crate) fn next(
     )
 }
 
-/// An edit whose document isn't in PM any more.
+/// An edit whose document isn't in PM any more. One of a linked document is in that document's own text
+/// (`super::linked`), wherever a Rebuild has put it, and is worked out from it again.
 pub(crate) fn left_behind(conn: &Connection) -> Result<Option<KeptEdit>> {
+    conn.execute(
+        "DELETE FROM document_edits WHERE document_id IS NULL AND base_form = 'page'",
+        [],
+    )?;
     one(conn, "document_id IS NULL LIMIT 1", [])
 }
 
