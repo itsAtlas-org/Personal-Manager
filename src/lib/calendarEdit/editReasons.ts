@@ -166,6 +166,8 @@ export function reasonText(reason: ReadOnlyReason): string {
       return say(
         "PM doesn't change iCloud events that have guests yet, because Apple may email them. Change it in Apple's Calendar.",
       );
+    case "no_connection":
+      return say("PM can't change this part without a connection.");
     case "meeting_text":
       return say(
         "Outlook keeps this online meeting's joining details in its description, so PM leaves it as it is.",
@@ -733,6 +735,39 @@ export function earlierChangeText(
   });
 }
 
+/** Over an editor that shows PM's own copy of the event, as the service can't be reached (#1723). */
+export const OFFLINE = say(
+  "PM can't reach Google Calendar, so this is its own copy. You can change what it holds; PM sends your change once there's a connection.",
+);
+
+/** What PM says of a change it keeps until the service can be reached again (#1723). */
+export function keptText(
+  title: string | null,
+  what: "new" | "change" | "delete",
+): { tone: Tone; text: string } {
+  const t = quote(title ?? "");
+  const text =
+    what === "new"
+      ? say(
+          "PM can't reach Google Calendar. {t} is kept on this computer and goes out by itself once it can.",
+          { t },
+        )
+      : what === "delete"
+        ? say(
+            "PM can't reach Google Calendar. {t} is deleted there by itself once it can, and until then you can take that back.",
+            { t },
+          )
+        : title === null
+          ? say(
+              "PM can't reach Google Calendar. Your change is kept on this computer and goes out by itself once it can.",
+            )
+          : say(
+              "PM can't reach Google Calendar. Your change to {t} is kept on this computer and goes out by itself once it can.",
+              { t },
+            );
+  return { tone: "ok", text };
+}
+
 /** What a save came to, and how it should look. A conflict names the fields Google changed; it
  *  promises only that nothing was saved over them (the editor, rebasing onto Google's copy, says
  *  which of the user's changes Google's replaced). Deletes have their own words: `deleteText`. */
@@ -840,6 +875,8 @@ export function outcomeText(outcome: WriteOutcome): { tone: Tone; text: string }
           "PM lost touch with Google while creating this event, so it may already be in your calendar. Check again: PM looks for it first and sends it again only if Google still doesn't show it.",
         ),
       };
+    case "kept":
+      return keptText(null, "change");
     case "failed":
       return { tone: "error", text: placedForThisWindow(outcome.message) };
     case "not_moved":
@@ -1112,6 +1149,8 @@ export function deleteText(
               { t },
             ),
       };
+    case "kept":
+      return keptText(title, "delete");
     case "failed":
       return notDeleted(placedForThisWindow(outcome.message));
     // Only an editor's save answers these; a delete never does, so it says what it carries.
@@ -1184,6 +1223,7 @@ export function replyText(
     case "ambiguous":
     case "not_moved":
     case "moved_earlier":
+    case "kept":
       return { tone: "error", text: say("Your reply wasn't sent.") };
     default:
       return unreachable(outcome);
@@ -1329,6 +1369,7 @@ export function settleText(result: WriteOutcome, title: string): { tone: Tone; t
     case "ambiguous":
     case "not_moved":
     case "moved_earlier":
+    case "kept":
     case "failed": {
       const said = outcomeText(result);
       return { tone: said.tone, text: say("{name}: {text}", { name: t, text: said.text }) };
@@ -1493,6 +1534,7 @@ export function saveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "split_removed":
     case "not_moved":
     case "moved_earlier":
+    case "kept":
       return notBack(say("Edit it again instead."), "warn");
     case "failed":
       return notBack(placedForThisWindow(outcome.message));
@@ -1646,6 +1688,8 @@ export function moveText(
       return { tone: "warn", text: partialText(outcome.offers, outcome.from, outcome.emails) };
     case "split_removed":
       return notMoved(say("PM removed the new part of an earlier change instead."), "warn");
+    case "kept":
+      return keptText(title, "change");
     case "failed":
       return notMoved(placedForThisWindow(outcome.message));
     // Only an editor's save answers these; a drag never does, so it says what it carries.
@@ -1716,6 +1760,7 @@ export function moveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "split_removed":
     case "not_moved":
     case "moved_earlier":
+    case "kept":
       return notBack(say("Drag it back, or change it in Edit."), "warn");
     case "failed":
       return notBack(placedForThisWindow(outcome.message));
@@ -1764,7 +1809,8 @@ export const CREATE_CHANGED =
  *  made and then deleted (`gone`), or the backend no longer holding it or refusing a changed draft.
  *  Anything else may still leave the first copy in Google, so Check again stays (C10 critiques). */
 export function endsRetry(outcome: WriteOutcome): boolean {
-  if (outcome.outcome === "saved" || outcome.outcome === "gone") return true;
+  // `kept`: PM itself looks for the first copy before it sends it again.
+  if (["saved", "gone", "kept"].includes(outcome.outcome)) return true;
   return (
     outcome.outcome === "failed" &&
     [CREATE_LOST, CREATE_CHANGED].includes(inEnglish(outcome.message))
@@ -1872,6 +1918,8 @@ export function createText(
         tone: "warn",
         text: say("PM made {t}, but it has since been deleted in Google.", { t }),
       };
+    case "kept":
+      return keptText(title, "new");
     case "failed":
       if (inEnglish(outcome.message) === CREATE_LOST) {
         return {

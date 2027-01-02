@@ -491,6 +491,8 @@ import type {
   SeriesScope,
   SplitAction,
   WithHeld,
+  WaitingAnswer,
+  WaitingChange,
   WriteOutcome,
 } from "./types";
 
@@ -3391,6 +3393,15 @@ export const bringInCalendarFile = (token: string, calendarId: string) =>
 /** Stop after the event it is at, or, with `close`, let the file go. */
 export const stopCalendarFile = (token: string, close: boolean) =>
   invoke<void>("stop_calendar_file", { token, close });
+
+/** The calendar changes that wait for a connection, the oldest first (#1723). Nothing is asked of the
+ *  service. */
+export const listWaitingCalendarChanges = () =>
+  invoke<WaitingChange[]>("list_waiting_calendar_changes");
+
+/** What the person says to one of them. `rev`: the version they saw. */
+export const answerWaitingCalendarChange = (id: string, rev: number, answer: WaitingAnswer) =>
+  invoke<void>("answer_waiting_calendar_change", { id, rev, answer });
 
 /** How many of the file's events are behind, while it is being brought in. */
 export const onCalendarFileProgress = (handler: (done: number) => void): Promise<UnlistenFn> =>

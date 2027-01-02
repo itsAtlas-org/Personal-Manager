@@ -1729,6 +1729,8 @@ mod tests {
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_drafts; \
+             DROP TABLE calendar_waiting; \
+             DROP TABLE calendar_just_saved; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
              DROP TABLE link_asks; \
@@ -2049,6 +2051,8 @@ mod tests {
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_drafts; \
+             DROP TABLE calendar_waiting; \
+             DROP TABLE calendar_just_saved; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
              DROP TABLE link_asks; \

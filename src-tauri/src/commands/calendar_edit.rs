@@ -91,8 +91,10 @@ mod icloud_events;
 mod mod_sync;
 mod outlook_io;
 mod service;
+mod waiting;
 
 use service::Service;
+pub(crate) use waiting::lay_over as lay_waiting_over;
 
 /// What editing keeps in memory, in [`AppState`]. Lock order everywhere: the DB, then `recent`;
 /// `partials`, `splitting`, `creates`, `in_flight`, `summaries` and `undos` are each taken alone,
@@ -142,6 +144,9 @@ pub struct CalendarEditState {
     /// row: any later landing on the row lets its Undo go ([`retire_landed`]). Lost on a reload of
     /// the webview's notice or a restart, which only loses the offer (A15: one Undo duration).
     undos: Mutex<HashMap<String, ChangeUndo>>,
+    /// One change that waited is sent at a time ([`waiting`]). Taken before any claim, never with the DB
+    /// held.
+    waiting_turn: tokio::sync::Mutex<()>,
 }
 
 /// An open editor: which event, and the copy of it the user saw.
@@ -160,6 +165,8 @@ struct EditSession {
     /// conflict) mints a new one.
     meet_request: String,
     opened: Instant,
+    /// `base` is PM's own row, opened while the service couldn't be reached ([`waiting`]).
+    from_row: bool,
 }
 
 /// How long an editor may stay open before its session lapses.
@@ -193,6 +200,7 @@ fn keep_session(
             // Its own random id, never the session's: nothing named for a session feeds a body.
             meet_request: new_meet_request(),
             opened: Instant::now(),
+            from_row: false,
         },
     );
     Ok(session)
@@ -836,10 +844,32 @@ pub async fn get_calendar_event_for_edit(
             }
         }
     };
+    // A change that waits for this event goes first, so that the editor never opens on a copy without it.
+    let first = send_first(&app, &event_id).await?;
+    if first == First::Asks {
+        return Ok(EditLoad::Failed {
+            message: waiting::ANSWER_FIRST.into(),
+        });
+    }
+    let from_row = || {
+        let conn = state.conn()?;
+        waiting::open_from_row(&conn, &state.calendar_edit, &target, device_zone)
+    };
+    if first == First::Waits {
+        if let Some(load) = from_row()? {
+            return Ok(load);
+        }
+    }
     let editing = target.editing(choice);
     let wire = target.wire(&app);
     let fresh = match get(&wire, &target.remote_calendar, &target.remote_event).await {
         Fetched::Event(fresh) => fresh,
+        Fetched::Failed(message) if message == OFFLINE && editing == EditingStatus::On => {
+            return Ok(match from_row()? {
+                Some(load) => load,
+                None => target.service.say(EditLoad::Failed { message }),
+            })
+        }
         Fetched::Gone => {
             land_gone(&app, &target, None);
             return Ok(EditLoad::Gone);
@@ -908,6 +938,7 @@ async fn open_editor<W: Wire>(
         permissions,
         seen,
         series,
+        offline: false,
     })
 }
 
@@ -1051,6 +1082,22 @@ pub async fn update_calendar_event(
     }
     let editing_choice = open.target.choice(&*state.conn()?)?;
     let editing = open.target.editing(editing_choice);
+    // A change the person was told would wait: kept first, and sent at once if the service is back.
+    let keeps = open.from_row || choice.as_deref() == Some(waiting::KEPT);
+    if keeps {
+        let kept = waiting::keep_edit(&app, &open, &draft, chrono::Utc::now())?;
+        send_soon(&app);
+        return Ok(kept.unwrap_or_else(waiting::needs_connection));
+    }
+    match send_first(&app, &open.target.row_id).await? {
+        First::Clear => {}
+        First::Asks => return Ok(waiting::answer_first()),
+        // On top of the change that waits, which the editor's copy holds too.
+        First::Waits => {
+            return Ok(waiting::keep_edit(&app, &open, &draft, chrono::Utc::now())?
+                .unwrap_or_else(waiting::needs_connection))
+        }
+    }
     if let Some(scope) = scope {
         // A repeating event goes to another calendar whole, after its field changes (C18e).
         let target = open.target.clone();
@@ -1067,23 +1114,34 @@ pub async fn update_calendar_event(
         let saved = save_series(
             &ctx,
             &session,
-            open,
-            draft,
+            open.clone(),
+            draft.clone(),
             scope.into(),
             choice.as_deref(),
             notify,
         )
         .await;
+        if scope == SeriesScope::This && waiting::lost_touch(&saved) {
+            if let Some(kept) = waiting::keep_edit(&app, &open, &draft, chrono::Utc::now())? {
+                return Ok(kept);
+            }
+        }
         return Ok(service.say(saved));
     }
     let wire = open.target.wire(&app);
     let answer = GuestAnswer { notify, asked };
-    Ok(service.say(match &dest {
+    let saved = match &dest {
         Some(dest) => {
             save_and_transfer(&wire, &app, &session, &open, &draft, editing, &answer, dest).await
         }
         None => save_event(&wire, &app, &session, &open, &draft, editing, &answer).await,
-    }))
+    };
+    if waiting::lost_touch(&saved) {
+        if let Some(kept) = waiting::keep_edit(&app, &open, &draft, chrono::Utc::now())? {
+            return Ok(kept);
+        }
+    }
+    Ok(service.say(saved))
 }
 
 /// What Google's copy shows of a one-event save: its reply, or a GET after an answer that can't be
@@ -3088,11 +3146,56 @@ pub async fn create_calendar_event(
         made: OnceLock::new(),
     };
     let answer = GuestAnswer { notify, asked };
-    let outcome = create_event(&ctx, draft, retry_token.as_deref(), &answer).await;
+    let outcome = create_event(&ctx, draft.clone(), retry_token.as_deref(), &answer).await;
+    if let Some(kept) = keep_lost_create(&app, &calendar_id, &draft, &outcome)? {
+        return Ok(kept);
+    }
     Ok(Created {
         outcome: service.say(outcome),
         made: ctx.made.into_inner(),
     })
+}
+
+/// A new event whose request never went out, or went out with no answer, kept to be sent later
+/// ([`waiting`]). `None` for any other outcome, and for one that would email somebody: nothing is kept.
+fn keep_lost_create(
+    host: &impl Host,
+    calendar_id: &str,
+    draft: &NewEventDraft,
+    outcome: &WriteOutcome,
+) -> Result<Option<Created>> {
+    let (id, body, sent) = match outcome {
+        WriteOutcome::Failed { message } if message == OFFLINE => {
+            let Ok(body) = patch::insert_body(draft) else {
+                return Ok(None);
+            };
+            (plan::client_event_id(), body, false)
+        }
+        // The one that may be there keeps its id: PM looks for it before it makes another.
+        WriteOutcome::Ambiguous { retry_token } => {
+            let Some((mut taken, held)) = TakenCreate::take(host.edit(), retry_token) else {
+                return Ok(None);
+            };
+            let Some(Op::Insert { id, .. }) = held.plan.steps.first().map(|s| &s.op) else {
+                return Ok(None);
+            };
+            if !waiting::body_may_wait(&held.body) {
+                return Ok(None);
+            }
+            taken.consume();
+            (id.clone(), held.body, true)
+        }
+        _ => return Ok(None),
+    };
+    if !waiting::body_may_wait(&body) {
+        return Ok(None);
+    }
+    let now = chrono::Utc::now();
+    let outcome = waiting::keep_new(host, calendar_id, &id, body, sent, now)?;
+    Ok(Some(Created {
+        outcome,
+        made: Some(waiting::uid_of_new(&id)),
+    }))
 }
 
 /// How a create ended, and the iCal UID of the event it made, once the service has answered with one:
@@ -3863,6 +3966,20 @@ pub async fn delete_calendar_event(
     if scope.is_none() && in_series {
         return refused(WriteOutcome::needs_scope());
     }
+    let now = chrono::Utc::now();
+    // One the person was told would wait: kept now, and its Undo is to take it back.
+    if choice.as_deref() == Some(waiting::KEPT) {
+        let kept = waiting::keep_delete(&app, &event_id, &seen, now)?;
+        send_soon(&app);
+        return refused(kept.unwrap_or_else(waiting::needs_connection));
+    }
+    // In place of a change to it that waits, whether that asks something or not.
+    if waiting::is_on(&*state.conn()?, &event_id)?
+        && send_first(&app, &event_id).await? != First::Clear
+    {
+        let kept = waiting::keep_delete(&app, &event_id, &seen, now)?;
+        return refused(kept.unwrap_or_else(waiting::needs_connection));
+    }
     if let Some(scope) = scope {
         return start_series_delete(
             app.clone(),
@@ -3912,7 +4029,8 @@ pub async fn delete_calendar_event(
             }
         }
         let result = send_delete(&target.wire(&task_app), &task_app, &target, &seen, &answer).await;
-        let result = target.service.say(result);
+        let result = kept_delete(&task_app, &event_id, &seen, &result)
+            .unwrap_or_else(|| target.service.say(result));
         // To every window; only the one holding the token shows a notice (`settle` in
         // useEventWrites.ts drops a token it doesn't hold).
         let _ = task_app.emit(
@@ -3930,6 +4048,19 @@ pub async fn delete_calendar_event(
         undo_seconds: UNDO.as_secs(),
         hidden: Vec::new(),
     })
+}
+
+/// A delete that never reached the service, kept to be sent later ([`waiting`]).
+fn kept_delete(
+    host: &impl Host,
+    event_id: &str,
+    seen: &SeenSummary,
+    result: &WriteOutcome,
+) -> Option<WriteOutcome> {
+    waiting::lost_touch(result)
+        .then(|| waiting::keep_delete(host, event_id, seen, chrono::Utc::now()).ok())
+        .flatten()
+        .flatten()
 }
 
 /// Undo a held delete. `true` when it was still waiting and now won't be sent; `false` when it had
@@ -4186,6 +4317,144 @@ async fn send_delete<W: Wire, H: Host>(
     WriteOutcome::Conflict { fields: Vec::new() }
 }
 
+// --- the changes that wait for a connection (#1723) ---
+
+/// What became of the change that waited for an event, asked before anything else is done to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum First {
+    /// There is none, or the service has it now.
+    Clear,
+    /// It asks the person something.
+    Asks,
+    /// It still waits.
+    Waits,
+}
+
+/// Send the change that waits for `event_id`, if there is one.
+async fn send_first(app: &AppHandle, event_id: &str) -> Result<First> {
+    let on = || waiting::state_of(&*app.state::<AppState>().conn()?, event_id);
+    if on()? == Some(waiting::State::Waiting) {
+        send_waiting(app, Some(event_id)).await?;
+    }
+    Ok(match on()? {
+        None => First::Clear,
+        Some(waiting::State::Asks) => First::Asks,
+        Some(waiting::State::Waiting) => First::Waits,
+    })
+}
+
+/// Send what waits and is due, or the change of the event `only`, one after the other.
+async fn send_waiting(app: &AppHandle, only: Option<&str>) -> Result<()> {
+    let state = app.state::<AppState>();
+    let _turn = state.calendar_edit.waiting_turn.lock().await;
+    let now = chrono::Utc::now();
+    let due = waiting::due(&*state.conn()?, only, now)?;
+    let mut away = waiting::OutOfReach::default();
+    for change in due {
+        let (found, choice) = {
+            let conn = state.conn()?;
+            let found = waiting::target_of(&conn, &change)?;
+            let choice = match &found {
+                Ok((target, _)) => target.choice(&conn)?,
+                Err(_) => None,
+            };
+            (found, choice)
+        };
+        let (target, calendar) = match found {
+            Ok(found) => found,
+            Err(why) => {
+                waiting::nowhere(app, change, why)?;
+                continue;
+            }
+        };
+        if away.holds(&target) {
+            continue;
+        }
+        #[cfg(debug_assertions)]
+        if dev_allow::check(&*state.conn()?, &target.remote_calendar, false)?.is_err() {
+            continue;
+        }
+        let to = waiting::To {
+            wire: &target.wire(app),
+            host: app,
+            target: &target,
+            calendar: &calendar,
+            editing: target.editing(choice),
+            now,
+        };
+        let came = waiting::deliver(&to, change).await?;
+        away.note(&target, came);
+    }
+    Ok(())
+}
+
+/// A round soon, for a change that was just kept or answered.
+fn send_soon(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = take_waiting_turn(&app).await;
+    });
+}
+
+/// How often PM looks whether a change can be sent now.
+const WAITING_EVERY: Duration = Duration::from_secs(30);
+
+/// Sends the calendar changes that wait, for as long as PM runs.
+pub(crate) fn spawn_calendar_sender(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(WAITING_EVERY).await;
+            let worker = app.clone();
+            // A task of its own: one that panics ends itself and not the loop.
+            let turn = tauri::async_runtime::spawn(async move { take_waiting_turn(&worker).await });
+            let _ = turn.await;
+        }
+    });
+}
+
+async fn take_waiting_turn(app: &AppHandle) -> Result<()> {
+    if crate::paths::data_dir_is_purged()
+        || !crate::settings::is_set_up(app)
+        || require_owner(app).is_err()
+    {
+        return Ok(());
+    }
+    let state = app.state::<AppState>();
+    if !waiting::any(&*state.conn()?)? {
+        return Ok(());
+    }
+    state.in_one_vault(send_waiting(app, None)).await
+}
+
+/// The changes that wait, the oldest first, for the calendar's marks and its list. Reads PM's store only.
+#[tauri::command]
+pub fn list_waiting_calendar_changes(
+    app: AppHandle,
+    window: tauri::Window,
+) -> Result<Vec<waiting::WaitingChange>> {
+    require_calendar_window(&window)?;
+    waiting::list(&*app.state::<AppState>().conn()?)
+}
+
+/// What the person says to a change that waits: send it, take it back, whose version stays, make it again,
+/// or whether guests are emailed. `rev` is the one they saw, so an answer never counts for a question that
+/// changed meanwhile.
+#[tauri::command]
+pub async fn answer_waiting_calendar_change(
+    app: AppHandle,
+    window: tauri::Window,
+    id: String,
+    rev: i64,
+    answer: waiting::Answer,
+) -> Result<()> {
+    require_calendar_window(&window)?;
+    require_owner(&app)?;
+    if waiting::answer(&app, &id, rev, answer, chrono::Utc::now())? {
+        send_soon(&app);
+    }
+    Ok(())
+}
+
 // --- moving an event, and putting a move back (C16a; release builds since C16b) ---
 
 /// A drop on an occurrence of a repeating event that doesn't repeat any more: the drag's own words.
@@ -4236,6 +4505,17 @@ pub async fn reschedule_calendar_event(
     let service = target.service;
     let notify = service.answer(notify);
     request.device_zone = request.device_zone.map(|zone| service.zone(&zone));
+    let keep = || waiting::keep_move(&app, &target, &request, chrono::Utc::now());
+    if choice.as_deref() == Some(waiting::KEPT) {
+        let kept = keep()?;
+        send_soon(&app);
+        return Ok(kept.unwrap_or_else(waiting::needs_connection));
+    }
+    match send_first(&app, &target.row_id).await? {
+        First::Clear => {}
+        First::Asks => return Ok(waiting::answer_first()),
+        First::Waits => return Ok(keep()?.unwrap_or_else(waiting::needs_connection)),
+    }
     let wire = target.wire(&app);
     if let Some(scope) = scope {
         let ctx = SeriesWrite {
@@ -4248,10 +4528,20 @@ pub async fn reschedule_calendar_event(
             dest: None,
         };
         let moved = move_series(&ctx, &request, scope.into(), choice.as_deref(), notify).await;
+        if scope == SeriesScope::This && waiting::lost_touch(&moved) {
+            if let Some(kept) = keep()? {
+                return Ok(kept);
+            }
+        }
         return Ok(service.say(moved));
     }
     let answer = GuestAnswer { notify, asked };
     let moved = move_event(&wire, &app, &target, &request, editing, &answer).await;
+    if waiting::lost_touch(&moved) {
+        if let Some(kept) = keep()? {
+            return Ok(kept);
+        }
+    }
     Ok(service.say(moved))
 }
 
@@ -5163,6 +5453,17 @@ pub async fn series_choices(
         )
     };
     let editing = target.editing(choice);
+    // What the change does to the event, for whether it may wait.
+    let draft = match &request {
+        ChoiceRequest::Edit { draft, .. } => Some(&**draft),
+        ChoiceRequest::Delete { .. } | ChoiceRequest::Move(_) => None,
+    };
+    let may_keep = editing == EditingStatus::On
+        && waiting::can_choose_offline(&*state.conn()?, &target.row_id, draft)?;
+    let offline = open.as_ref().is_some_and(|open| open.from_row);
+    if may_keep && (offline || send_first(&app, &target.row_id).await? == First::Waits) {
+        return Ok(waiting::choices_offline());
+    }
     let offered = choices(
         &target.wire(&app),
         &app,
@@ -5174,6 +5475,11 @@ pub async fn series_choices(
         dest.as_ref(),
     )
     .await;
+    if let SeriesChoices::Refused { result } = &offered {
+        if may_keep && waiting::lost_touch(result) {
+            return Ok(waiting::choices_offline());
+        }
+    }
     Ok(target.service.say(offered))
 }
 
@@ -7380,12 +7686,16 @@ async fn start_series_delete(
         if let Some(result) =
             finish_held_series_delete(&wire, &task_app, &target, &held, undone).await
         {
+            let this = held.scope == Scope::This;
+            let kept = this
+                .then(|| kept_delete(&task_app, &held.event_id, &held.seen, &result))
+                .flatten();
             let _ = task_app.emit(
                 "calendar://delete-settled",
                 DeleteSettled {
                     undo_token: held.token.clone(),
                     event_id: held.event_id.clone(),
-                    result: target.service.say(result),
+                    result: kept.unwrap_or_else(|| target.service.say(result)),
                 },
             );
             tasks_changed(&task_app);
@@ -8640,7 +8950,9 @@ fn still_held(edit: &CalendarEditState, token: &str, outcome: WriteOutcome) -> W
         // settle never does.
         | WriteOutcome::Ambiguous { .. }
         | WriteOutcome::NotMoved { .. }
-        | WriteOutcome::MovedEarlier { .. } => return outcome,
+        | WriteOutcome::MovedEarlier { .. }
+        // A change of several occurrences is never kept to be sent later.
+        | WriteOutcome::Kept { .. } => return outcome,
     };
     let Some((offers, from, emails)) = edit.held_split(token) else {
         return outcome;
@@ -9616,11 +9928,15 @@ impl Wire for GoogleWire<'_> {
 /// A fresh copy of one event.
 async fn get<W: Wire>(wire: &W, calendar: &str, event: &str) -> Fetched {
     let request = plan::get_event(calendar, event);
-    match wire
-        .send(&request)
-        .await
-        .map_err(google_io::NoAnswer::into_error)
-    {
+    let answered = match wire.send(&request).await {
+        // Each service says it its own way.
+        Err(google_io::NoAnswer::Unsent {
+            why: Unsent::Offline,
+            ..
+        }) => return Fetched::Failed(OFFLINE.into()),
+        answered => answered.map_err(google_io::NoAnswer::into_error),
+    };
+    match answered {
         Ok(reply) => match reply.verdict {
             Verdict::Ok => match serde_json::from_str(&reply.body) {
                 Ok(v) => Fetched::Event(v),
@@ -9801,6 +10117,11 @@ fn outcome_for(verdict: Verdict, editing: EditingStatus) -> WriteOutcome {
     }
 }
 
+/// The service has a problem of its own.
+const SERVER_TROUBLE: &str = "Google had a problem with this. Try again in a moment.";
+/// How PM begins when no answer came and its look afterwards found nothing changed.
+const LOST_TOUCH: &str = "PM lost touch with Google, and ";
+
 fn failure_message(verdict: &Verdict) -> String {
     match verdict {
         Verdict::BadRequest(m) | Verdict::Other(_, m) if !m.is_empty() => {
@@ -9808,7 +10129,7 @@ fn failure_message(verdict: &Verdict) -> String {
         }
         // PM's own words, whole.
         Verdict::HeldBack(why) if !why.is_empty() => why.clone(),
-        Verdict::ServerError => "Google had a problem with this. Try again in a moment.".into(),
+        Verdict::ServerError => SERVER_TROUBLE.into(),
         _ => "Google didn't accept the change.".into(),
     }
 }
@@ -9907,6 +10228,7 @@ fn read_only_message(reason: ReadOnlyReason) -> &'static str {
         ReadOnlyReason::NotOnIcloud => {
             "PM can't change an iCloud event's colour, visibility, guests, video call or calendar."
         }
+        ReadOnlyReason::NoConnection => "PM can't change this part without a connection.",
     }
 }
 
@@ -10069,6 +10391,7 @@ fn record(
         .lock()
         .map_err(|_| Error::Other("recent writes lock poisoned".into()))?;
     let now = Stamp::now();
+    recent.read_back(conn, now)?;
     for row in upserts {
         if created.contains(&row.id) {
             recent.record_create(row, now);
@@ -10079,6 +10402,7 @@ fn record(
     for gone in deletes {
         recent.record_delete(calendar_id, &gone.row_id, gone.etag, gone.updated, now);
     }
+    recent.write_down(conn)?;
     Ok(written)
 }
 
@@ -10828,6 +11152,7 @@ mod google_io {
 mod tests {
     mod file_import;
     mod icloud;
+    mod made_offline;
     mod mod_sync;
     mod outlook;
 
@@ -22644,6 +22969,7 @@ mod tests {
             MeetingText,
             GuestsOnIcloud,
             NotOnIcloud,
+            NoConnection,
         ];
         for (i, reason) in list.iter().enumerate() {
             assert!(
@@ -22681,6 +23007,7 @@ mod tests {
             MeetingText => 19,
             GuestsOnIcloud => 20,
             NotOnIcloud => 21,
+            NoConnection => 22,
         }
     }
 
@@ -33392,13 +33719,13 @@ mod tests {
             ]
         };
         let cases: Vec<(Vec<Step>, &str)> = vec![
-            // The look itself failed, not on the network (the script's error is no transport one).
+            // The look itself failed, not on the network.
             (
                 vec![Step::new(
                     Method::Get,
                     "/events/solo",
                     "",
-                    Scripted::Unsent(Unsent::Offline),
+                    Scripted::Unsent(Unsent::Local),
                 )],
                 "PM couldn't ask Google about this event, so its calendar didn't change. Try again.",
             ),

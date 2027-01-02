@@ -362,6 +362,14 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (
+        Left("calendar changes made offline until they are sent (I-62): the event itself is read"),
+        &["calendar_waiting"],
+    ),
+    (
+        Left("the calendar saves of the last ten minutes, in the events already"),
+        &["calendar_just_saved"],
+    ),
+    (
         Left("what was typed in the document editor and not saved (I-43): the document itself is read"),
         &["document_drafts"],
     ),

@@ -332,6 +332,7 @@ describe("the real mods/atlas.map", () => {
     // box that holds it does (lib/pointerFeedback).
     // Then the kit moved app.js, which carries the kit's German, Hindi and Chinese: the texts for what somebody
     // else said into a box.
+    // Then the kit moved app.js alone, with the calendar's words and its layout (#1723).
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -342,11 +343,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "482c04fe4368106183a2aab6ed4a14402bce56818a6786bd7a9ffa2f6e5f647e",
+      "assets/app.js": "0fb302505e453d4a432f1dd82e3d789d77a2e2e899ab06d538fb6cb086ad29dc",
       "assets/style.css": "5b5e8a849e1a9891a52b7458589f2fd25df1614452f7a8fd3f1e45cc52eb66f7",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "5f1fce684d9ab7c2b61ff2c239d649bb9dbcd1918b2e91aa42e82984b6ee8ed3",
+      "68741fa3b7921ce8dda04081d9bd9db34d7fecc6b5a351bd34880cab8d0f4790",
     );
   }, 60_000);
 

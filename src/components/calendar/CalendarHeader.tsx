@@ -82,6 +82,8 @@ interface Props {
   /** The pop-out's "Calendars n/m" button, where Pop out sits in the main window, whose sidebar is the
    *  one home of that list. */
   roster?: ReactNode;
+  /** The changes that aren't sent yet (#1723), when there are any. */
+  waiting?: ReactNode;
 }
 
 const VIEW_LABEL: Record<CalendarViewMode, string> = {
@@ -109,6 +111,7 @@ export function CalendarHeader({
   add,
   onPopOut,
   roster,
+  waiting,
 }: Props) {
   // The Refresh button's description, always mounted (a tooltip exists only while shown, so an
   // aria-describedby at it would dangle).
@@ -212,6 +215,7 @@ export function CalendarHeader({
               onChange={onViewChange}
             />
           )}
+          {waiting}
           <CalendarOptions {...options} view={view} cursor={cursor} />
           <CalendarAddButton {...add} agenda={agenda} />
           {/* The main window lists every calendar in its sidebar and gets no button for them here (one

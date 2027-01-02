@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.539.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Add, change and delete your own events without a connection. PM sends them when it's back, and asks if something else changed meanwhile.",
+    ],
+  },
+  {
     version: "3.538.0-alpha",
     date: "2027-01-01",
     highlights: [

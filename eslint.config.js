@@ -60,6 +60,8 @@ const CALENDAR_WRITES = {
     "calendarFileThere",
     "bringInCalendarFile",
     "stopCalendarFile",
+    "listWaitingCalendarChanges",
+    "answerWaitingCalendarChange",
     "modCalendarSyncView",
     "turnOnModCalendarSync",
     "runModCalendarSync",

@@ -565,6 +565,9 @@ pub enum ReadOnlyReason {
     /// An iCloud event's colour, visibility, guests, video call or calendar, left out of the editor as
     /// [`Self::NotOnOutlook`]'s are.
     NotOnIcloud,
+    /// The service can't be reached, and PM's own copy of the event doesn't hold this part, or changing
+    /// it could email somebody.
+    NoConnection,
 }
 
 /// What may change on one event, field by field, and why the rest can't. The backend is the
@@ -702,6 +705,11 @@ pub enum WriteOutcome {
     /// own token, never the event's id (R5); it lapses after eight hours or a restart.
     Ambiguous {
         retry_token: String,
+    },
+    /// The service can't be reached, so PM keeps the change on this computer and sends it later
+    /// (INVARIANTS.md I-62). `id` is the change's, in the list of those that wait.
+    Kept {
+        id: String,
     },
     /// Anything else, with Google's message clipped to plain text.
     Failed {
@@ -982,6 +990,10 @@ pub enum EditLoad {
         /// change someone made to the series after the editor opened (G9). Boxed, as its rule (C11)
         /// makes it the outcome's largest part.
         series: Option<Box<SeriesInfo>>,
+        /// The service can't be reached: this is PM's own copy, and a save waits until it can. Left
+        /// out otherwise.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        offline: bool,
     },
     Gone,
     Reauth,

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use chrono_tz::Tz;
 
 use super::super::icloud_events::IcloudWire;
+use super::super::waiting;
 use super::*;
 use crate::calendar_icloud::fake::{file, Fault, Server, SILENT};
 use crate::calendar_icloud::{self, Mirror};
@@ -349,7 +350,7 @@ async fn a_save_with_no_connection_changes_nothing() {
     let opened = opened(&server, &host, LUNCH).await;
     server.knob(|k| k.down = Some(SILENT));
     let said = why(save_opened(&server, &host, &opened, titled("x")).await);
-    assert!(said.contains("nothing was changed"), "{said}");
+    assert!(said.contains("Nothing was changed"), "{said}");
     server.knob(|k| k.down = Some(401));
     let said = save_opened(&server, &host, &opened, titled("x")).await;
     assert!(!matches!(said, WriteOutcome::Saved { .. }), "{said:?}");
@@ -527,6 +528,67 @@ async fn a_new_repeating_event_lands_its_occurrences() {
 }
 
 // --- deleting ---
+
+/// Everything that waits, sent to iCloud a few minutes after it was made without a connection.
+async fn sent_later(server: &Server, host: &TestHost) {
+    for w in host.with_conn(waiting::kept::all).unwrap() {
+        let (target, calendar) = host
+            .with_conn(|conn| waiting::target_of(conn, &w))
+            .unwrap()
+            .unwrap();
+        let to = waiting::To {
+            wire: &wire(server, host),
+            host,
+            target: &target,
+            calendar: &calendar,
+            editing: EditingStatus::On,
+            now: chrono::Utc::now() + chrono::Duration::minutes(5),
+        };
+        let came = waiting::deliver(&to, w).await.unwrap();
+        assert_eq!(came, waiting::Came::Done);
+    }
+    assert!(host.with_conn(waiting::kept::all).unwrap().is_empty());
+}
+
+/// Without a connection (#1723) a change, a new event and a delete are kept, and each reaches iCloud
+/// once, as the person made it.
+#[tokio::test]
+async fn changes_made_offline_reach_icloud_once() {
+    let (server, host) = host_with(&[(LUNCH, lunch())]).await;
+    let now = chrono::Utc::now;
+    let target = on(&host, LUNCH);
+    let load = host
+        .with_conn(|conn| waiting::open_from_row(conn, &host.edit, &target, Some(HERE)))
+        .unwrap();
+    let Some(EditLoad::Ready { session, .. }) = load else {
+        panic!("it opens on PM's own copy")
+    };
+    let open = open_session(&host.edit, &session).unwrap().unwrap();
+    let kept = waiting::keep_edit(&*host, &open, &titled("Long lunch"), now()).unwrap();
+    assert!(matches!(kept, Some(WriteOutcome::Kept { .. })), "{kept:?}");
+    assert_eq!(row(&host, LUNCH).unwrap().summary, "Long lunch");
+    sent_later(&server, &host).await;
+    assert_eq!(changes(&server), one("PUT", LUNCH));
+    as_synced(&server, &host).await;
+    assert_eq!(row(&host, LUNCH).unwrap().summary, "Long lunch");
+
+    let id = plan::client_event_id();
+    let body = patch::insert_body(&new_event("Tea")).unwrap();
+    waiting::keep_new(&*host, CAL, &id, body, false, now()).unwrap();
+    server.take_log();
+    sent_later(&server, &host).await;
+    let uid = made(&server);
+    assert_eq!(row(&host, &uid).unwrap().summary, "Tea");
+    as_synced(&server, &host).await;
+
+    let gone = seen(&host, LUNCH);
+    server.take_log();
+    let kept = waiting::keep_delete(&*host, &target.row_id, &gone, now()).unwrap();
+    assert!(matches!(kept, Some(WriteOutcome::Kept { .. })), "{kept:?}");
+    sent_later(&server, &host).await;
+    assert_eq!(changes(&server), one("DELETE", LUNCH));
+    assert!(row(&host, LUNCH).is_none());
+}
 
 fn seen(host: &TestHost, id: &str) -> SeenSummary {
     let row = row(host, id).unwrap();

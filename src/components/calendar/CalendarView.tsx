@@ -233,6 +233,8 @@ import {
 import { whenText } from "./parts/whenText";
 import { CalendarHeader } from "./CalendarHeader";
 import { CalendarsPopover } from "./CalendarsPopover";
+import { WaitingButton } from "./parts/WaitingChanges";
+import { markWaiting } from "../../lib/calendarEdit/waiting";
 import { DeleteEventDialog } from "./edit/DeleteEventDialog";
 import { EventEditor } from "./edit/EventEditor";
 import { NewEventEditor, type CopyOf, type CreateHandover } from "./edit/NewEventEditor";
@@ -1510,12 +1512,15 @@ export function CalendarView({
     // A move being asked about, saved, or landed and not yet read back is drawn where it was
     // dropped. After the dedup: before it, the moved copy's key would change, and the other
     // account's copy would come back at the old time.
-    const marked = markOwnEvents(
-      applyPending(
-        markDeclined(out, copies, (id) => address.get(id) ?? null),
-        writes.moves,
+    const marked = markWaiting(
+      markOwnEvents(
+        applyPending(
+          markDeclined(out, copies, (id) => address.get(id) ?? null),
+          writes.moves,
+        ),
+        markOf,
       ),
-      markOf,
+      writes.waiting,
     );
     // Birthdays before the overlays: a person's goes by what the calendars have of them already.
     const laid = layBirthdays(marked, birthdays, hidden, loadWindow.start, loadWindow.end);
@@ -1540,6 +1545,7 @@ export function CalendarView({
     writes.removalIds,
     writes.twins,
     writes.moves,
+    writes.waiting,
     rights,
     overview,
   ]);
@@ -1734,6 +1740,9 @@ export function CalendarView({
     ? (events.find((e) => e.id === eventPopup.ev.id) ?? eventPopup.ev)
     : null;
 
+  const popupWaiting = popupEvent
+    ? (writes.waiting.find((c) => c.event_id === popupEvent.id) ?? null)
+    : null;
   const popupMark = popupEvent ? markOf(popupEvent) : undefined;
 
   // Clicking an event: a PM overlay keeps its jump (a milestone opens its project, a mod's entry the
@@ -2489,6 +2498,7 @@ export function CalendarView({
           createRef: createButtonRef,
         }}
         onPopOut={onPopOut}
+        waiting={<WaitingButton changes={writes.waiting} onAnswer={writes.answerWaiting} />}
         roster={
           rosterInHeader && overview ? (
             <CalendarsPopover
@@ -2637,6 +2647,7 @@ export function CalendarView({
             },
           }))}
           editing={popoverEditing(popupEvent)}
+          waiting={popupWaiting && { change: popupWaiting, onAnswer: writes.answerWaiting }}
           describeSeries={writes.describeSeries}
           onLogMeeting={() => {
             setEventPopup(null);

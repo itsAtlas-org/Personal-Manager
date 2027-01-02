@@ -1565,7 +1565,10 @@ fn write_fetched_events(
     complete: bool,
     fetch_started: std::time::Instant,
 ) -> Result<()> {
-    let (rows, deletes) = lay_saves_over(edit, cal, band, events, complete, fetch_started)?;
+    let (rows, mut deletes) =
+        lay_saves_over(conn, edit, cal, band, events, complete, fetch_started)?;
+    let (rows, gone) = super::calendar_edit::lay_waiting_over(conn, &cal.id, band, rows)?;
+    deletes.extend(gone);
     calendar::replace_band(conn, &cal.id, band, &rows, complete)?;
     if !deletes.is_empty() {
         calendar::apply_write_effect(conn, &cal.id, &[], &deletes)?;
@@ -1589,9 +1592,12 @@ fn write_slow_listing(
     fetch_started: std::time::Instant,
 ) -> Result<()> {
     // The saves first: a save laid over the listing may itself be older than what the mirror holds.
-    let (rows, deletes) = lay_saves_over(edit, cal, band, events, complete, fetch_started)?;
+    let (rows, mut deletes) =
+        lay_saves_over(conn, edit, cal, band, events, complete, fetch_started)?;
     let now = calendar::row_versions(conn, &cal.id)?;
     let (rows, keep) = crate::calendar_write::reconcile::keep_newer(band, before, &now, rows);
+    let (rows, gone) = super::calendar_edit::lay_waiting_over(conn, &cal.id, band, rows)?;
+    deletes.extend(gone);
     calendar::replace_band_keeping(conn, &cal.id, band, &rows, complete, &keep)?;
     if !deletes.is_empty() {
         calendar::apply_write_effect(conn, &cal.id, &[], &deletes)?;
@@ -1601,6 +1607,7 @@ fn write_slow_listing(
 
 /// A fetch's rows with the recent saves laid over them, and the rows to delete by name.
 fn lay_saves_over(
+    conn: &rusqlite::Connection,
     edit: &super::CalendarEditState,
     cal: &calendar::Calendar,
     band: &calendar::Band,
@@ -1612,6 +1619,7 @@ fn lay_saves_over(
         .recent
         .lock()
         .map_err(|_| Error::Other("recent writes lock poisoned".into()))?;
+    recent.read_back(conn, Stamp::now())?;
     if recent.is_empty() {
         return Ok((events, Vec::new()));
     }
@@ -1627,6 +1635,7 @@ fn lay_saves_over(
         Stamp::now(),
         holds,
     );
+    recent.write_down(conn)?;
     Ok((merged.rows, merged.deletes))
 }
 

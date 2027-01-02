@@ -65,6 +65,8 @@ const ipc = vi.hoisted(() => ({
   cancelCalendarDelete: vi.fn(),
   getCalendarEventForEdit: vi.fn(),
   listHeldDeletes: vi.fn(),
+  listWaitingCalendarChanges: vi.fn(),
+  answerWaitingCalendarChange: vi.fn(),
   onCalendarDeleteSettled: vi.fn(),
   seriesChoices: vi.fn(),
   settleSeriesSplit: vi.fn(),
@@ -319,7 +321,9 @@ let reads: ((rows: CalendarEvent[]) => void)[] = [];
 let held = false;
 let rows: CalendarEvent[] = [standup];
 // What the backend's "a write landed" event calls.
-let writeLanded: () => void = () => {};
+/** Who listens for a landed write: the view, and the list of changes that wait. */
+const landedTo = new Set<() => void>();
+const writeLanded = () => landedTo.forEach((tell) => tell());
 // The global task list as the backend holds it, and what its "tasks changed" event calls.
 let tasks: Task[] = [];
 let tasksChanged: () => void = () => {};
@@ -371,10 +375,12 @@ beforeEach(() => {
   });
   ipc.onCalendarSynced.mockResolvedValue(() => {});
   ipc.onCalendarWriteLanded.mockImplementation((cb: () => void) => {
-    writeLanded = cb;
-    return Promise.resolve(() => {});
+    landedTo.add(cb);
+    return Promise.resolve(() => void landedTo.delete(cb));
   });
   ipc.listHeldDeletes.mockResolvedValue([]);
+  ipc.listWaitingCalendarChanges.mockResolvedValue([]);
+  ipc.answerWaitingCalendarChange.mockResolvedValue(undefined);
   ipc.onCalendarDeleteSettled.mockResolvedValue(() => {});
   ipc.eventFlags.mockResolvedValue([]);
   // No answer by default: the details pop-up's Project line has its own tests.

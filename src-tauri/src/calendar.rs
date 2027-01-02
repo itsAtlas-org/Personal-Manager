@@ -2484,7 +2484,7 @@ fn rows_near(
 
 /// An event as the mirror stores it: every untrusted text field clipped ([`clip`],
 /// [`clip_multiline`]), so a fresh copy compares like with like against the row it would replace.
-fn stored_form(e: &CalendarEvent) -> CalendarEvent {
+pub(crate) fn stored_form(e: &CalendarEvent) -> CalendarEvent {
     CalendarEvent {
         summary: clip(&e.summary, MAX_SUMMARY_CHARS),
         location: e.location.as_deref().map(|l| clip(l, MAX_LOCATION_CHARS)),
@@ -2500,6 +2500,40 @@ fn stored_form(e: &CalendarEvent) -> CalendarEvent {
             .map(|r| clip(r, MAX_LOCATION_CHARS)),
         ..e.clone()
     }
+}
+
+/// A mirror row with the two things the page is never told.
+#[derive(Serialize, Deserialize)]
+struct WholeRow {
+    row: CalendarEvent,
+    etag: Option<String>,
+    special_date: Option<SpecialDate>,
+}
+
+/// A mirror row whole, as JSON, for what PM keeps beside the mirror: a change that waits
+/// (`commands::calendar_edit::waiting`) and a save just made (the calendar's recent writes).
+pub(crate) fn row_to_keep(row: &CalendarEvent) -> Result<String> {
+    serde_json::to_string(&WholeRow {
+        row: row.clone(),
+        etag: row.etag.clone(),
+        special_date: row.special_date.clone(),
+    })
+    .map_err(|_| unreadable())
+}
+
+/// Never serde's own words, which can quote what the person wrote.
+pub(crate) fn unreadable() -> Error {
+    Error::Other("PM can't read a calendar change it kept.".into())
+}
+
+/// [`row_to_keep`], read back.
+pub(crate) fn row_kept(json: &str) -> Result<CalendarEvent> {
+    let whole: WholeRow = serde_json::from_str(json).map_err(|_| unreadable())?;
+    Ok(CalendarEvent {
+        etag: whole.etag,
+        special_date: whole.special_date,
+        ..whole.row
+    })
 }
 
 /// A description or guest list as stored: text, or — for an event that ended more than a year ago —
