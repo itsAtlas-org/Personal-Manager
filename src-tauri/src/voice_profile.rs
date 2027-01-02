@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn what_is_kept_opens_with_its_own_key_only() {
-        let key = [7_u8; 32];
+        let key = crate::vault::random_array().unwrap();
         let sealed = seal(&profile(), &key).unwrap();
         let plain = profile().to_bytes();
         assert!(
@@ -116,7 +116,7 @@ mod tests {
         );
         let with = |key: [u8; 32]| open(&sealed, &Secret::from(hex::encode(key)));
         assert_eq!(*with(key).unwrap().to_bytes(), *plain);
-        assert!(with([8_u8; 32]).is_none());
+        assert!(with(crate::vault::random_array().unwrap()).is_none());
         assert!(open(&sealed, &Secret::from("no key".to_owned())).is_none());
         assert!(open(&sealed[..sealed.len() - 1], &Secret::from(hex::encode(key))).is_none());
     }
