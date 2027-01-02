@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.459.0-alpha"
+version = "3.523.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -70,10 +70,16 @@ thiserror = "2"
 
 # Content hashing for document dedupe + stable vault filenames.
 sha2 = "0.11"
+# Whether a voice is the user's own (`speech/whose.rs`). PM's own crate, in this repository: the model runs in
+# it, in Rust alone, so that a phone can run the same.
+pm-voiceprint = { path = "../voiceprint" }
 # PM's microphone for voice input (src/speech/microphone.rs, #1268): WASAPI, CoreAudio and ALSA behind
 # one interface. Held on 0.16: from 0.18 on it needs macOS 14.2, and PM runs on 14.0. On Linux it links
 # the system's libasound.so.2 (LGPL, which every desktop has and the deb and rpm ask for). Apache-2.0.
 cpal = "0.16"
+# ElevenLabs' recordings of its voices are mp3, and PM plays them itself (src/speech/recording.rs). Written in
+# Rust, and only its mp3 reader. MPL-2.0.
+symphonia = { version = "0.6", default-features = false, features = ["mp3"] }
 # Best-effort wipe of raw key material (the DB key) from memory after use. The OS
 # keychain stays the real secret boundary; this just shrinks the in-memory window.
 zeroize = "1"
@@ -118,7 +124,7 @@ blake3 = "1"
 # with a per-chunk counter + last-block flag — nonce-reuse-free, and truncation/reorder
 # of the archive is cryptographically detectable on restore.
 chacha20poly1305 = { version = "0.10", features = ["stream"] }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v5"] }
 # Passphrase strength floor for every vault/backup create-or-change entry point
 # (`vault::kdf::validate_passphrase_strength`, M-4): the same zxcvbn model the UI meter
 # shows, so the backend gate and the frontend hint agree. `default-features = false` drops
@@ -150,6 +156,10 @@ tzf-rs = { version = "2.3.0", default-features = false, features = ["bundled"] }
 # vowel signs keep theirs. Licence: (MIT OR Apache-2.0) AND Unicode-3.0 (its tables); each is already
 # allowed in deny.toml and about.toml.
 unicode-normalization = "0.1.26"
+# Reads the pages of a Notion export (`notion/html.rs`). Tauri's own build tools have it already. MIT.
+dom_query = { version = "0.30", default-features = false }
+# The letters behind "xn--…" in a link's host (lookalike.rs). In the tree already, through url.
+idna = "1.1"
 
 # Local-folder indexing (index-only connector). `file-id` reads a file's OS-stable
 # identity (NTFS FileId on Windows, inode on Unix) so a rename/move keeps the same
@@ -177,6 +187,11 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "str
 # mio and socket2 are already in the lock through tauri and reqwest, so no package is added.
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "net", "io-util"] }
 futures-util = "0.3"
+# The person's other devices (`linked/`, INVARIANTS.md I-56): finds the other device and carries what the two
+# say to each other. PM's own crate, in this repository; what it brings is in its README.
+pm-link = { path = "../link" }
+# The code that a phone scans, drawn here. MIT, no dependencies of its own.
+qrcodegen = "1.8"
 # The frames of a WebSocket, for live words from OpenAI's own service (`openai_speech.rs`). reqwest makes the
 # connection, so the certificates and the proxy are the same as every other request's. MIT.
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
@@ -205,6 +220,8 @@ semver = "1"
 # Rust's standard library has no Unicode general category to ask, so `\p{M}` is asked of regex. It
 # also runs the content-rule test (spec §1.4, src/mods/engine.rs). Already in the shipped build through
 # rrule and tauri-utils, and in Cargo.lock (MIT OR Apache-2.0), so no new package or licence.
+# Reads the Markdown of a document that stays in step with a Word file or a Google Doc.
+pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"
 
 # OS keychain for all secrets (API key, DB key). Per-platform native backends;
@@ -255,7 +272,13 @@ windows = { version = "0.61", features = [
     # A log-out or shutdown with an unsaved document (src/unsaved.rs): answering the system's question
     # and saying why. Features of the crate already locked, so no new package or licence.
     "Win32_System_Shutdown",
+    # The app lock hears Windows lock the session and turn the screen off (src/autolock/windows.rs). Features
+    # of the crate already locked, so no new package or licence.
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemServices",
     "Win32_UI_Shell",
+    # The safety check asks whether a drive is encrypted (src/guard/disk/windows.rs). Likewise.
+    "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-future = "0.2"

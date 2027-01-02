@@ -835,3 +835,50 @@ fn events_only_google_has_join_those_of_pm() {
     let begins = text.find("everything between the two marks").unwrap();
     assert!(text.find("not counted above").unwrap() < begins);
 }
+
+/// Who a task is for (#1506, I-40): only where the tasks and the contacts may both be read.
+#[test]
+fn who_a_task_is_for_needs_both_yeses() {
+    let (_d, conn) = vault();
+    let mia: i64 = conn
+        .query_row(
+            "SELECT id FROM people WHERE display_name = 'Mia Holt'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    task(&conn, "Order the blue tiles", None, Some("2026-12-31"));
+    let tiles = conn.last_insert_rowid();
+    done(&conn, "Measure the wall", "2026-12-27");
+    let wall = conn.last_insert_rowid();
+    let asks = [
+        "what's due this week?",
+        "what have I finished?",
+        "what do I still have to do for Mia Holt?",
+        "tell me everything",
+    ];
+    let with = |area: Area| {
+        let chat = Chat::that_sees(&conn, Access::of([area]));
+        asks.map(|q| chat.says(q))
+    };
+    let before = (with(Area::Work), with(Area::People));
+    for task in [tiles, wall] {
+        crate::task_people::change(&conn, task, &[mia], &[]).unwrap();
+    }
+    assert_eq!(with(Area::Work), before.0);
+    assert_eq!(with(Area::People), before.1);
+
+    let chat = Chat::with_all(&conn);
+    let on = "for or about Mia Holt";
+    has(&chat.says(asks[0]), &["Order the blue tiles", on], &[]);
+    has(
+        &chat.says(asks[1]),
+        &["(done 2026-12-27, for or about Mia Holt)"],
+        &[],
+    );
+    has(
+        &chat.says(asks[2]),
+        &["open tasks for or about them: Order the blue tiles"],
+        &["about them: Measure"],
+    );
+}

@@ -69,8 +69,9 @@
 //   tab switch is waiting on; Rust holds the deadline. This component only relays it: whoever retires
 //   the frame (ModTabHost for a tab switch) keeps it mounted until the wait is over.
 // - While mounted it keeps the frozen-page watchdog's heartbeat going (`modWatchdog.ts`).
-// - ModTab (the mod's tab) mounts it, and only while the mod's row says it can run and the Mods notice
-//   is accepted on this computer (ModsDisclaimerGate; nothing else may mount it). The frame's
+// - ModTab (the mod's tab) and FocusModPanel (a panel that opens its mod in place) mount it, and only while
+//   the mod's row says it can run and the Mods notice is accepted on this computer (ModsDisclaimerGate;
+//   nothing else may mount it). The frame's
 //   session ends when the frame unmounts (a tab switch, the lock, a pause that changes the row) and
 //   when the backend says `session.closed`: the owner is told through `onClosed` and decides what
 //   replaces the frame. A store that closes under a mounted frame sends no goodbye, so the owner
@@ -114,8 +115,10 @@ import {
   readSecretAsk,
   readBookingsHad,
   readDocumentsWanted,
+  readPeopleWanted,
   readFileToSave,
   readPicture,
+  readPlacesOffered,
   readTaskEditorRequest,
   type ModPageHooks,
   type ModSource,
@@ -126,6 +129,7 @@ import { FrameVoice } from "./frameVoice";
 import { TierBadge } from "./TierBadge";
 import {
   EventPump,
+  FOCUS_HEIGHT,
   FloodGate,
   INTERNAL_MESSAGE,
   MAX_IN_FLIGHT,
@@ -167,12 +171,17 @@ export interface ModFrameProps {
   /** A press for this frame ("Show on map", "Add to"), until `onHeldTaken` says it was handed over. */
   held?: HeldPress | null;
   onHeldTaken?: (press: HeldPress) => void;
+  /** The frame stands in the mod's panel on Focus, opened by this line of its own, and not in its tab. */
+  onFocus?: { line: string };
 }
 
 export function ModFrame(props: ModFrameProps) {
   // Another mod is another frame: remount, so no session, state or element carries over.
   return <SealedFrame key={props.modId} {...props} />;
 }
+
+/** How long a page on Focus takes to have what it shows, from the first height it says. */
+const OPENING_MS = 1500;
 
 /** Why PM stopped a frame. */
 type StopReason = "navigated" | "flooded";
@@ -265,6 +274,8 @@ interface PageContext {
   source: ModSource;
   /** What draws `secrets.set`'s field and `notify`'s strip (`modPageHooks.ts`). */
   hooks: ModPageHooks;
+  /** Where this frame stands, for `ui.where`. */
+  onFocus: { line: string } | undefined;
   /** A call was answered MOD-5007: PM shows its own "Set it up". */
   onEngineMissing: () => void;
 }
@@ -283,6 +294,8 @@ function performPageAction(
   switch (action) {
     case "theme.get":
       return themeSnapshot(document.documentElement, ctx.theme);
+    case "ui.where":
+      return ctx.onFocus ? { on: "focus", line: ctx.onFocus.line } : { on: "tab", line: null };
     case "ui.openDocument": {
       const id = (args as { id?: unknown } | null)?.id;
       if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
@@ -393,6 +406,45 @@ function performPageAction(
         throw new PageRefusal(
           "rateLimited",
           say("PM can't open the list of your documents now: something else is open."),
+        );
+      }
+      return { opened: true };
+    }
+    case "ui.pickDocumentText": {
+      // The same list for one document. Its text goes from the backend to this session's frame.
+      if (!ctx.hooks.pickDocumentText) {
+        throw new Error("ui.pickDocumentText: nothing to open the list with");
+      }
+      if (!ctx.hooks.pickDocumentText(ctx.source, session, readDocumentsWanted(args))) {
+        throw new PageRefusal(
+          "rateLimited",
+          say("PM can't open the list of your documents now: something else is open."),
+        );
+      }
+      return { opened: true };
+    }
+    case "ui.pickPeople": {
+      // PM's own list of people. Who is at the event is shown there, and the mod isn't told.
+      if (!ctx.hooks.pickPeople) {
+        throw new Error("ui.pickPeople: nothing to open the list with");
+      }
+      if (!ctx.hooks.pickPeople(ctx.source, session, readPeopleWanted(args))) {
+        throw new PageRefusal(
+          "rateLimited",
+          say("PM can't open the list of people now: something else is open."),
+        );
+      }
+      return { opened: true };
+    }
+    case "places.offer": {
+      // PM's own list of them, for the person to tick. What comes of it the mod isn't told.
+      if (!ctx.hooks.offerPlaces) {
+        throw new Error("places.offer: nothing to open the list with");
+      }
+      if (!ctx.hooks.offerPlaces(ctx.source, session, readPlacesOffered(args))) {
+        throw new PageRefusal(
+          "rateLimited",
+          say("PM can't open the list of places now: something else is open."),
         );
       }
       return { opened: true };
@@ -569,6 +621,7 @@ function SealedFrame({
   about,
   held = null,
   onHeldTaken,
+  onFocus,
 }: ModFrameProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "opening" });
   /** The session whose frame has its port: from then on it can be told things. */
@@ -591,8 +644,20 @@ function SealedFrame({
   useLayoutEffect(() => {
     onClosedRef.current = onClosed;
   });
-  const [height, setHeight] = useState<number | null>(null);
+  const [asked, setHeight] = useState<number | null>(null);
+  const height = onFocus ? Math.min(asked ?? FOCUS_HEIGHT.start, FOCUS_HEIGHT.most) : asked;
   const frameRef = useRef<HTMLIFrameElement>(null);
+  // On Focus the page is long, and what just grew may reach below the window: it is seen whole while it opens, which
+  // takes a page a step or two ("Opening…", then what it has), and after that only while the person is in it.
+  const opening = useRef(0);
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!onFocus || asked === null || frame === null) return;
+    opening.current ||= Date.now() + OPENING_MS;
+    if (Date.now() < opening.current || document.activeElement === frame) {
+      frame.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [onFocus, asked]);
   const liveRef = useRef<Live | null>(null);
 
   // First-use questions (see the header). `asking` is what is on screen, oldest first; the calls
@@ -729,10 +794,18 @@ function SealedFrame({
     openDocument: openReaderById,
     source,
     hooks,
+    onFocus,
     onEngineMissing,
   });
   useLayoutEffect(() => {
-    pageRef.current = { theme, openDocument: openReaderById, source, hooks, onEngineMissing };
+    pageRef.current = {
+      theme,
+      openDocument: openReaderById,
+      source,
+      hooks,
+      onFocus,
+      onEngineMissing,
+    };
   });
 
   // While this frame is mounted the page proves to PM that it is alive (the frozen-page watchdog: a
@@ -960,12 +1033,15 @@ function SealedFrame({
       aria-label={say("Mod: {name}", { name })}
       data-help={MOD_TAB_HELP_ID}
     >
-      <ModBand
-        name={name}
-        tier={tier}
-        onAbout={canAbout ? () => setAboutOpen(true) : undefined}
-        aboutRef={aboutButton}
-      />
+      {/* On Focus the panel around it says whose it is. */}
+      {!onFocus && (
+        <ModBand
+          name={name}
+          tier={tier}
+          onAbout={canAbout ? () => setAboutOpen(true) : undefined}
+          aboutRef={aboutButton}
+        />
+      )}
       {phase.kind === "open" && (
         <iframe
           key={phase.session}
@@ -974,7 +1050,10 @@ function SealedFrame({
           sandbox="allow-scripts"
           allow=""
           title={name}
-          className={cn("block w-full border-0", height === null ? "min-h-0 flex-1" : "flex-none")}
+          className={cn(
+            "block w-full scroll-my-3 border-0",
+            height === null ? "min-h-0 flex-1" : "flex-none",
+          )}
           style={height === null ? undefined : { height }}
           onLoad={onLoad}
         />

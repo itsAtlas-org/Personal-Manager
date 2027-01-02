@@ -15,6 +15,7 @@ use crate::backup::strip::{self, Job};
 use crate::backup::{BackupEvent, BackupKind, BackupPhase, ProgressReader, StoppableReader};
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
+use crate::identity::{self, What};
 use crate::ingest;
 use crate::vault::copy::{files, Copied, Copying, Stop};
 use crate::{pathguard, paths, vault, AppState};
@@ -95,6 +96,7 @@ pub async fn export_all_data(
     state: State<'_, AppState>,
     dest_path: String,
 ) -> Result<()> {
+    identity::confirm(&app, What::Export).await?;
     // L-5: `dest_path` is a webview-supplied write destination — validate its shape and that its
     // containing folder exists before we write the export archive there.
     pathguard::sanitize_destination(&dest_path)?;
@@ -169,6 +171,7 @@ pub struct PlaintextExportOutcome {
 /// and the chosen destination for the confirmation message.
 #[tauri::command]
 pub async fn export_plaintext_markdown(app: AppHandle) -> Result<Option<PlaintextExportOutcome>> {
+    identity::confirm(&app, What::Export).await?;
     use tauri_plugin_dialog::DialogExt;
     // Asked here as well, so that nobody picks a folder for nothing. Not kept meanwhile: a picker can stay
     // open for hours, and would hold up every backup.
@@ -595,8 +598,9 @@ mod tests {
         write(&folder.join("a.md"), "# a");
         write(&folder.join("chats").join("b.md"), "# b");
         write(&folder.join("photos").join("c.png"), "c");
+        write(&folder.join("pictures").join("d.gif"), "d");
         let cipher = vault::MarkdownCipher::plaintext("vault-1");
-        for files in 0..4 {
+        for files in 0..5 {
             let to = dir.path().join(files.to_string());
             let asked = std::cell::Cell::new(0);
             let go_on = || {
@@ -607,12 +611,13 @@ mod tests {
                 Ok(())
             };
             let done = ingest::export_plaintext(&folder, &cipher, &to, &go_on);
-            if files == 3 {
-                assert_eq!(done.unwrap(), 3, "nobody stopped it");
+            if files == 4 {
+                assert_eq!(done.unwrap(), 4, "nobody stopped it");
             } else {
                 assert_eq!(done.unwrap_err().to_string(), "Export cancelled.");
             }
-            let written = ["a.md", "chats/b.md", "photos/c.png"].map(|f| to.join(f).exists());
+            let written = ["a.md", "chats/b.md", "photos/c.png", "pictures/d.gif"]
+                .map(|f| to.join(f).exists());
             assert_eq!(written.iter().filter(|there| **there).count(), files);
         }
     }

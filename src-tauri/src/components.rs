@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! On-device storage inventory + a reference-counted, guarded teardown of the large, regenerable
-//! components PM downloads: the optional photo-OCR stack (`rapidocr`+`pi-heif` →
-//! OpenCV/`shapely`/`pyclipper`), and a **read-only** view of the active embedder.
+//! components PM downloads: the optional photo-OCR stack (`rapidocr`+`pi-heif`, and the
+//! OpenCV/`shapely`/`pyclipper` older versions of PM installed with it), and a **read-only** view of the active embedder.
 //!
 //! The photo-OCR stack is also **installable** from this inventory (the one place it's enabled or
 //! disabled): when absent it shows an Install action, when present it's removable with its cascade.
 //!
 //! The teardown is a cascade: a heavy shared library can only be removed once nothing still needs it
-//! (the OCR image libs after `rapidocr`). `numpy`
-//! is shared with the embedder and is never offered or removed. The dependency guard is enforced
+//! (the OCR image libs after `rapidocr`). Installing or removing photo OCR takes the image libraries
+//! along, so their rows only show where neither has run since an update. `numpy` is shared with the embedder and is never offered or removed. The dependency guard is enforced
 //! **server-side** here, not just in the UI, and a final backstop in
 //! [`crate::sidecar::SidecarManager::pip_uninstall`] refuses `numpy` outright. No database is involved
 //! — this is pure filesystem inventory + `pip uninstall`.
@@ -44,14 +44,12 @@ enum Status {
     Stale,
 }
 
-/// Rough on-disk footprint of the optional photo-OCR stack once installed: measured at 204 MiB with
-/// rapidocr 3.10.0 (OpenCV's headless build is the bulk; the old estimate of 150 MiB undercounted
-/// even the 239 MiB the full opencv-python build used). Shown on the not-yet-installed row so the
-/// cost is visible before choosing to install; never added to the on-disk total (nothing is on disk
-/// yet). The first photo then copies rapidocr's ~31 MB of models out of its package into
-/// `runtime/models/rapidocr` (downloading only one that is missing or mismatched), which the
-/// installed row counts from then on and removing it deletes.
-const OCR_INSTALL_ESTIMATE_BYTES: u64 = 205 * 1024 * 1024;
+/// Rough on-disk footprint of the optional photo-OCR stack once installed: measured at 39 MiB with
+/// rapidocr 3.10.1, of which 31 are the models in its package (204 while it came with OpenCV). Shown
+/// on the not-yet-installed row so the cost is visible before choosing to install; never added to the
+/// on-disk total (nothing is on disk yet). The model for Hindi, which a picture may need later, is
+/// another 8 in `runtime/models/rapidocr`, which the installed row counts and removing it deletes.
+const OCR_INSTALL_ESTIMATE_BYTES: u64 = 40 * 1024 * 1024;
 
 /// The size of the photo-OCR models in `runtime/models/rapidocr` (beside `venv`), or 0. A real
 /// folder only, as the removal requires: through a link they are somewhere PM doesn't own, and
@@ -222,7 +220,7 @@ fn blocker_label(anchor: &str) -> String {
 
 /// Recursively sum the sizes of the regular files under `path` (symlinks skipped). Best-effort: an
 /// unreadable entry contributes 0 rather than failing the whole scan.
-fn dir_size(path: &Path) -> u64 {
+pub(crate) fn dir_size(path: &Path) -> u64 {
     let mut total = 0;
     let Ok(rd) = std::fs::read_dir(path) else {
         return 0;
@@ -392,14 +390,14 @@ fn ocr_row(present: bool, ready: bool, size: u64) -> Component {
     }
 }
 
-/// The speech engine and its models (`runtime/voice`, and `runtime/models/speakers` for a meeting's voices),
-/// once any of it is here. It is downloaded and managed in Settings → Voice, a tab that is there while its mod
+/// The speech engine and its models (`runtime/voice`, and beside it `runtime/models/speakers` for a meeting's
+/// voices and `runtime/models/own-voice` for the user's), once any of it is here. It is downloaded and managed in Settings → Voice, a tab that is there while its mod
 /// runs (`tab`), and can also be removed here: this is where somebody looks for room.
 fn speech_row(size_bytes: u64, tab: bool) -> Option<Component> {
     (size_bytes > 0).then(|| Component {
         id: "voice",
         label: "Speech engine and models".into(),
-        detail: "Turn what you say into words, tell the voices of a meeting apart, and give PM its own voice, on this computer.".into(),
+        detail: "Turn what you say into words, tell the voices of a meeting apart, know yours, and give PM its own voice, on this computer.".into(),
         size_bytes,
         approximate: false,
         child: false,
@@ -413,11 +411,30 @@ fn speech_row(size_bytes: u64, tab: bool) -> Option<Component> {
     })
 }
 
+/// The model that describes photos, once it is here. It is downloaded in Settings, Search.
+fn describer_row(size_bytes: u64) -> Option<Component> {
+    (size_bytes > 0).then(|| Component {
+        id: "describer",
+        label: "Model that describes photos".into(),
+        detail: "Says in a few words what a photo shows, on this computer.".into(),
+        size_bytes,
+        approximate: false,
+        child: false,
+        status: Status::Removable,
+        blockers: Vec::new(),
+        manage: Some(Manage {
+            label: "Manage under Search".into(),
+            tab: "search",
+        }),
+        note: None,
+    })
+}
+
 fn build_report(venv: &Path, embedder: &ModelEntry, ocr_ready: bool) -> StorageReport {
     let site = site_packages_dir(venv);
     // Optional photo-OCR stack. The top-level component bundles rapidocr + pi-heif (the two pins
-    // `uninstall_optional_ocr` removes) plus its tiny pure-Python siblings; the heavy image libraries
-    // (OpenCV / shapely / pyclipper) are separate, cascade-removable children. numpy is shared
+    // `uninstall_optional_ocr` removes) plus the small packages it used to bring; the heavy image
+    // libraries of older versions (OpenCV / shapely / pyclipper) are separate children. numpy is shared
     // with the embedder and never listed. pyclipper installs no import dir, so it needs `pkg_dist`.
     let (ocr_present, ocr_size) = pkg(
         site.as_ref(),
@@ -451,8 +468,8 @@ fn build_report(venv: &Path, embedder: &ModelEntry, ocr_ready: bool) -> StorageR
     // Leftovers of a removed OCR component (the old removal kept omegaconf and colorlog) stay in
     // the Document engine row rather than in no row at all.
     let ocr_size = if ocr_present { ocr_size } else { 0 };
-    // The OCR models pm_sidecar.py copies out of rapidocr's wheel on the first photo live beside the
-    // search model in `runtime/models`, outside the venv. Removing photo OCR deletes them
+    // The OCR model PM fetches itself (Hindi), and older versions' copies of rapidocr's, live beside
+    // the search model in `runtime/models`, outside the venv. Removing photo OCR deletes them
     // (`SidecarManager::uninstall_optional`), so its row counts them; models an older removal left
     // behind go to the Document engine row, like the packages above.
     let ocr_weights = ocr_weights_size(venv);
@@ -598,13 +615,12 @@ fn do_remove(app: &AppHandle, id: &str, venv: &Path) -> Result<()> {
     let sidecar = &state.sidecar;
     match id {
         "ocr" => sidecar.uninstall_optional_ocr()?,
+        "describer" => sidecar.remove_describer()?,
         "voice" => app
             .state::<crate::speech::Speech>()
             .remove_all()
             .map_err(|e| Error::Other(e.to_string()))?,
-        // The row keeps its old id (the frontend keys on it), but what is installed changed name:
-        // rapidocr 3.10 depends on `opencv-python-headless`, and a venv that had OCR before still
-        // holds `opencv-python`. Both own the same `cv2/` folder, so removing only one leaves either
+        // A venv that had OCR before may hold OpenCV under either name. Both own the same `cv2/` folder, so removing only one leaves either
         // nothing reclaimed (a new install) or a dist-info pointing at deleted files (an old one).
         // `pip uninstall -y` skips whichever is absent.
         "opencv-python" => sidecar.pip_uninstall(&["opencv-python-headless", "opencv-python"])?,
@@ -677,10 +693,14 @@ pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
         );
         report.total_bytes += report.map.as_ref().map_or(0, |map| map.size_bytes);
         let speech = app.state::<crate::speech::Speech>();
-        let size = dir_size(&speech.dir()) + dir_size(&speech.speakers_dir());
+        let models = dir_size(&speech.speakers_dir()) + dir_size(&speech.own_voice_dir());
+        let size = dir_size(&speech.dir()) + models;
         let speech = speech_row(size, voice);
         report.total_bytes += speech.as_ref().map_or(0, |row| row.size_bytes);
         report.components.extend(speech);
+        let describer = describer_row(app.state::<AppState>().sidecar.describer_size());
+        report.total_bytes += describer.as_ref().map_or(0, |row| row.size_bytes);
+        report.components.extend(describer);
         report.copies_bytes = copies_bytes;
         report.total_bytes += copies_bytes;
         report

@@ -166,8 +166,17 @@ export const DEFAULT_LENGTH_MIN = DEFAULT_LENGTH_MS / 60_000;
 export const AUTOSCROLL_EDGE_PX = 32;
 /** Pixels per frame. */
 export const AUTOSCROLL_MAX_PX = 14;
-/** How far a press moves before it's a drag. Touch never drags (a tap may still create). */
+/** How far a press moves before it's a drag. A finger's never is by moving, which scrolls: it is held
+ *  first (`HOLD_MS`). */
 export const THRESHOLD_PX = { mouse: 4, pen: 6 } as const;
+/** How long a finger rests on the grid before it has picked something up, in ms (#1493). Shorter than
+ *  the half second after which a browser opens its own menu for a long press. */
+export const HOLD_MS = 450;
+/** How far a finger may wander and still be resting, in px: it is never quite still. */
+export const HOLD_SLOP_PX = 10;
+/** How far into an event a finger takes its edge, at most, in px, and never past a quarter of the
+ *  event: the strips a mouse takes are too thin to touch. */
+export const FINGER_EDGE_PX = 16;
 /** How far into an event the edge that starts it reaches, at most (a card's top, an all-day bar's
  *  left end). No further: the title sits there, and taking an event by its title moves it. */
 export const HANDLE_MAX_PX = 6;
@@ -320,6 +329,10 @@ export function grabOf(surface: Surface, edge: string | undefined): Grab {
   if (surface === "band" && (edge === "left" || edge === "right")) return edge;
   return "body";
 }
+
+/** Whether a finger `into` px from an event's end, `size` px long, is on that end. */
+export const fingerOnEdge = (into: number, size: number): boolean =>
+  into <= Math.min(FINGER_EDGE_PX, size / 4);
 
 /** Whether a press on `grab` may do anything. */
 export function grabAllowed(grab: Grab, cap: DragCapability): boolean {

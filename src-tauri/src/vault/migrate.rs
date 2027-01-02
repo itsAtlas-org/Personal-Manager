@@ -28,7 +28,7 @@ use tauri::{AppHandle, Emitter, Manager};
 // per-profile or ephemeral and are not moved.
 pub(crate) use super::recover::{recover, recover_with};
 use super::{
-    access, advert, kept, load_meta, lock, master_from_db_key_hex, meta_path, pointer,
+    access, advert, clean_up, kept, load_meta, lock, master_from_db_key_hex, meta_path, pointer,
     prepare_shareable, resolve, store_meta, whole, KeyMode, MarkdownCipher, MarkdownEncryption,
     MarkdownPolicy, OwnerOnRekey, VaultMeta, DB_FILENAME, MARKDOWN_DIRNAME,
 };
@@ -54,6 +54,9 @@ pub struct MigrationPlan {
     /// Read ONLY on the new-passphrase path; a move / make-private / no-re-key plan reaches
     /// [`private_meta`] or clones the old meta, both of which decide ownership for themselves.
     pub owner: OwnerOnRekey,
+    /// Write the store anew with only what there still is, and under another key even where the vault keeps
+    /// its mode: a private vault gets a new random one ([`super::clean_up`]).
+    pub clean_up: bool,
 }
 
 // Manual Debug (I-03): redact the passphrase so it can never leak into a log line, while keeping the
@@ -69,6 +72,7 @@ impl std::fmt::Debug for MigrationPlan {
             .field("target_markdown", &self.target_markdown)
             .field("target_location", &self.target_location)
             .field("owner", &self.owner)
+            .field("clean_up", &self.clean_up)
             .finish()
     }
 }
@@ -619,7 +623,9 @@ fn plan_new_key_and_meta(
             // whole store. On the same machine `get_or_create_db_key` returns that same key anyway; the
             // difference bites a RESTORED device vault, whose key is the embedded source key, not this
             // machine's device key.
-            let key = if old_meta.key_mode == KeyMode::Device {
+            let key = if plan.clean_up {
+                secrets::random_key()?
+            } else if old_meta.key_mode == KeyMode::Device {
                 current_key_hex(old_meta)?
             } else {
                 secrets::get_or_create_db_key()?
@@ -644,6 +650,7 @@ fn update_keychain(
     new_meta: &VaultMeta,
     old_key: &Secret,
     new_key: &Secret,
+    clean_up: bool,
 ) -> Result<()> {
     if old_key.expose() == new_key.expose() {
         return Ok(());
@@ -651,6 +658,7 @@ fn update_keychain(
     super::old::keep_their_keys(data_dir, &secrets::keep_vault_key_for);
     match new_meta.key_mode {
         KeyMode::Passphrase => secrets::set_cached_vault_key(&new_meta.vault_id, new_key.expose()),
+        KeyMode::Device if clean_up => clean_up::use_the_next_key(data_dir, new_meta, old_key),
         KeyMode::Device => {
             let _ = secrets::clear_cached_vault_key(&new_meta.vault_id);
             Ok(())
@@ -959,6 +967,7 @@ pub(crate) fn change_in_place<'a>(
     target_location: Option<&Path>,
     from: (&VaultMeta, &Secret),
     to: (&VaultMeta, &Secret),
+    clean_up: bool,
 ) -> Result<IndexClaim<'a>> {
     refuse_while_owed(data_dir)?;
     let state = claim.state;
@@ -978,6 +987,7 @@ pub(crate) fn change_in_place<'a>(
         target_location,
         from,
         to,
+        clean_up,
     ) {
         Ok(()) => {
             drop(conn);
@@ -1007,6 +1017,7 @@ pub(crate) fn change_in_place<'a>(
 /// else that writes a vault file does it under a hold, and there is none by now. So none of them can
 /// write a file after the backup copied it (a rollback would undo that without a word), nor write one
 /// under the old key after it was converted (nothing could read it again).
+#[allow(clippy::too_many_arguments)]
 fn convert_in_place(
     state: &AppState,
     conn: &mut crate::DbGuard<'_>,
@@ -1015,6 +1026,7 @@ fn convert_in_place(
     target_location: Option<&Path>,
     (old_meta, old_key): (&VaultMeta, &Secret),
     (new_meta, new_key): (&VaultMeta, &Secret),
+    clean_up: bool,
 ) -> Result<()> {
     let old_master = master_from_db_key_hex(old_key.expose())?;
     let old_cipher = MarkdownCipher::from_meta(old_meta, &old_master);
@@ -1039,6 +1051,10 @@ fn convert_in_place(
     // What an earlier change left makes way first. It is not this one's to delete.
     state.add_to_vault_notice(kept::settle(data_dir, root, conn)?);
     state.add_to_vault_notice(forget_a_move(data_dir)?);
+    if clean_up {
+        // Before the copy is made, which is what the store is written anew from.
+        db::merge_deleted_words_away(conn)?;
+    }
     if let Err(e) = back_up_first(state, conn, data_dir, resolved, &mut journal) {
         // Nothing has changed yet, so there is nothing to put back, and the backup would only be a second
         // copy of the vault on this disk.
@@ -1048,6 +1064,15 @@ fn convert_in_place(
         return Err(e);
     }
 
+    if clean_up {
+        // The copy has no page in it that nothing uses, so the store is exactly as long as what is in it.
+        db::put_in_place(
+            conn,
+            &backup_dir(data_dir).join(DB_FILENAME),
+            old_key.expose(),
+        )?;
+        super::a_moment();
+    }
     if old_key.expose() != new_key.expose() {
         db::rekey(conn, new_key.expose())?;
         super::a_moment();
@@ -1266,17 +1291,26 @@ pub(crate) fn migrate_vault<'a>(
     // ---- Phase A: in-place key + Markdown change (the risky, fully-backed-up part) ----
     // Held to the end of the function either way.
     let _claim = if needs_inplace {
-        let claim = change_in_place(
+        if plan.clean_up && new_meta.key_mode == KeyMode::Device {
+            // Nothing else has this key. Once the store is under it, it has to be there to open it.
+            secrets::set_next_vault_key(&new_meta.vault_id, &new_key)?;
+        }
+        let changed = change_in_place(
             claim,
             &data_dir,
             &resolved,
             plan.target_location.as_deref(),
             (&old_meta, &old_key),
             (&new_meta, &new_key),
-        )?;
+            plan.clean_up,
+        );
+        if changed.is_err() && !rollback_is_owed(&data_dir) {
+            clean_up::drop_the_next_key(&new_meta.vault_id);
+        }
+        let claim = changed?;
         // The keychain cache is a convenience only; a failure costs at most one extra passphrase
         // prompt (see update_keychain), so it must never abort a migration that has already committed.
-        if let Err(e) = update_keychain(&data_dir, &new_meta, &old_key, &new_key) {
+        if let Err(e) = update_keychain(&data_dir, &new_meta, &old_key, &new_key, plan.clean_up) {
             eprintln!(
                 "vault: could not cache the new vault key ({e}); you may be prompted to unlock once"
             );
@@ -2031,6 +2065,7 @@ mod tests {
             // The default everywhere: a re-key carries its owner forward. `Claim` is reached only
             // through the confirmed-takeover branch of `change_vault_passphrase`.
             owner: OwnerOnRekey::Keep,
+            clean_up: false,
         }
     }
 
@@ -2070,7 +2105,7 @@ mod tests {
             secrets::set_cached_vault_key(&meta.vault_id, &its_own).unwrap();
             meta.key_mode = mode;
             let (old, new) = (Secret::from(its_own.as_str()), Secret::from(new.as_str()));
-            update_keychain(data.path(), &meta, &old, &new).unwrap();
+            update_keychain(data.path(), &meta, &old, &new, false).unwrap();
             let kept = secrets::kept_vault_keys(&meta.vault_id);
             assert_eq!(kept.len(), 1, "{mode:?}");
             assert_eq!(kept[0].expose(), its_own);
@@ -2095,9 +2130,31 @@ mod tests {
             let (new, after) =
                 plan_new_key_and_meta(&meta, &plan(KeyMode::Device, None, md)).unwrap();
             assert_eq!(after.markdown.encryption, md);
-            update_keychain(data.path(), &after, &old, &new).unwrap();
+            update_keychain(data.path(), &after, &old, &new, false).unwrap();
             assert_eq!(current_key_hex(&after).unwrap().expose(), from_the_backup);
             meta = after;
+        }
+    }
+
+    /// A clean-up gives a private vault a key that nothing had before, and leaves its files as they are.
+    #[test]
+    fn a_clean_up_makes_a_new_key() {
+        let mut meta = VaultMeta::new_device();
+        meta.meta_mac = Some("ab".into());
+        for md in [
+            MarkdownEncryption::XChaCha20Poly1305,
+            MarkdownEncryption::None,
+        ] {
+            let mut plan = plan(KeyMode::Device, None, md);
+            plan.clean_up = true;
+            let (one, after) = plan_new_key_and_meta(&meta, &plan).unwrap();
+            let (two, _) = plan_new_key_and_meta(&meta, &plan).unwrap();
+            assert_eq!(one.expose().len(), 64);
+            assert_ne!(one.expose(), two.expose());
+            assert_eq!(after.markdown.encryption, md);
+            assert_eq!(after.vault_id, meta.vault_id);
+            // By which a launch knows that the change was done.
+            assert_ne!(after, meta);
         }
     }
 
