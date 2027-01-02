@@ -22,6 +22,7 @@ vi.mock("../lib/ipc", () => {
     listProjectOverviews: vi.fn(async () => data.projects),
     calendarOverview: vi.fn(async () => ({ calendars: [] })),
     listCalendarEvents: vi.fn(async () => []),
+    calendarBirthdays: vi.fn(async () => ({ people: [], asks: [] })),
     checkGoogleCalendars: vi.fn(async () => {}),
     checkIcloudCalendars: vi.fn(async () => {}),
   };

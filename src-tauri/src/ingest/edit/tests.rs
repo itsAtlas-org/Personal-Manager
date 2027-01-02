@@ -22,14 +22,14 @@ const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccdde
 /// Runs once, in the middle of an embedding.
 type During = Box<dyn FnOnce()>;
 
-struct Engine {
+pub(super) struct Engine {
     entry: ModelEntry,
     fails: bool,
     during: RefCell<Option<During>>,
 }
 
 impl Engine {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             entry: registry::active_embedder(),
             fails: false,
@@ -88,14 +88,14 @@ impl IndexEngine for Engine {
 }
 
 /// A store and its vault. The state is in an `Arc` so a test can change it from inside an embedding.
-struct World {
-    state: Arc<AppState>,
+pub(super) struct World {
+    pub(super) state: Arc<AppState>,
     // After the state, so the store is closed before its folder goes.
     dir: tempfile::TempDir,
 }
 
 impl World {
-    fn plain() -> Self {
+    pub(super) fn plain() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let state = Arc::new(AppState::for_tests(dir.path(), KEY));
         std::fs::create_dir_all(state.markdown_io_to_read().unwrap().0).unwrap();
@@ -112,11 +112,11 @@ impl World {
         world
     }
 
-    fn both() -> [(&'static str, Self); 2] {
+    pub(super) fn both() -> [(&'static str, Self); 2] {
         [("plain", Self::plain()), ("encrypted", Self::encrypted())]
     }
 
-    fn conn(&self) -> crate::DbGuard<'_> {
+    pub(super) fn conn(&self) -> crate::DbGuard<'_> {
         self.state.conn().unwrap()
     }
 
@@ -128,7 +128,7 @@ impl World {
         import_into(&self.state, title, ext, text)
     }
 
-    fn vault_path(&self, id: i64) -> String {
+    pub(super) fn vault_path(&self, id: i64) -> String {
         self.conn()
             .query_row(
                 "SELECT vault_path FROM documents WHERE id = ?1",
@@ -157,15 +157,15 @@ impl World {
     }
 
     /// The body as the reader shows it (`read_document_body` returns exactly this).
-    fn body(&self, id: i64) -> String {
+    pub(super) fn body(&self, id: i64) -> String {
         parse_frontmatter(&self.raw(id)).unwrap().1.to_string()
     }
 
-    fn open(&self, id: i64) -> DocumentEdit {
+    pub(super) fn open(&self, id: i64) -> DocumentEdit {
         document_edit_text(&self.state, id).unwrap()
     }
 
-    fn base(&self, id: i64) -> String {
+    pub(super) fn base(&self, id: i64) -> String {
         self.open(id).base_hash.unwrap()
     }
 
@@ -178,7 +178,7 @@ impl World {
     }
 
     /// Open, change to `text`, save.
-    fn edit(&self, id: i64, text: &str) -> Document {
+    pub(super) fn edit(&self, id: i64, text: &str) -> Document {
         saved(self.save(id, &self.base(id), text))
     }
 
@@ -190,7 +190,15 @@ impl World {
         text: &str,
         of: Option<i64>,
     ) -> Result<DocumentWrite> {
-        answer(create_with(&self.state, engine, title, project, text, of))
+        answer(create_with(
+            &self.state,
+            engine,
+            title,
+            project,
+            text,
+            WrittenBy::NotKnown,
+            of,
+        ))
     }
 
     fn create(&self, title: &str, project: &str, text: &str, of: Option<i64>) -> Document {
@@ -199,7 +207,7 @@ impl World {
 
     /// Everything the store holds for a document, row ids included: what a failed save must leave as it
     /// was.
-    fn rows(&self, id: i64) -> Vec<Vec<Value>> {
+    pub(super) fn rows(&self, id: i64) -> Vec<Vec<Value>> {
         let conn = self.conn();
         let mut out = dump(&conn, "SELECT * FROM documents WHERE id = ?1", id);
         out.extend(dump(
@@ -213,7 +221,7 @@ impl World {
 
     /// What a Rebuild owes the store: every column but the row ids and the two notes PM keeps for itself
     /// (`rebuild_pass`, and `pm_refreshed_at`, which is when this computer last wrote).
-    fn rebuildable(&self, id: i64) -> Vec<Vec<Value>> {
+    pub(super) fn rebuildable(&self, id: i64) -> Vec<Vec<Value>> {
         let conn = self.conn();
         let columns: Vec<String> = {
             let mut stmt = conn.prepare("PRAGMA table_info(documents)").unwrap();
@@ -247,7 +255,7 @@ impl World {
     }
 
     /// Rebuild one document from its file, as the Rebuild's own loop does.
-    fn rebuild(&self, vault_path: &str, pass: &str) -> Document {
+    pub(super) fn rebuild(&self, vault_path: &str, pass: &str) -> Document {
         let (vault, cipher) = self.state.markdown_io_to_read().unwrap();
         rebuild_one(
             &self.state,
@@ -261,7 +269,7 @@ impl World {
     }
 
     /// The documents the keyword search finds for a word.
-    fn finds(&self, word: &str) -> Vec<i64> {
+    pub(super) fn finds(&self, word: &str) -> Vec<i64> {
         let conn = self.conn();
         let mut stmt = conn
             .prepare(
@@ -273,7 +281,7 @@ impl World {
         ids.map(|id| id.unwrap()).collect()
     }
 
-    fn count(&self, table: &str) -> i64 {
+    pub(super) fn count(&self, table: &str) -> i64 {
         self.conn()
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
             .unwrap()
@@ -292,7 +300,7 @@ impl World {
             .flatten()
     }
 
-    fn vault_files(&self) -> Vec<String> {
+    pub(super) fn vault_files(&self) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(self.folder())
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -323,6 +331,7 @@ fn import_into(state: &AppState, title: &str, ext: &str, text: &str) -> i64 {
     let text = text.trim();
     let now = iso_now(&state.conn().unwrap()).unwrap();
     let import = ImportedText {
+        read_by: "convert 1".into(),
         source_path: if cfg!(windows) {
             format!("C:\\Users\\ramit\\Documents\\{title}.{ext}")
         } else {
@@ -373,7 +382,7 @@ fn file_into(state: &AppState, id: i64, project: &str, links: &[&str], tags: &[&
     tx.commit().unwrap();
 }
 
-fn saved(done: Result<DocumentWrite>) -> Document {
+pub(super) fn saved(done: Result<DocumentWrite>) -> Document {
     match done.unwrap() {
         DocumentWrite::Saved { document, .. } => document,
         DocumentWrite::Refused { because, message } => panic!("refused, {because:?}: {message}"),
@@ -387,7 +396,7 @@ fn changed(done: Result<DocumentWrite>) -> bool {
     }
 }
 
-fn refused(done: Result<DocumentWrite>) -> RefusedBecause {
+pub(super) fn refused(done: Result<DocumentWrite>) -> RefusedBecause {
     match done.unwrap() {
         DocumentWrite::Refused { because, message } => {
             assert!(!message.is_empty());
@@ -447,6 +456,9 @@ const POLICY: &[(&str, Option<&str>, Option<&str>, EditMode)] = &[
     // A meeting PM wrote down: it writes it once.
     ("vault", Some("mod:atlas.meetings:20261230-100000"), Some("md"), EditMode::InPlace),
     ("vault", Some("mod:atlas.meetings2:w-1"), Some("md"), EditMode::CopyOnly),
+    // One that stays in step with a file in the cloud, or did.
+    ("vault", Some("gdrive:a@example.org:F1"), Some("md"), EditMode::InPlace),
+    ("vault", Some("onedrive:a@example.org:F1"), Some("md"), EditMode::InPlace),
     // A stored document with a claim this code has never heard of.
     ("vault", Some("later:1"), Some("md"), EditMode::CopyOnly),
     ("chat", Some("chat:4"), None, EditMode::None),
@@ -808,7 +820,11 @@ fn a_save_leaves_the_filing_and_the_other_dates_alone() {
             let header = raw.split("\n---").next().unwrap().to_string();
             header
                 .lines()
-                .filter(|l| !l.starts_with("content_hash:") && !l.starts_with("last_activity:"))
+                .filter(|l| {
+                    // What goes with the text and not with the filing.
+                    let own = ["content_hash:", "last_activity:", "read_by:"];
+                    !own.iter().any(|line| l.starts_with(line))
+                })
                 .map(String::from)
                 .collect::<Vec<_>>()
         };
@@ -1654,6 +1670,7 @@ fn change_key(
         None,
         (&before, &old.into()),
         (&after, &new.into()),
+        false,
     )
     .map(drop)
 }
@@ -2289,3 +2306,57 @@ fn the_header_keeps_every_line_but_its_hash() {
 }
 
 mod versions;
+mod written_by;
+
+/// A document that was somewhere else before brings its name and its dates, waits under To review, and is
+/// nobody's words PM could vouch for.
+#[test]
+fn a_document_that_arrives_keeps_its_name_and_its_dates() {
+    let at = |s: &str| {
+        let at = chrono::DateTime::parse_from_rfc3339(s).unwrap();
+        Some(at.with_timezone(&chrono::Utc))
+    };
+    for (vault, world) in World::both() {
+        let uuid = uuid::Uuid::from_u128(7);
+        let arrival = Arrival {
+            uuid,
+            title: "Boat list",
+            text: OLD,
+            created_at: at("2021-03-04T05:06:07.000Z"),
+            last_activity: at("2022-08-09T10:11:12.000Z"),
+        };
+        let arrived = || answer(create_arrived_with(&world.state, &Engine::new(), &arrival));
+        let document = saved(arrived());
+        let id = document.id;
+        assert_eq!(
+            document.source_id,
+            Some(written_source_id(&uuid)),
+            "{vault}"
+        );
+        assert!(world
+            .vault_path(id)
+            .starts_with(&link_to_written(&uuid)[2..]));
+        assert!(!document.reviewed, "{vault}");
+        assert_eq!(
+            WrittenBy::of(&world.conn(), id).unwrap(),
+            WrittenBy::NotKnown
+        );
+        let dates = || {
+            let document = load_document(&world.conn(), id).unwrap();
+            (
+                document.created_at.unwrap(),
+                document.last_activity.unwrap(),
+            )
+        };
+        let (made, worked) = ("2021-03-04T05:06:07.000Z", "2022-08-09T10:11:12.000Z");
+        assert_eq!(dates(), (made.into(), worked.into()), "{vault}");
+
+        let path = world.vault_path(id);
+        world.rebuild(&path, "pass-1");
+        assert_eq!(dates(), (made.into(), worked.into()), "{vault}: rebuilt");
+
+        // The same name again makes no second one.
+        failure(arrived());
+        assert_eq!(world.count("documents"), 1, "{vault}");
+    }
+}

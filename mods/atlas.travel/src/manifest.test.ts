@@ -74,7 +74,15 @@ beforeAll(async () => {
   HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AAAA";
   document.body.innerHTML = '<div id="root"></div>';
   run = await memoryPm({
-    seed: { trips: { v: 1, items: [trip({ stays: [stay()], papers: [pass] })] } },
+    seed: {
+      trips: { v: 1, items: [trip({ stays: [stay()], papers: [pass] })] },
+      "private-homes": {
+        v: 1,
+        homes: [{ town: "Leeds", country: "GB", from: "", to: "" }],
+      },
+      "private-seen": { v: 1, years: [2026] },
+      "private-seen-2026": { v: 1, days: { "2026-01-04": [["Leeds", "GB", 1]] } },
+    },
     answers: { "theme.get": { vars: {}, mode: "dark" } },
   });
   await act(async () => {
@@ -113,6 +121,7 @@ beforeAll(async () => {
   act(() => press("Ask for ideas"));
   await act(async () => press("Ask the model"));
   act(() => press("Map"));
+  await act(async () => press("Tell PM your places"));
   act(() => press("Make a picture"));
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save the picture" }));
@@ -131,17 +140,18 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these eleven", () => {
+  it("the calls the source names are the calls a run makes, and these thirteen", () => {
     expect(namedCalls).toEqual([
       ...[
         "ai.complete",
         "calendar.overlay.set",
         "map.layer.set",
+        "places.offer",
         "storage.get",
         "storage.set",
         "theme.get",
       ],
-      ...["ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments"],
+      ...["trips.set", "ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments"],
       ...["ui.saveFile", "ui.savePicture"],
     ]);
     expect(run.methods().sort()).toEqual(namedCalls);
@@ -187,7 +197,9 @@ it("the storage keys are the ones the page reads and writes, and are kept", () =
     { key: "private-seen", class: "content" },
     { key: "private-homes", class: "content" },
   ]);
-  expect(given("storage.get", "key")).toEqual([...keys.map((k) => k.key), "trips-2"].sort());
+  expect(given("storage.get", "key")).toEqual(
+    [...keys.map((k) => k.key), "trips-2", "private-seen-2026"].sort(),
+  );
   expect(given("storage.set", "key")).toEqual(["settings", "trips", "wishes"]);
 });
 

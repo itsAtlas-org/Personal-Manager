@@ -19,6 +19,7 @@ const scene = (over: Partial<Scene> = {}): Scene => ({
   areas: [],
   travels: null,
   saved: null,
+  own: null,
   pins: [],
   chosen: null,
   ...over,

@@ -221,6 +221,7 @@ fn a_removal_deletes_files_and_rebuildable_rows_and_keeps_what_the_user_made() {
              VALUES ('atlas.map', 'token', 'api.example.com', 'Authorization', 's');
          INSERT INTO mod_overlay(mod_id, id, date, label) VALUES ('atlas.map', 'w1', '2026-12-01', 'x');
          INSERT INTO mod_focus_lines(mod_id, id, text, updated_at) VALUES ('atlas.map', 'l1', 'x', '2026-12-01T09:00:00Z');
+         INSERT INTO mod_things(mod_id, thing, title) VALUES ('atlas.map', 't1', 'x');
          INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, task_id)
              SELECT 'atlas.map', name, tier, author, source_repo, signed, install_id,
                     (SELECT id FROM tasks) FROM mods;
@@ -246,6 +247,7 @@ fn a_removal_deletes_files_and_rebuildable_rows_and_keeps_what_the_user_made() {
     assert_eq!(count("mod_grants"), 0, "grants revoked");
     assert_eq!(count("mod_overlay"), 0);
     assert_eq!(count("mod_focus_lines"), 0);
+    assert_eq!(count("mod_things"), 0);
     assert_eq!(count("mod_doc_data"), 0);
     assert_eq!(
         w.sql::<i64>("SELECT count(*) FROM mod_kv WHERE class = 'cache'"),

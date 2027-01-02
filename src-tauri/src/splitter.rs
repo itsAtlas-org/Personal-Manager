@@ -980,11 +980,12 @@ mod tests {
         // fixture's accented run is where that would first show.
         let chunks = split_with(GOLDEN_FIXTURE, "Board pack", 24, 6);
         assert!(!chunks.is_empty());
-        for c in &chunks {
+        // The message names a chunk by its place, never by its `uid`: CodeQL reads that name as
+        // somebody's account and an assert message as a log.
+        for (i, c) in chunks.iter().enumerate() {
             assert!(
                 GOLDEN_FIXTURE.get(c.start_offset..c.end_offset).is_some(),
-                "chunk {} spans {}..{}, which is not a char boundary",
-                c.uid,
+                "chunk {i} spans {}..{}, which is not a char boundary",
                 c.start_offset,
                 c.end_offset,
             );

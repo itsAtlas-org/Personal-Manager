@@ -33,6 +33,9 @@
 // already taken a mail link (a calendar description's) prevents the default first, and this leaves
 // it alone.
 //
+// And a link from one of PM's documents to another (`./doc-….md`, lib/documentLinks.ts), which the guard
+// refuses too: that opens the document in PM. Only its exact form is taken, so no in-app anchor is.
+//
 // A link that didn't open says so in the link notice (lib/linkFailure.ts, drawn by LinkNotice): the
 // backend's words, and for a mail link the address, as an event description's mail links do. A
 // machine with no mail app set up is common on Linux, and without this the click did nothing.
@@ -45,7 +48,9 @@
 // prevents the default first, and this leaves it alone, so a link opens once.
 
 import { useEffect } from "react";
+import { documentLinkName } from "./documentLinks";
 import { openLink } from "./linkFailure";
+import { openDocumentLink } from "./openDocumentLink";
 
 /** Route clicks on `target="_blank"` http(s) links to the OS browser, and on mail links to the mail
  *  app; one that didn't open shows in the link notice. A middle-click opens a web link the same way.
@@ -69,7 +74,12 @@ export function useExternalLinks(): void {
         // A new click takes down the last one's notice first, so it never stays up for a link that
         // opened.
         openLink(link.href);
+        return;
       }
+      const name = documentLinkName(link.href);
+      if (name === null) return;
+      e.preventDefault();
+      void openDocumentLink(name);
     }
     function onAuxClick(e: MouseEvent) {
       if (e.button !== 1) return;

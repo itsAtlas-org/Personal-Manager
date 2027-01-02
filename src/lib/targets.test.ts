@@ -63,6 +63,7 @@ describe("readTarget", () => {
       "#pm-open/person/me",
       "#pm-open/settings/1",
       "#pm-open/mail/a%40b",
+      "#pm-open/mails/all",
     ]) {
       expect(readTarget(bad), String(bad)).toBeNull();
     }

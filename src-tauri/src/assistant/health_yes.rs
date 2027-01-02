@@ -3,8 +3,9 @@
 
 //! Whether the assistant may see the person's health figures, and whose models may (INVARIANTS.md I-51).
 //!
-//! Two yeses, both for this computer only and off until they are given. The first lets the assistant answer a
-//! question in Focus from the figures, with a model the person runs themselves. The second is for one company at a
+//! Three yeses, all for this computer only and off until they are given. The first lets the assistant answer a
+//! question in Focus from the figures, with a model the person runs themselves. The second adds the moods they
+//! logged, for the same readers. The third is for one company at a
 //! time, by its name: without it, a question about health goes to no model of that company, though the
 //! assistant's list has one.
 
@@ -14,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::list_plan::Plan;
 use crate::llm_gateway::CloudProvider;
-use crate::location::opt_in::{ASSISTANT_HEALTH, ASSISTANT_HEALTH_TO};
+use crate::location::opt_in::{ASSISTANT_HEALTH, ASSISTANT_HEALTH_TO, ASSISTANT_MOODS};
 use crate::openai_compat::names_a_cloud_model;
 
 /// Whose models a list can name beside the person's own.
@@ -66,12 +67,18 @@ impl Company {
 pub struct HealthYes {
     /// The assistant may see them, with a model of the person's own.
     pub on: bool,
+    /// The moods they logged too.
+    pub moods: bool,
     /// And with these companies' models.
     pub companies: Vec<Company>,
 }
 
 fn entry(device: &str, company: Company) -> String {
     format!("{device}:{}", company.key())
+}
+
+fn first() -> Error {
+    Error::Other("Let the assistant see your health figures first.".into())
 }
 
 impl HealthYes {
@@ -83,17 +90,30 @@ impl HealthYes {
                 companies.push(company);
             }
         }
-        Ok(Self { on, companies })
+        Ok(Self {
+            on,
+            moods: on && ASSISTANT_MOODS.is_on(conn, device)?,
+            companies,
+        })
     }
 
-    /// Off takes the yes for every company back too, so that a later on starts with the person's own models.
+    /// Off takes the yes for the moods and for every company back too, so that a later on starts with the person's own models.
     pub fn switch(conn: &Connection, device: &str, on: bool) -> Result<Self> {
         ASSISTANT_HEALTH.switch(conn, device, on)?;
         if !on {
+            ASSISTANT_MOODS.switch(conn, device, false)?;
             for company in Company::ALL {
                 ASSISTANT_HEALTH_TO.switch(conn, &entry(device, company), false)?;
             }
         }
+        Self::read(conn, device)
+    }
+
+    pub fn let_moods(conn: &Connection, device: &str, allow: bool) -> Result<Self> {
+        if allow && !ASSISTANT_HEALTH.is_on(conn, device)? {
+            return Err(first());
+        }
+        ASSISTANT_MOODS.switch(conn, device, allow)?;
         Self::read(conn, device)
     }
 
@@ -104,9 +124,7 @@ impl HealthYes {
         allow: bool,
     ) -> Result<Self> {
         if allow && !ASSISTANT_HEALTH.is_on(conn, device)? {
-            return Err(Error::Other(
-                "Let the assistant see your health figures first.".into(),
-            ));
+            return Err(first());
         }
         ASSISTANT_HEALTH_TO.switch(conn, &entry(device, company), allow)?;
         Self::read(conn, device)
@@ -144,14 +162,17 @@ mod tests {
         let conn = crate::db::open(&dir.path().join("pm.sqlite"), &"00".repeat(32)).unwrap();
         let none = HealthYes {
             on: false,
+            moods: false,
             companies: Vec::new(),
         };
         assert_eq!(HealthYes::read(&conn, ME).unwrap(), none);
         let gemini = Company::Gemini;
         assert!(HealthYes::let_company(&conn, ME, gemini, true).is_err());
+        assert!(HealthYes::let_moods(&conn, ME, true).is_err());
 
         let yes = HealthYes::switch(&conn, ME, true).unwrap();
-        assert!(yes.on && yes.companies.is_empty());
+        assert!(yes.on && !yes.moods && yes.companies.is_empty());
+        assert!(HealthYes::let_moods(&conn, ME, true).unwrap().moods);
         let yes = HealthYes::let_company(&conn, ME, gemini, true).unwrap();
         assert_eq!(yes.companies, [gemini]);
         assert_eq!(HealthYes::read(&conn, ANOTHER).unwrap(), none);
@@ -163,7 +184,7 @@ mod tests {
 
         assert_eq!(HealthYes::switch(&conn, ME, false).unwrap(), none);
         let again = HealthYes::switch(&conn, ME, true).unwrap();
-        assert!(again.companies.is_empty());
+        assert!(!again.moods && again.companies.is_empty());
         HealthYes::let_company(&conn, ME, gemini, true).unwrap();
         crate::location::opt_in::all_off(&conn).unwrap();
         assert_eq!(HealthYes::read(&conn, ME).unwrap(), none);

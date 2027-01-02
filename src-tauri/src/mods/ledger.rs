@@ -1245,7 +1245,7 @@ fn was_asked_about_people(
     let mut stmt =
         conn.prepare("SELECT 1 FROM mod_grants WHERE mod_id = ?1 AND permission = ?2")?;
     let mut asked = BTreeSet::new();
-    for (about, _) in package::ABOUT_PEOPLE {
+    for (about, ..) in package::ABOUT_PEOPLE {
         if stmt.exists(params![id.as_str(), about])? {
             asked.insert(*about);
         }
@@ -2319,7 +2319,14 @@ mod tests {
         let health = ["storage", "ui.tab", "health.read"];
         w.install(&asking("1.0.0", &health), Approval::Approved)
             .unwrap();
-        for also in ["links", "ai", "documents.write", "people.relations"] {
+        // Leaving trips for another mod would be a way out too.
+        for also in [
+            "links",
+            "ai",
+            "documents.write",
+            "people.relations",
+            "trips.share",
+        ] {
             let r = w.install(
                 &asking("1.1.0", &["storage", "ui.tab", also]),
                 Approval::Approved,

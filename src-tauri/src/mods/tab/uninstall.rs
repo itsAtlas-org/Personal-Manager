@@ -114,6 +114,7 @@ pub struct Leaves {
     pub nav_tab: Option<String>,
     pub calendar_overlay: Option<String>,
     pub focus_panel: Option<String>,
+    pub assistant_things: Option<String>,
     /// PM's voice input goes off with it.
     pub voice_input: bool,
     /// PM's meeting recorder goes off with it.
@@ -226,6 +227,7 @@ fn read(conn: &Connection, id: &ModId) -> rusqlite::Result<Option<Stored>> {
         nav_tab: view.nav_tab,
         calendar_overlay: view.calendar_overlay,
         focus_panel: view.focus_panel,
+        assistant_things: view.assistant_things,
         voice_input: view.voice_input,
         voice_meetings: view.voice_meetings,
     };

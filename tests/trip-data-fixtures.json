@@ -1,0 +1,128 @@
+{
+  "about": "The person's trips from one mod of Atlas's to another (mod API 1.22) by example: what each call takes and answers, what it refuses, and the limits. src/components/mods/tripDataContract.test.ts holds the mod kit to it and src-tauri/src/mods/api/trip_tests.rs PM's side. Every trip is invented.",
+  "limits": { "trips": 1000, "towns": 5000, "nameChars": 120 },
+  "calls": {
+    "trips.set": {
+      "permission": "trips.share",
+      "args": {
+        "accepted": [
+          { "trips": [], "towns": [] },
+          {
+            "trips": [
+              { "name": "Summer in Portugal", "from": "2026-03-01", "to": "2026-03-07" },
+              { "name": "Porto", "from": "2026-03-06", "to": "2026-03-06" }
+            ],
+            "towns": [
+              { "town": "Lisbon", "country": "PT", "from": "2026-03-01", "to": "2026-03-05" },
+              { "town": "Porto", "country": "PT", "from": "2026-03-06", "to": "2026-03-06" }
+            ]
+          }
+        ],
+        "refused": [
+          null,
+          {},
+          { "trips": [] },
+          { "trips": [], "towns": [], "home": "Leeds" },
+          { "trips": [{ "name": "", "from": "2026-03-01", "to": "2026-03-07" }], "towns": [] },
+          {
+            "trips": [{ "name": "two\nlines", "from": "2026-03-01", "to": "2026-03-07" }],
+            "towns": []
+          },
+          {
+            "trips": [{ "name": "Lisbon", "from": "2026-03-07", "to": "2026-03-01" }],
+            "towns": []
+          },
+          { "trips": [{ "name": "Lisbon", "from": "2026-3-1", "to": "2026-03-07" }], "towns": [] },
+          { "trips": [{ "name": "Lisbon", "from": "", "to": "" }], "towns": [] },
+          {
+            "trips": [],
+            "towns": [
+              {
+                "town": "Lisbon",
+                "country": "PT",
+                "from": "2026-03-01",
+                "to": "2026-03-05",
+                "at": [-9.13, 38.77]
+              }
+            ]
+          },
+          {
+            "trips": [],
+            "towns": [
+              { "town": "Lisbon", "country": "Portugal", "from": "2026-03-01", "to": "2026-03-05" }
+            ]
+          },
+          {
+            "trips": [],
+            "towns": [
+              { "town": "Lisbon", "country": "PT", "from": "2026-03-01", "to": "2026-03-05" },
+              { "town": "Porto", "country": "PT", "from": "2026-03-05", "to": "2026-03-06" }
+            ]
+          },
+          {
+            "trips": [],
+            "towns": [
+              { "town": "Porto", "country": "PT", "from": "2026-03-06", "to": "2026-03-06" },
+              { "town": "Lisbon", "country": "PT", "from": "2026-03-01", "to": "2026-03-05" }
+            ]
+          }
+        ]
+      }
+    },
+    "trips.read": {
+      "permission": "trips.read",
+      "args": { "accepted": [{}, null], "refused": [{ "from": "2026-03-01" }, []] },
+      "replies": {
+        "accepted": [
+          { "left": [] },
+          {
+            "left": [
+              {
+                "mod": "atlas.travel",
+                "trips": [
+                  { "name": "Summer in Portugal", "from": "2026-03-01", "to": "2026-03-07" },
+                  { "name": "Porto", "from": "2026-03-06", "to": "2026-03-06" }
+                ],
+                "towns": [
+                  { "town": "Lisbon", "country": "PT", "from": "2026-03-01", "to": "2026-03-05" },
+                  { "town": "Porto", "country": "PT", "from": "2026-03-06", "to": "2026-03-06" }
+                ]
+              }
+            ]
+          }
+        ],
+        "refused": [
+          { "why": "no list", "reply": {} },
+          { "why": "no mod", "reply": { "left": [{ "trips": [], "towns": [] }] } },
+          { "why": "no towns", "reply": { "left": [{ "mod": "atlas.travel", "trips": [] }] } },
+          {
+            "why": "a day in words",
+            "reply": {
+              "left": [
+                {
+                  "mod": "atlas.travel",
+                  "trips": [{ "name": "Lisbon", "from": "1 March", "to": "2026-03-07" }],
+                  "towns": []
+                }
+              ]
+            }
+          },
+          {
+            "why": "the end before the beginning",
+            "reply": {
+              "left": [
+                {
+                  "mod": "atlas.travel",
+                  "trips": [],
+                  "towns": [
+                    { "town": "Lisbon", "country": "PT", "from": "2026-03-05", "to": "2026-03-01" }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

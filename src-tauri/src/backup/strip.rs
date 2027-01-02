@@ -36,8 +36,8 @@
 //!   (`usage_log.mod_id`, I-29), so the history still says what spent the money. That includes a
 //!   test mod's id once it has been uninstalled: nothing left says how it was installed.
 //! - **Out unless the user keeps it** (`BACKUP_MOD_DATA_KEY`, default on): content-class `mod_kv`,
-//!   the mods' own saved data, and `mod_focus_lines`, which can be that data's own words (a list the
-//!   person typed). Off, a restore brings those mods back empty. One exception, made by
+//!   the mods' own saved data, and `mod_focus_lines` and `mod_things`, which can be that data's own words
+//!   (a list the person typed). Off, a restore brings those mods back empty. One exception, made by
 //!   the restore and not here: a Pinboard that moved into its mod still has its legacy snapshot in
 //!   `settings` (never stripped), and the restore copies that back into the mod, so a backup then
 //!   holds the board as it was when the Pinboard moved, and not the edits made since
@@ -152,13 +152,14 @@ impl Keeps {
 /// mod's rows in each go before the mod's own row, so the strip never depends on the cascade
 /// firing on a fresh connection; the guard test checks this list against the schema, so a future
 /// table that references `mods` can't be missed.
-pub(crate) const MOD_CHILD_TABLES: [&str; 7] = [
+pub(crate) const MOD_CHILD_TABLES: [&str; 8] = [
     "mod_grants",
     "mod_kv",
     "mod_doc_data",
     "mod_secrets",
     "mod_overlay",
     "mod_focus_lines",
+    "mod_things",
     "ai_reservations",
 ];
 
@@ -654,6 +655,7 @@ fn leftover(conn: &Connection, keeps: Keeps, blanked: &Blanked) -> Result<i64> {
          + (SELECT count(*) FROM watched_entries) + (SELECT count(*) FROM watched_documents) \
          + (SELECT count(*) FROM record_runs) + (SELECT count(*) FROM record_events) + (SELECT count(*) FROM record_days) \
          + (SELECT count(*) FROM record_asked) + (SELECT count(*) FROM record_asked_steps) \
+         + (SELECT count(*) FROM link_me) + (SELECT count(*) FROM link_peers) + (SELECT count(*) FROM link_kinds) + (SELECT count(*) FROM link_asks) \
          + (SELECT count(*) FROM mod_doc_data) \
          + (SELECT count(*) FROM document_versions WHERE what = 'before') \
          + (SELECT count(*) FROM settings WHERE key IN ('{}', '{}')) \
@@ -665,7 +667,11 @@ fn leftover(conn: &Connection, keeps: Keeps, blanked: &Blanked) -> Result<i64> {
         store::KV_CACHE
     );
     if !keeps.mod_data {
-        sql.push_str(" + (SELECT count(*) FROM mod_kv) + (SELECT count(*) FROM mod_focus_lines)");
+        sql.push_str(
+            " + (SELECT count(*) FROM mod_kv) + (SELECT count(*) FROM mod_focus_lines) \
+              + (SELECT count(*) FROM sync_clashes WHERE kind = 'card')",
+        );
+        sql.push_str(" + (SELECT count(*) FROM mod_things)");
         sql.push_str(&format!(
             " + (SELECT count(*) FROM settings WHERE {})",
             crate::mod_calendar_sync::ANY_SETTING
@@ -832,6 +838,12 @@ fn strip(conn: &Connection, keeps: Keeps) -> Result<Blanked> {
     tx.execute("DELETE FROM record_days", [])?;
     tx.execute("DELETE FROM record_asked_steps", [])?;
     tx.execute("DELETE FROM record_asked", [])?;
+    // Which devices are linked with this store, and its own name among them (I-56): what comes back from the
+    // copy is another device to them, and begins with each anew.
+    tx.execute("DELETE FROM link_asks", [])?;
+    tx.execute("DELETE FROM link_kinds", [])?;
+    tx.execute("DELETE FROM link_peers", [])?;
+    tx.execute("DELETE FROM link_me", [])?;
     // And whose pictures the person wants to see, which are addresses out of it.
     tx.execute(
         "DELETE FROM settings WHERE key = ?1",
@@ -870,12 +882,27 @@ fn strip(conn: &Connection, keeps: Keeps) -> Result<Blanked> {
     if !keeps.mod_data {
         tx.execute("DELETE FROM mod_kv", [])?;
         tx.execute("DELETE FROM mod_focus_lines", [])?;
+        tx.execute("DELETE FROM mod_things", [])?;
         // When each of the Pinboard's cards changed (I-54). A board that comes back is looked at anew.
         tx.execute(
             "DELETE FROM sync_marks WHERE kind = ?1",
             [crate::marks::CARD],
         )?;
         tx.execute("DELETE FROM sync_ids WHERE kind = ?1", [crate::marks::CARD])?;
+        // And what was written on one and lost to another device's version.
+        for table in ["sync_marks", "sync_ids"] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE kind = ?1 \
+                        AND uid IN (SELECT id FROM sync_clashes WHERE kind = ?2)"
+                ),
+                [crate::marks::CLASH, crate::marks::CARD],
+            )?;
+        }
+        tx.execute(
+            "DELETE FROM sync_clashes WHERE kind = ?1",
+            [crate::marks::CARD],
+        )?;
         // Their lists for Google Calendar say what those rows say.
         tx.execute(
             &format!(
@@ -1598,10 +1625,27 @@ mod tests {
                 [FOCUS_LINE],
             )
             .unwrap();
+        const THING: &str = "a thing of the person's own in a mod";
+        state
+            .conn()
+            .unwrap()
+            .execute(
+                "INSERT INTO mod_things(mod_id, thing, title) VALUES ('atlas.board', 't1', ?1)",
+                [THING],
+            )
+            .unwrap();
         const MARK: &str = "INSERT INTO sync_ids(kind, key, uid) \
                             VALUES ('card', 'n1', 'n1'), ('task', '9000', 'n2'); \
                             INSERT INTO sync_marks(kind, uid, field, at, turn) \
-                            VALUES ('card', 'n1', '', 'now', 9000), ('task', 'n2', '', 'now', 9000);";
+                            VALUES ('card', 'n1', '', 'now', 9000), ('task', 'n2', '', 'now', 9000); \
+                            INSERT INTO sync_clashes(id, kind, uid, field, lost, lost_by, at) \
+                            VALUES ('c1', 'card', 'n1', 'text', '\"a line that lost\"', 'Phone', 'now'), \
+                                   ('c2', 'task', 'n2', 'why', '\"a reason that lost\"', 'Phone', 'now'); \
+                            INSERT INTO link_me VALUES (1, 'me-among-devices'); \
+                            INSERT INTO link_peers(link, peer, name, paired_at) \
+                            VALUES ('l', '{}', 'Pocket telephone', 'now'); \
+                            INSERT INTO link_asks VALUES ('d', 'task', 'n3', ''); \
+                            INSERT INTO link_kinds(device, kind, takes) VALUES ('d', 'task', '');";
         state.conn().unwrap().execute_batch(MARK).unwrap();
         for keep in [true, false] {
             let (_d, dest) = snapshot_dir();
@@ -1631,6 +1675,12 @@ mod tests {
                 assert!(marked("task"), "{table}");
             }
             assert_eq!(contains(&bytes, FOCUS_LINE), keep);
+            assert_eq!(contains(&bytes, THING), keep);
+            assert_eq!(contains(&bytes, "a line that lost"), keep);
+            assert!(contains(&bytes, "a reason that lost"));
+            for gone in ["me-among-devices", "Pocket telephone"] {
+                assert!(!contains(&bytes, gone), "{gone}");
+            }
         }
     }
 
@@ -2797,6 +2847,8 @@ mod tests {
             "mods/ledger/tests/test_folder.rs",
             // A test of the new key's class: it makes the backup's copy to hand it to the strip.
             "mods/ledger/tests/enhanced_keys.rs",
+            // A test that puts an older copy of a made-up store back, as after a restore.
+            "linked/tests.rs",
         ];
         let mut stack = vec![root.clone()];
         while let Some(dir) = stack.pop() {
@@ -2814,7 +2866,19 @@ mod tests {
                     let prod = production(&text);
                     // The page copy is made in one place, and only the strip asks for it.
                     let copies = prod.contains("Backup::new(");
-                    assert_eq!(copies, rel == "vault/copy.rs", "{rel} copies the store");
+                    // `db::put_in_place` goes the other way: into the open store, for a clean-up.
+                    let may = ["vault/copy.rs", "db/mod.rs"].contains(&rel.as_str());
+                    assert_eq!(copies, may, "{rel} copies the store");
+                    if rel == "db/mod.rs" {
+                        assert_eq!(prod.matches("Backup::new(").count(), 1);
+                        assert!(prod.contains("Backup::new(&from, conn)"));
+                    }
+                    let puts = text.contains(concat!("db::put_", "in_place("));
+                    assert_eq!(
+                        puts,
+                        rel == "vault/migrate.rs",
+                        "{rel} writes over the store"
+                    );
                     let asks = prod.contains(".copy_into(");
                     assert_eq!(asks, rel == "backup/strip.rs", "{rel} copies the store");
                     if allowed.contains(&rel.as_str()) {
