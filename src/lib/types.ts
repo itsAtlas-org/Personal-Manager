@@ -6896,6 +6896,9 @@ export interface Person {
   projects: string[];
   /** Whose record has them as a relation, by name (`people::links`). Read only: it is written there. */
   related_to?: RelatedTo[];
+  /** Who was merged into them in the last 30 days, newest first: each can be separated again. Empty for
+   *  somebody in Trash. */
+  merged?: MergedIn[];
   /** Where on the clock they are (`people::zone_hint`); null with no address or place. */
   zone_hint?: ZoneHint | null;
   /** The ids of the details a map of Atlas's own shows (`people.places`): each address that holds today,
@@ -6903,6 +6906,15 @@ export interface Person {
   on_map?: number[];
   /** Their own order of the record (`people::order`); absent or null is the usual one. */
   order?: PersonOrder | null;
+}
+
+/** A merge that can still be taken apart (`people::merge::apart::MergedIn`). */
+export interface MergedIn {
+  /** The merge, for `separatePeople`. */
+  id: number;
+  /** What the other person was called before it. */
+  name: string;
+  merged_at: string;
 }
 
 /** Someone who has this person as a relation. `label` is what this person is to them ("Sister"), or

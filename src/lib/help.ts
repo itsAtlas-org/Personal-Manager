@@ -392,7 +392,7 @@ export const HELP: Record<string, HelpEntry> = {
   "people-merge": {
     title: say("Merging two people"),
     body: say(
-      "Puts both records into one, keeping details, labels, timeline and project links. Where the name, birthday, where and when you met, or notes differ, you choose which to keep and the other is dropped (notes can keep both). Undo shows for 30 seconds afterwards (Ctrl+Z, Cmd+Z on a Mac), and stops working if you change that person. To start, select two people and press Merge, or right-click one and choose Merge with.",
+      "Puts both records into one, keeping details, labels, timeline and project links. Where the name, birthday, where and when you met, or notes differ, you choose which to keep and the other is dropped (notes can keep both). Undo shows for 30 seconds afterwards (Ctrl+Z, Cmd+Z on a Mac), and stops working if you change that person. For 30 days, Separate at the end of their record makes them two people again. To start, select two people and press Merge, or right-click one and choose Merge with.",
     ),
   },
   "people-import": {

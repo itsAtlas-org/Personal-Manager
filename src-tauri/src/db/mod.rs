@@ -1737,6 +1737,7 @@ mod tests {
              DROP TABLE sync_clashes; \
              DROP TABLE sync_aliases; \
              DROP INDEX idx_mail_messages_with; \
+             DROP TABLE person_merges; \
              DROP TABLE task_people; \
              DROP TABLE health_files; \
              DROP TABLE tracked_rows; \
@@ -2053,6 +2054,7 @@ mod tests {
              DROP TABLE sync_clashes; \
              DROP TABLE sync_aliases; \
              DROP INDEX idx_mail_messages_with; \
+             DROP TABLE person_merges; \
              DROP TABLE task_people; \
              DROP TABLE health_files; \
              DROP TABLE tracked_rows; \

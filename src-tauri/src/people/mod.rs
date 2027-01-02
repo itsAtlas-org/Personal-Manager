@@ -507,6 +507,8 @@ pub struct Person {
     pub on_map: Vec<i64>,
     /// This person is the user ([`me`]). Only [`get_person`] fills it.
     pub is_me: bool,
+    /// Who was merged into them and can be taken apart again. Only [`get_person`] fills it.
+    pub merged: Vec<merge::apart::MergedIn>,
     /// Their own order of the record ([`order`]), or none for the usual one. Only [`get_person`]
     /// fills it.
     pub order: Option<order::PersonOrder>,
@@ -1599,6 +1601,7 @@ pub fn get_person(conn: &Connection, id: i64) -> Result<Person> {
     }
     person.is_me = me::me(conn)? == Some(id);
     person.related_to = links::related_to(conn, id)?;
+    person.merged = merge::apart::of(conn, id)?;
     person.order = order::of(conn, &person.ident)?;
     Ok(person)
 }
@@ -1744,6 +1747,7 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
         zone_hint: None,
         on_map: Vec::new(),
         is_me: false,
+        merged: Vec::new(),
         order: None,
     })
 }
@@ -2595,7 +2599,10 @@ pub fn purge_expired(conn: &Connection, now: &str) -> Result<usize> {
     Ok(n)
 }
 
-/// The purge a store runs when it opens: [`purge_expired`] as of the store's own clock.
+/// The purge a store runs when it opens: [`purge_expired`] as of the store's own clock, and the merges that
+/// can't be taken apart any more.
 pub fn purge_on_open(conn: &Connection) -> Result<usize> {
-    purge_expired(conn, &now(conn)?)
+    let at = now(conn)?;
+    in_tx(conn, |tx| merge::apart::purge(tx, &at))?;
+    purge_expired(conn, &at)
 }

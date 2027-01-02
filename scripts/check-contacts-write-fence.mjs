@@ -235,7 +235,8 @@ const MOD_PEOPLE = "src-tauri/src/commands/mod_people.rs";
 /** What each of these may take from the address book, scrubbed from the text before the rules
  *  read it, so it can't stand in for more:
  *  - the project rename moves the `updated_at` of the people linked to the project (`projects.rs`, spec
- *    6.4), a timestamp and no contact value;
+ *    6.4), a timestamp and no contact value, and changes the project's name in the copies PM keeps of
+ *    people who were merged (#1725): project names in, nothing out;
  *  - `people.places` reads names, addresses and where people are now for a map of Atlas's own (#1269),
  *    through the one function that builds that and nothing else;
  *  - `people.relations` reads names, labels and who is related to whom for another (#1406), the same way;
@@ -253,7 +254,7 @@ const MOD_PEOPLE = "src-tauri/src/commands/mod_people.rs";
  *  - a place of the person's own (#1707) is found from the address they typed for it, by the same reading of a text as
  *    an address on a record. */
 const MAY_NAME_PEOPLE = new Map([
-  ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
+  ["src-tauri/src/projects.rs", /\bcrate::people::(touch_people|merge::apart::rename_project)\b/g],
   [PLACE_CALLS, /\bcrate::people::for_mods::(places|Cursor)\b/g],
   [RELATION_CALLS, /\bcrate::people::relations_for_mods::(relations|Cursor|To)\b/g],
   ["src-tauri/src/web_decide.rs", /\bcrate::people::name_check::names_a_contact\b/g],

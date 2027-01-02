@@ -50,7 +50,14 @@ import {
   SECTION_KINDS,
   type SectionId,
 } from "../../lib/personRecord";
-import type { LeapDay, Person, PersonDetail, PersonLabel, PersonRow } from "../../lib/types";
+import type {
+  LeapDay,
+  MergedIn as Merged,
+  Person,
+  PersonDetail,
+  PersonLabel,
+  PersonRow,
+} from "../../lib/types";
 import { Button, Callout, Collapsible, Popover, Skeleton } from "../ui";
 import { AddressPin } from "./AddressPin";
 import { ChangesToCheck } from "./ChangesToCheck";
@@ -59,6 +66,7 @@ import { LabelPicker } from "./LabelPicker";
 import { PersonProjects } from "./PersonProjects";
 import { PersonTasks } from "./PersonTasks";
 import { SourcesSection } from "./SourcesSection";
+import { MergedIn } from "./MergedIn";
 import { ClosingLine, HeaderNotes, OwnNote, StoredNote, StoredWhereProvider } from "./StoredNotes";
 import { PersonTimeLine } from "./TimeThere";
 import { usePersonTasks } from "./usePersonTasks";
@@ -92,6 +100,8 @@ interface Props {
   onLogMeeting?: () => void;
   /** Mark this person as the user, or nobody; the ⋯ menu shows only when it is given. */
   onSetMe?: (on: boolean) => void;
+  /** Take a merge apart again. Without it a record doesn't say who was merged into it. */
+  onSeparate?: (person: Person, merge: Merged) => Promise<void>;
   /** What the tab knows about Google Contacts: the accounts, which are sending, and what waits.
    *  Without it the record draws no Google controls. */
   contacts?: ContactsState;
@@ -132,6 +142,7 @@ export function PersonRecord({
   timeline,
   onLogMeeting,
   onSetMe,
+  onSeparate,
   contacts = NO_CONTACTS,
 }: Props) {
   const [person, setPerson] = useState<Person | null>(null);
@@ -333,6 +344,9 @@ export function PersonRecord({
           )}
           {/* Outside the section, so folding Sources doesn't hide what the notes above leave out. */}
           <ClosingLine person={person} />
+          {onSeparate && !trashed && (
+            <MergedIn person={person} onSeparate={(merge) => onSeparate(person, merge)} />
+          )}
         </>
       ) : failed ? (
         <Callout tone="danger" size="sm">

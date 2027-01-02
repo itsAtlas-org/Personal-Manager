@@ -241,7 +241,7 @@ release remain the open post-v1 work.
     editor. Written again with `PM_WRITE_FIXTURES=1 cargo test notion`.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
-    `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer, `in_touch.rs` for
+    `merge.rs`, `apart.rs` for separating two merged people up to 30 days later, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer, `in_touch.rs` for
     how often the user wants to be in touch and who it is time for, worked out on each look) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. `snapchat.rs` + `commands/snapchat.rs` read Snapchat's data export: friends become
