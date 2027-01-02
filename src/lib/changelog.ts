@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.511.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The assistant can answer questions about your moods from Daylio, once you allow it. It never sees your notes.",
+    ],
+  },
+  {
     version: "3.510.0-alpha",
     date: "2027-01-01",
     highlights: [

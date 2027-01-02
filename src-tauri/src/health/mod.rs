@@ -430,17 +430,20 @@ mod tests {
         }
     }
 
-    /// No connected app reads health data. One file of the mod API does, for a mod of Atlas's own, and one of the
-    /// assistant, for a question in Focus (I-51). Their tests may plant some.
+    /// No connected app reads health data. One file of the mod API does, for a mod of Atlas's own, and two of the
+    /// assistant, for a question in Focus: one the figures, one the moods (I-51). Their tests may plant some.
     #[test]
-    fn of_all_that_a_model_or_an_app_reads_from_two_files_know_health() {
+    fn of_all_that_a_model_or_an_app_reads_from_three_files_know_health() {
         const CALL: &str = "mods/api/health_calls.rs";
         const FOUND: &str = "assistant/health_found.rs";
-        const MAY: [&str; 5] = [
+        const MOODS: &str = "assistant/mood_found.rs";
+        const MAY: [&str; 7] = [
             CALL,
             "mods/api/health_tests.rs",
             FOUND,
             "assistant/health_found_tests.rs",
+            MOODS,
+            "assistant/mood_found_tests.rs",
             // The names of all of PM's tables, and who reads each. It reads none.
             "assistant/sources_tests.rs",
         ];
@@ -488,6 +491,21 @@ mod tests {
             assert!(
                 !read(FOUND).contains(word),
                 "the assistant's reader has {word}"
+            );
+        }
+        for word in [
+            "llm",
+            "reqwest",
+            "http",
+            "store::",
+            "moods::take_in",
+            ".note",
+            ".title",
+            "SELECT",
+        ] {
+            assert!(
+                !read(MOODS).contains(word),
+                "the assistant's reader of moods has {word}"
             );
         }
         for file in files

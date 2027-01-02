@@ -7465,6 +7465,8 @@ export type HealthCompany = CloudProviderId | "ollama";
 /** Mirrors `HealthYes` in src-tauri/src/assistant/health_yes.rs. */
 export interface HealthYes {
   on: boolean;
+  /** The moods they logged too. */
+  moods: boolean;
   companies: HealthCompany[];
 }
 

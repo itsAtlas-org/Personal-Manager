@@ -4982,6 +4982,8 @@ export const setAssistantSmall = (atOnce: boolean) =>
 export const assistantHealth = () => invoke<HealthYes>("assistant_health");
 export const setAssistantHealth = (enabled: boolean) =>
   invoke<HealthYes>("set_assistant_health", { enabled });
+export const setAssistantMoods = (enabled: boolean) =>
+  invoke<HealthYes>("set_assistant_moods", { enabled });
 export const setAssistantHealthCompany = (company: HealthCompany, enabled: boolean) =>
   invoke<HealthYes>("set_assistant_health_company", { company, enabled });
 

@@ -3704,6 +3704,7 @@ pub fn run() {
             commands::set_assistant_small,
             commands::assistant_health,
             commands::set_assistant_health,
+            commands::set_assistant_moods,
             commands::set_assistant_health_company,
             commands::focus_talk,
             commands::ask_in_focus,

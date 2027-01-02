@@ -424,7 +424,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("What it may do"),
             hint: say("On or off, contacts, health, small changes and its model"),
             keywords: sayToFind(
-              "assistant on off switch contacts health ask first just do it permission texting answers focus model",
+              "assistant on off switch contacts health mood moods diary ask first just do it permission texting answers focus model",
             ),
           },
           {
