@@ -4,40 +4,56 @@
 // The first page: what to look at now, a way to add something, and every set.
 
 import { useState } from "react";
-import { Button, Callout, Select } from "../../../../src/kit";
+import { Button, Callout } from "../../../../src/kit";
 import { formatEventWhen } from "../../../../src/kit/lib/format";
 import { say, sayCount } from "../../../../src/kit/lib/words";
-import { progressOf, timed } from "../recall/cards";
+import { askOf, missedOften, nameOf, timed } from "../recall/cards";
 import { reminders } from "../recall/dates";
 import { coming as comingDecks, reminderText } from "../recall/focus";
+import { inMinutes, minutesFor, outlook } from "../recall/outlook";
 import type { RememberStore } from "../recall/store";
 import { isOver } from "../recall/timing";
-import type { Deck } from "../recall/types";
+import type { Deck, Item } from "../recall/types";
 import { AddBar } from "./AddBar";
+import { Ahead } from "./Ahead";
 import { linkable } from "./DayField";
 import { DeckDialog } from "./DeckDialog";
 import { Group, Row } from "./Group";
+import { CardDialog } from "./ItemDialog";
+import { Legend, SetCard } from "./SetCard";
+import { SetChoice, useChosenSet } from "./SetChoice";
 import { useRemember } from "./useRemember";
-import { awayText, dayText, nextText, whenText } from "./words";
+import { awayText, dayText, nextText } from "./words";
 
 /** How many of the next days and meetings are listed. */
 const DAYS_MOST = 6;
 const EVENTS_MOST = 6;
+/** And of what keeps being forgotten. */
+const MISSED_MOST = 5;
+/** What the short sitting takes, in minutes. */
+const SHORT = 2;
 
 export function Home({
   store,
   now,
   onOpen,
   onPractise,
+  into,
+  onInto,
+  onEditPicture,
 }: {
   store: RememberStore;
   now: number;
   onOpen: (deck: string) => void;
-  onPractise: () => void;
+  /** Go through what is due, or only so many of it. */
+  onPractise: (most?: number) => void;
+  into: string | null;
+  onInto: (deck: string) => void;
+  onEditPicture: (item: Item) => void;
 }) {
   const { decks, coming, comingWhy } = useRemember(store);
   const [making, setMaking] = useState(false);
-  const [into, setInto] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Item | null>(null);
 
   const times = timed(decks, now);
   const due = times.filter((one) => one.due <= now).length;
@@ -51,93 +67,154 @@ export function Home({
     .filter(({ uid, start }) => !had.has(`${uid} ${start}`))
     .slice(0, EVENTS_MOST);
 
-  // The set last chosen, or the first without a day. None yet: one is made when something is added.
-  const chosen = open.find(({ id }) => id === into) ?? forGood[0];
+  const chosen = useChosenSet(decks, into, now);
+  const waiting = new Map<string, number>();
+  for (const { card, due: at } of times) {
+    if (at <= now) waiting.set(card.deck.id, (waiting.get(card.deck.id) ?? 0) + 1);
+  }
+  // The set with a day that most of it is for.
+  const [forIt, ofIt] = open
+    .filter(({ when }) => when !== null)
+    .map((deck): [Deck, number] => [deck, waiting.get(deck.id) ?? 0])
+    .reduce<[Deck | null, number]>((most, one) => (one[1] > most[1] ? one : most), [null, 0]);
+  const slipping = missedOften(decks).slice(0, MISSED_MOST);
 
-  const row = (deck: Deck) => {
-    const { sure, all } = progressOf(deck);
-    const waiting = times.filter((one) => one.card.deck.id === deck.id && one.due <= now).length;
-    const about = [
-      whenText(deck),
-      all === 0 ? say("Empty") : say("{sure} of {all} sit well", { sure, all }),
-      waiting === 0 ? "" : sayCount(waiting, "{n} to look at", "{n} to look at"),
-    ];
-    return (
-      <Row key={deck.id} title={deck.title} about={about.filter((text) => text !== "").join(" · ")}>
-        <Button
-          size="sm"
-          aria-label={say("Open {title}", { title: deck.title })}
-          onClick={() => onOpen(deck.id)}
-        >
-          {say("Open")}
-        </Button>
-      </Row>
-    );
-  };
+  const cardsOfSets = (sets: readonly Deck[]) => (
+    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {sets.map((deck) => (
+        <SetCard
+          key={deck.id}
+          deck={deck}
+          waiting={waiting.get(deck.id) ?? 0}
+          onOpen={() => onOpen(deck.id)}
+        />
+      ))}
+    </ul>
+  );
+  const upcoming = comingDecks(decks, now);
 
   return (
     <div className="space-y-8">
-      <section
-        aria-label={say("Now")}
-        data-help="remember-quiz"
-        className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius)] border border-border bg-panel p-5"
-      >
-        <div className="min-w-0">
-          <h1 className="font-head text-xl font-semibold text-ink">
-            {due > 0
-              ? sayCount(due, "{n} thing to look at", "{n} things to look at")
-              : times.length > 0
-                ? say("Nothing to look at now")
-                : say("What do you want to remember?")}
-          </h1>
-          <p className="max-w-prose text-sm text-ink3">
-            {due > 0
-              ? say("A short look now keeps it. What you know well comes less and less often.")
-              : next !== undefined
-                ? say("The next one comes {when}.", { when: nextText(next.due, now) })
-                : say(
-                    "People, birthdays, what is in a test, what you want to say in a talk. Remember asks you often at the start, then less and less.",
-                  )}
-          </p>
-        </div>
-        {due > 0 && (
-          <Button variant="primary" size="lg" onClick={onPractise}>
-            {say("Go through them")}
-          </Button>
-        )}
-      </section>
+      <div className={times.length > 0 ? "grid gap-4 md:grid-cols-2" : ""}>
+        <section
+          aria-label={say("Now")}
+          data-help="remember-quiz"
+          className="flex min-w-0 flex-col justify-between gap-6 rounded-[var(--radius)] border border-border bg-accent-soft p-6"
+        >
+          <div>
+            <h1 className="font-head text-3xl font-semibold text-ink">
+              {due > 0
+                ? sayCount(due, "{n} thing to look at", "{n} things to look at")
+                : times.length > 0
+                  ? say("Nothing to look at now")
+                  : say("What do you want to remember?")}
+            </h1>
+            <p className="mt-2 max-w-prose text-sm text-ink2">
+              {due > 0
+                ? [
+                    sayCount(minutesFor(due), "About {n} minute.", "About {n} minutes."),
+                    forIt === null
+                      ? ""
+                      : sayCount(ofIt, "{n} is for {title}.", "{n} are for {title}.", {
+                          title: forIt.title,
+                        }),
+                  ].join(" ")
+                : next !== undefined
+                  ? say("The next one comes {when}.", { when: nextText(next.due, now) })
+                  : say(
+                      "People, birthdays, what is in a test, what you want to say in a talk. Remember asks you often at the start, then less and less.",
+                    )}
+            </p>
+          </div>
+          {due > 0 && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" size="lg" onClick={() => onPractise()}>
+                {say("Go through them")}
+              </Button>
+              {due > inMinutes(SHORT) && (
+                <Button size="lg" onClick={() => onPractise(inMinutes(SHORT))}>
+                  {say("Only two minutes")}
+                </Button>
+              )}
+            </div>
+          )}
+        </section>
+        {times.length > 0 && <Ahead days={outlook(times, decks, now)} />}
+      </div>
 
       <section aria-label={say("Add something")} className="space-y-3">
         <div className="flex flex-wrap items-center gap-2 text-sm text-ink2">
           <span>{say("Add something to remember")}</span>
-          {open.length > 1 && (
-            <Select
-              compact
-              aria-label={say("Which set it goes into")}
-              value={chosen?.id ?? ""}
-              onChange={(event) => setInto(event.target.value)}
-            >
-              {chosen === undefined && <option value="">{say("In general")}</option>}
-              {open.map(({ id, title }) => (
-                <option key={id} value={id}>
-                  {title}
-                </option>
-              ))}
-            </Select>
+          {decks.length > 0 && (
+            <SetChoice store={store} decks={decks} chosen={chosen} now={now} onChange={onInto} />
           )}
         </div>
         <AddBar store={store} into={chosen?.id ?? null} />
       </section>
 
-      <div data-help="remember-sets" className="space-y-8">
-        {comingDecks(decks, now).length > 0 && (
-          <Group title={say("Coming up")}>{comingDecks(decks, now).map(row)}</Group>
+      <div data-help="remember-sets" className="space-y-6">
+        {decks.length > over.length && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="pm-h2 font-head text-xl font-semibold text-ink">{say("Your sets")}</h2>
+            <Legend />
+          </div>
         )}
-        {forGood.length > 0 && <Group title={say("For good")}>{forGood.map(row)}</Group>}
+        {upcoming.length > 0 && (
+          <section className="space-y-3">
+            <h3 className="text-sm font-medium text-ink2">{say("Coming up")}</h3>
+            {cardsOfSets(upcoming)}
+          </section>
+        )}
+        {forGood.length > 0 && (
+          <section className="space-y-3">
+            {upcoming.length > 0 && (
+              <h3 className="text-sm font-medium text-ink2">{say("For good")}</h3>
+            )}
+            {cardsOfSets(forGood)}
+          </section>
+        )}
         <Button onClick={() => setMaking(true)}>
           {say("New set for a test, a talk or a topic")}
         </Button>
       </div>
+
+      {slipping.length > 0 && (
+        <div data-help="remember-slipping">
+          <Group title={say("These keep slipping away")}>
+            {slipping.map((card) => {
+              const { item, kind, deck } = card;
+              const missed = askOf(card)?.missed ?? 0;
+              const isCard = item.kind === "point" || item.kind === "gap" || item.kind === "steps";
+              return (
+                <Row
+                  key={item.id + kind}
+                  title={nameOf(item)}
+                  about={sayCount(
+                    missed,
+                    "{title}. Forgotten {n} time. Another look won't help much: make it smaller, or add a picture or a reason to it.",
+                    "{title}. Forgotten {n} times. Another look won't help much: make it smaller, or add a picture or a reason to it.",
+                    { title: deck.title },
+                  )}
+                >
+                  <Button
+                    size="sm"
+                    aria-label={say("Change {name}", { name: nameOf(item) })}
+                    onClick={() =>
+                      isCard
+                        ? setEditing(item)
+                        : item.kind === "hidden"
+                          ? onEditPicture(item)
+                          : onOpen(deck.id)
+                    }
+                  >
+                    {say("Change")}
+                  </Button>
+                </Row>
+              );
+            })}
+          </Group>
+        </div>
+      )}
 
       {days.length > 0 && (
         <div data-help="remember-days">
@@ -185,7 +262,15 @@ export function Home({
         </Callout>
       )}
 
-      {over.length > 0 && <Group title={say("Over")}>{over.map(row)}</Group>}
+      {over.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="pm-h2 font-head text-lg font-semibold text-ink">{say("Over")}</h2>
+          {cardsOfSets(over)}
+        </section>
+      )}
+      {(editing?.kind === "point" || editing?.kind === "gap" || editing?.kind === "steps") && (
+        <CardDialog item={editing} store={store} deck={null} onClose={() => setEditing(null)} />
+      )}
 
       {making && (
         <DeckDialog

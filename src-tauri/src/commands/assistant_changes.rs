@@ -5,8 +5,9 @@
 //! over [`crate::assistant::changes`], which says why each step is safe. For the main window and the small
 //! briefing window, where the Focus box is too. Nothing here calls a model.
 //!
-//! Suggesting and saying yes need the assistant to be on. The log and undo don't: what it did stays the
-//! person's to take back after they switch it off.
+//! Suggesting and saying yes need the assistant to be on, but for two things PM does without it: what the person
+//! typed in the Focus box, and what PM may remember about them ([`changes::without_the_assistant`]). The log and
+//! undo never need it: what it did stays the person's to take back after they switch it off.
 
 use chrono::NaiveDate;
 use rusqlite::Connection;
@@ -24,6 +25,11 @@ use super::shared::{main_window_ok, resolve_zone};
 
 /// Emitted (with `()`) after anything here changed what waits or what the log says.
 pub(crate) const ASSISTANT_CHANGED: &str = "assistant://changed";
+
+/// Tell every window that what waits or what the log says may be another thing now.
+pub(crate) fn announce_assistant_changed(app: &AppHandle) {
+    let _ = app.emit(ASSISTANT_CHANGED, ());
+}
 
 /// The most rows of the log one read gives.
 const LOG_MOST: i64 = 100;
@@ -85,7 +91,7 @@ pub(super) async fn write<T: Send + 'static>(
     })
     .await?;
     after.finish(&app.state::<AppState>(), &app);
-    let _ = app.emit(ASSISTANT_CHANGED, ());
+    announce_assistant_changed(&app);
     Ok(answer)
 }
 
@@ -98,6 +104,13 @@ pub(super) fn require_on(switches: Switches) -> Result<()> {
                 .into(),
         ))
     }
+}
+
+fn may_answer(conn: &Connection, ids: &[i64], switches: Switches) -> Result<()> {
+    if changes::without_the_assistant(conn, ids)? {
+        return Ok(());
+    }
+    require_on(switches)
 }
 
 /// What came of changes that a line in the Focus box asked for, for the assistant's log (`own_record::asked`).
@@ -132,15 +145,25 @@ fn log_entry(conn: &Connection, entry: &Entry, what: Step, said: &str) {
     }
 }
 
-/// What waits for a yes; nothing while the assistant is off.
+/// What waits for a yes; while the assistant is off, only what PM may remember. With it what PM saved without asking,
+/// until the person has put that away ([`saw_assistant_change`]).
 #[tauri::command]
 pub async fn assistant_waiting(window: tauri::Window) -> Result<Vec<Entry>> {
     read(window, |conn, switches| {
-        if switches.on {
-            changes::waiting(conn)
-        } else {
-            Ok(Vec::new())
-        }
+        let mut waits = changes::waiting(conn)?;
+        waits.retain(|entry| switches.on || entry.is_memory());
+        waits.extend(changes::unseen(conn)?);
+        Ok(waits)
+    })
+    .await
+}
+
+/// The person put away what PM saved without asking: it isn't shown as new any more.
+#[tauri::command]
+pub async fn saw_assistant_change(window: tauri::Window, id: i64) -> Result<()> {
+    write(window, move |conn, _, _| {
+        changes::saw(conn, id)?;
+        Ok(((), Aftermath::default()))
     })
     .await
 }
@@ -173,7 +196,7 @@ pub async fn decide_assistant_changes(
     anyway: bool,
 ) -> Result<Vec<Outcome>> {
     write(window, move |conn, switches, now| {
-        require_on(switches)?;
+        may_answer(conn, &ids, switches)?;
         let decided = changes::decide(conn, &ids, yes, anyway, now)?;
         log_outcomes(conn, &decided.0, if yes { Step::Yes } else { Step::No });
         Ok(decided)
@@ -189,7 +212,7 @@ pub async fn revise_assistant_change(
     change: Change,
 ) -> Result<Entry> {
     write(window, move |conn, switches, now| {
-        require_on(switches)?;
+        may_answer(conn, &[id], switches)?;
         let entry = changes::revise(conn, id, change, now)?;
         log_entry(conn, &entry, Step::Edited, &asked::as_data(&entry.change));
         Ok((entry, Aftermath::default()))
@@ -208,6 +231,17 @@ pub async fn undo_assistant_changes(
         let undone = changes::undo(conn, &ids, anyway)?;
         log_outcomes(conn, &undone.0, Step::Undone);
         Ok(undone)
+    })
+    .await
+}
+
+/// "That isn't about me" on something PM saved about the person: it goes, and PM doesn't come with it again.
+#[tauri::command]
+pub async fn not_about_me(window: tauri::Window, id: i64) -> Result<Vec<Outcome>> {
+    write(window, move |conn, _, _| {
+        let gone = changes::not_about_me(conn, id)?;
+        log_outcomes(conn, &gone.0, Step::Undone);
+        Ok(gone)
     })
     .await
 }

@@ -15,6 +15,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useAppCovered } from "../../lib/appLock";
 import { useOfferedHelpMode } from "../../lib/helpMode";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import { isKeyForADialog } from "../../lib/useDialogLayer";
@@ -141,7 +142,9 @@ function CaptionButton({
 /** Turns help mode on and off, from anywhere: before the window's own buttons on every system. */
 function HelpButton() {
   const help = useOfferedHelpMode();
-  if (!help) return null;
+  const covered = useAppCovered();
+  // Nothing to explain on the lock screen.
+  if (!help || covered) return null;
   return (
     <Tooltip
       label={

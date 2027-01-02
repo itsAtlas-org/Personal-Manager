@@ -549,6 +549,7 @@ fn chat_doc_meta(plan: &SessionPlan, last_at: &str) -> DocMeta {
         importance: is_project.then(|| "high".to_string()),
         reviewed: is_project,
         last_activity: Some(last_at.to_string()),
+        read_by: None,
         source: SourceMeta::chat(chat::source_id(plan.conversation_id)),
     }
 }

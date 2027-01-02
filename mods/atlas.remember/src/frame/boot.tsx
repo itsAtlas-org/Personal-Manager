@@ -8,8 +8,9 @@
 import { createRoot, type Root } from "react-dom/client";
 import { HostError, type ModHost } from "../../../../src/kit/host";
 import { say } from "../../../../src/kit/lib/words";
+import { newId } from "../lib/id";
 import { askWhere, connectPm } from "../lib/pm";
-import { createStore, type StoreEnv } from "../recall/store";
+import { createStore } from "../recall/store";
 import { App } from "./App";
 import { frameThemeStore } from "./theme";
 
@@ -29,15 +30,6 @@ export interface Running {
   root: Root;
   host: ModHost;
 }
-
-const realEnv = (win: BootEnv["win"]): StoreEnv => ({
-  now: () => Date.now(),
-  // `crypto.randomUUID` is only there in a secure context, which a sealed frame may not be.
-  newId: () =>
-    Array.from(win.crypto.getRandomValues(new win.Uint8Array(12)), (byte) =>
-      byte.toString(16).padStart(2, "0"),
-    ).join(""),
-});
 
 /** Make the connection and draw Remember, or say why it can't be drawn (null). */
 export async function boot(env: BootEnv): Promise<Running | null> {
@@ -60,7 +52,7 @@ export async function boot(env: BootEnv): Promise<Running | null> {
   }
   connectPm(host);
   const theme = frameThemeStore(host);
-  const store = createStore(realEnv(win));
+  const store = createStore({ now: () => Date.now(), newId });
   host.onEvent((event) => {
     if (event.name === "calendar.synced") store.calendarChanged();
     store.heard(event.name, event.payload);
@@ -74,6 +66,9 @@ export async function boot(env: BootEnv): Promise<Running | null> {
   root.render(<App theme={theme} store={store} line={where?.line ?? null} />);
   // A tab switch removes the frame.
   win.addEventListener("pagehide", () => root.unmount(), { once: true });
-  void store.start();
+  void store.start().then(() => {
+    // Only the tab can have been in the middle of an import, and only it cleans up after one.
+    if (where === null) store.tidyPictures();
+  });
   return { root, host };
 }

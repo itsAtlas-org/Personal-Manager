@@ -70,7 +70,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `publisher` | `tier` (`third` for you), `author`, `sourceRepo` (`owner/repo`) and `commit` (40 hex characters; zeros while you are only testing). |
 | `licence` | Always `AGPL-3.0-or-later`. |
 | `permissions` | A list of `{ "id", "why" }`. `why` is shown to the person, in your words. |
-| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `voice.input` and `voice.meetings` (`{}`, PM's own mods only), `help`. |
+| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `assistant.things` (things PM's assistant may suggest to move or to pause, `{ "label" }`, [below](#letting-the-assistant-change-your-things)), `voice.input` and `voice.meetings` (`{}`, PM's own mods only), `help`. |
 | `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). PM's assistant may read what is in them, and may use a model in the cloud: begin a key with `private-` to keep it from that. |
 | `internetHosts`, `secrets` | The sites a mod may reach, and the named key slots (each tied to one site and one header). Only with the `internet` permission. |
 | `entry` | `{ "page": "app/index.html" }`, plus `workers` for scripts the page runs as Workers. |
@@ -106,24 +106,32 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `people.relations` | PM's own mods only. Read the names and labels in the address book, and who is related to whom. |
 | `map.share` | PM's own mods only. Leave places and flights for PM's own map to draw. |
 | `map.layers` | PM's own mods only. Read the places and flights the person's other mods left for the map. |
+| `places.read` | PM's own mods only. Read the person's own places: their names and where they are. |
+| `places.offer` | PM's own mods only. Offer places for that list in a window PM shows the person, who ticks the ones PM keeps. |
 | `bookings.pick` | PM's own mods only. Ask the person to pick flights, trains and stays from their calendars in a list PM shows them, and get only the ones they tick. |
 | `documents.pick` | PM's own mods only. Ask the person to pick documents in a list PM shows them, get only the titles of the ones they tick, and have PM open those. |
 | `documents.words` | PM's own mods only. Ask the person to pick one document in a list PM shows them, and read that one. |
 | `people.pick` | PM's own mods only. Ask the person to pick people in a list PM shows them, and get only the names and the things they tick of each. |
 | `pictures.save` | PM's own mods only. Save a picture the mod drew as a file, where the person says each time. |
 | `files.save` | PM's own mods only. Save the mod's own data as a file, where the person says each time. |
-| `health.read` | PM's own mods only. Read the person's steps, sleep, workouts and body figures. |
+| `health.read` | PM's own mods only. Read the person's steps, sleep, workouts, body figures and moods. |
+| `trips.share` | PM's own mods only. Leave the days and towns of the person's trips for PM's own Health mod. |
+| `trips.read` | PM's own mods only. Read the days and towns of the trips the person's other mods left. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save`, `health.read` and `voice.words` are for a mod Atlas made and signed: PM
+`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `places.read`, `places.offer`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save`, `health.read`, `trips.share`, `trips.read` and `voice.words` are for a mod Atlas made and signed: PM
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
-computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers`
+computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles`, `map.layers`, `places.read` and `places.offer`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
-`calendar.overlay`, `focus.panel`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
-A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions.
+`calendar.overlay`, `focus.panel`, `assistant.things`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
+A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions, and
+one that asks for `health.read` may ask for `trips.read` too.
+A mod that asks for `places.read` may ask for `storage`, `ui.tab`, `map.tiles`, `map.layers`, `people.places` and `places.offer`
+beside it, with the same two contributions: the person's own home is an address like any other.
 A mod that asks for `people.pick` may ask for `storage`, `ui.tab`, `calendar.read`, `ai` and `documents.words` beside it, and have
-`focus.panel` as well as those two.
-They hold for later versions as well: an update of a mod that has had one of the four may ask for
+`focus.panel` and `assistant.things` as well as those two. What such a mod lists for the assistant may reach a model in
+the cloud, so it must not say who somebody is.
+They hold for later versions as well: an update of a mod that has had one of the five may ask for
 nothing outside its list, even once it no longer asks for that, because its storage may still hold what it
 read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
 that when you load it again with another manifest: it keeps its storage, in a build and a `PM_DATA_DIR`
@@ -212,7 +220,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.21.
+This PM serves mod API 1.26.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -265,6 +273,17 @@ This PM serves mod API 1.21.
 - **1.21** added `storage.changed`, for any mod that has `storage`: another device of the person's, linked with this
   PM, changed something your mod keeps. Read it again. It carries nothing, and today PM sends it only to the
   Pinboard, the one mod whose board is kept the same on both.
+- **1.22** added the days and towns of the person's trips, from one of PM's own mods to another (`trips.set` and
+  `trips.read`, [below](#the-persons-trips)).
+- **1.23** added your mod's things for PM's assistant (`assistant.things` in the manifest, `assistant.things.set` and
+  `assistant.asked`, [below](#letting-the-assistant-change-your-things)), for any mod. An older PM refuses a manifest
+  that names `assistant.things`, so such a mod says `"min": "1.23"`.
+- **1.24** added the person's moods to `health.read` (`moods` and `moodNames`, [below](#the-persons-health)). An older PM's answer has
+  none.
+- **1.25** added the person's own places, for PM's own map (`places.read`, `places.done` and `places.changed`,
+  [below](#the-persons-own-places)).
+- **1.26** added the places a mod offers for that list (`places.offer`,
+  [below](#offering-places-for-that-list)).
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -336,13 +355,43 @@ What you get:
 
 With `"shape": "page"` beside the `label`, a press on a line without an address opens your page in the panel, in place of
 the lines, and not your tab: for something short to do and close, such as a quiz. It is the same page as in your tab, in
-a frame about 320 pixels high and as wide as the panel, with a Close button of PM's.
+a frame as wide as the panel, with a Close button of PM's.
 
 - Ask `ui.where()` when your page starts. It answers `{ on: "tab", line: null }` or `{ on: "focus", line }`, with the `id`
   of the line that was pressed. It needs the `storage` permission.
+- Say how tall your page is with `host.resize(height)`, at the start and whenever that changes: the frame is 160 pixels
+  high until you do, and never more than 480. What needs more scrolls inside your page. Measure what you draw, not the
+  document, which is as tall as the frame.
 - Nothing of your mod runs on Focus before that press. The lines are drawn by PM as ever.
 - Save as you go. Close waits for you as leaving your tab does, but leaving Focus doesn't.
 - Send your lines again when what was done there changes them.
+
+### Letting the assistant change your things
+
+A mod whose manifest declares `assistant.things` can tell PM's assistant what it holds, so that "move the biology test to
+Friday" or "pause the capital of Peru", typed on Focus, works for it too. List everything with
+`assistant.things.set({ things: [{ id, title, on, next, fixed, paused }] })`. It needs the `storage` permission. What you
+send is the whole list, in place of the one before, and PM refuses it whole when one thing breaks a rule:
+
+- at most 500 things, each with an `id` of your own (one plain line of at most 200 characters, used once);
+- `title`, one plain line of at most 200 characters, in the words the person knows it by;
+- `on`, a day of its own, or `next`, the day it comes up next, as `YYYY-MM-DD`. At most one of them, or none;
+- `fixed: true` if that day can't be changed from here, such as one that comes from a calendar;
+- `paused`, `true` or `false`, if it can be paused. Without it, it can't.
+
+What happens then:
+
+- **The assistant suggests, the person decides.** PM shows the old day and the new one and asks, every time. Nothing
+  reaches your mod before the yes. PM never writes to your data.
+- **The answer holds what the person said yes to:** `{ orders: [{ id, on, next, paused }] }`, each with only what is to
+  change. Make it in your data, then list your things again. That list is how PM knows it is done, so the day must be
+  exactly the one you were asked for. An order comes back in every answer until then, so making it twice must do no harm.
+- **`assistant.asked`** tells your open page that there is an order: list your things again. A page that isn't open finds
+  it when it starts, so send the list at the start and after every change.
+- **Your mod has the last word.** If you list another day than the one PM knew, or the thing is gone, PM drops the order
+  and tells the person that it was changed in your mod meanwhile.
+- **Your titles can go to a model in the cloud,** if the person uses one for the assistant. Leave out what must not.
+- **A pause hides them** from the assistant, and an uninstall deletes them.
 
 #### One line a day instead
 
@@ -388,6 +437,12 @@ What PM holds to, whatever the page does:
   went are shown in PM, to copy.
 - **A box that saves when it is left** hears `focusout` once more when words came into it after that, so nothing
   that was said is missing from what you saved.
+- **What somebody else said stays out of the box,** once PM knows the person's voice and they want that
+  (`checked` in the answer of `voice.start`). A passage is then among the words only once it is over and PM has checked
+  it. Until then it is `saying`, which the kit shows beside the box. One that isn't the person's comes as `another`,
+  to a page that said `others: true` at `voice.start`, and the kit shows that one for them to put in or away. Your page
+  gets these words, so never store them as the person's. For a page that doesn't say `others`, PM shows them itself. An
+  older PM refuses `others`: it answers `voice.status` without it, and the kit looks at that.
 - **`voice.words` is new to a person who has your mod already,** so an update that adds it waits for their yes.
 
 ### Saving before PM takes the page down
@@ -459,7 +514,13 @@ lasting on them yet:
 | `map.layer.set` | `map.share` | Leave places, flights and spots for the map, in place of the ones before; an empty set takes them away. |
 | `map.layers` | `map.layers` | What the person's other mods left for the map. |
 | `map.layersDone` | `map.layers` | Say that your page shows neither that nor anybody any more, so that PM may stream streets to it again. |
+| `places.read` | `places.read` | The person's own places: home, work and what else they gave a name. |
+| `places.done` | `places.read` | Say that your page shows neither those nor anything else private any more, so that PM may stream streets to it again. |
+| `places.changed` (event) | `places.read` | The list changed; ask `places.read` again. |
+| `places.offer` | `places.offer` | Open PM's own window with places that may be the person's, for them to tick the ones PM keeps. |
 | `focus.panel.set` | `storage` | Put lines on your panel on Focus ([above](#putting-lines-on-focus)). |
+| `assistant.things.set` | `storage` | Tell PM's assistant what you hold, and get what the person said yes to ([above](#letting-the-assistant-change-your-things)). |
+| `assistant.asked` (event) | none | The person said yes to a change of one of your things; list them again. |
 | `ui.where` | `storage` | Whether your page stands in its tab or in its panel on Focus ([above](#your-page-inside-the-panel)). |
 | `ui.pickCalendarEvents` | `calendar.pick` | Open PM's own list of a calendar's repeating events, for the person to tick some. |
 | `calendar.picked` (event) | `calendar.pick` | The events the person ticked there. |
@@ -474,8 +535,10 @@ lasting on them yet:
 | `people.picked` (event) | `people.pick` | The people the person ticked there, with what they ticked of each. |
 | `ui.savePicture` | `pictures.save` | Save a picture your page drew, where the person says. |
 | `ui.saveFile` | `files.save` | Save your mod's own data as a JSON file, where the person says. |
-| `health.read` | `health.read` | The person's steps, sleep, workouts and body figures of some days, up to 800 at once. |
+| `health.read` | `health.read` | The person's steps, sleep, workouts, body figures and moods of some days, up to 800 at once. |
 | `health.changed` (event) | `health.read` | Something of it changed; ask `health.read` again. |
+| `trips.set` | `trips.share` | Leave the person's trips, by day and town, in place of the ones before; an empty set takes them away. |
+| `trips.read` | `trips.read` | The trips the person's other mods left. |
 | `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |
 | `calendar.sync.get` | `calendar.sync` | Whether it is on, and what was changed in Google. |
 | `calendar.sync.keep` | `calendar.sync` | Say that the mod's own version of one entry stands. |
@@ -484,7 +547,7 @@ lasting on them yet:
 | `voice.status` | `voice.words` | Whether the Voice mod runs, so whether a box may have a microphone ([above](#speaking-into-a-text-box)). |
 | `voice.start` | `voice.words` | Have PM listen, on the person's own press only. |
 | `voice.stop` | `voice.words` | Stop it; the last words still come, unless they are to be dropped. With `tidy`, say that the sign names who reads the words, so that PM may have them tidied up. |
-| `voice.heard` (event) | `voice.words` | What came of it: that PM listens, how loud it is, the words so far, a finished passage, a tidied-up text of it all where the person has that on, or why it ended. |
+| `voice.heard` (event) | `voice.words` | What came of it: that PM listens, how loud it is, the words so far, a finished passage, what is being said and not checked yet, one that was left out because another voice said it (both where the person has that on), a tidied-up text of it all where they have that on, or why it ended. |
 | `voice.changed` (event) | `voice.words` | Voice was turned on, off or paused; ask `voice.status` again. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,
@@ -498,7 +561,7 @@ restarts or when developer mode goes off, and is left out of backups.
 (10 when left out). It answers with hits:
 
 ```
-{ documentId, title, heading, snippet, indexOnly, project? }
+{ documentId, title, heading, snippet, indexOnly, writtenBy, project? }
 ```
 
 - It never returns a chat, an archived document, or a document whose body PM keeps only at its
@@ -506,6 +569,9 @@ restarts or when developer mode goes off, and is left out of backups.
   path, a score or a vector. `project` is present only when the mod also holds `projects.read`.
 - `indexOnly: true` means the snippet is a summary PM wrote of a file that lives in a connected
   service, not the file's own text.
+- `writtenBy` is `"ai"` for an answer the person saved from a chat, `"other"` for somebody else, `"user"`, or `null`
+  where PM doesn't know, which is most documents. Never take `null`, or a field that isn't there, for the
+  person's own words.
 - The query is embedded by PM's document engine, so the engine must be set up. If it is not, the
   call fails with `MOD-5007`; a mod never sets it up. Searches are limited like the other calls that
   embed: one at a time, six a minute, a burst of ten.
@@ -800,6 +866,31 @@ For PM's own mods. The shapes, the limits and readers that check every answer ar
   shows where they live. There is one mark for both, so say `map.layersDone()` or `people.done()`, whichever you
   may, only when neither is on the map. Keep nothing of the answer.
 
+### The person's own places
+
+For PM's own mods. `src/kit/mapData.ts` has the names, the shapes and a strict reader. World Map is the one that uses it.
+The person keeps the list in PM, in the Teach tab. A mod can't change it, and adds to it only by
+[offering](#offering-places-for-that-list).
+
+- `places.read()` answers `{ places }` (none for somebody who joined a shared vault, whose list isn't theirs): `{ id, name, kind, at: [lon, lat], exact }` for each place the person said yes
+  to. `kind` is `"home"`, `"work"` or `"other"`. `exact` says how far to trust the position: `"spot"`, `"postcode"` or
+  `"town"`. Draw the last two as about there.
+- **It holds streets back exactly as `people.places` does**, with the same one mark: say `places.done()`,
+  `people.done()` or `map.layersDone()`, whichever you may, only when none of the three is on the map.
+- Keep nothing of it. Ask again on `places.changed`, which says only that something changed.
+
+### Offering places for that list
+
+For PM's own mods that read files with somebody's places in them: Travel and World Map.
+
+- `places.offer({ places })` opens PM's own window with them and answers `{ opened: true }`. Each is
+  `{ name, kind, at: [lon, lat], exact, nights?, days? }`, with `kind` and `exact` as above, a name of one line with at
+  most 80 characters, and how many nights and days the person was there if you know. From 1 to 500 in one call. One
+  that is wrong refuses them all.
+- **Nothing is kept until the person ticks it.** They can rename each, say what it is, and choose between the exact
+  spot and the town. You aren't told what they ticked, or what PM knew already: PM leaves those out of the list by itself.
+- While another of PM's windows is open it is refused as too fast.
+
 ### Who knows whom
 
 For PM's own mods. `src/kit/relationData.ts` has the names, the shapes and a strict reader. People Map
@@ -823,16 +914,34 @@ For PM's own mods. `src/kit/relationData.ts` has the names, the shapes and a str
 For PM's own mods. `src/kit/healthData.ts` has the names, the shapes and a strict reader. Health
 (`mods/atlas.health/`) is the one that uses it.
 
-- `health.read({ from, to })` answers `{ first, last, sources, days, sessions }`. `from` is a day (`"2026-03-01"`),
+- `health.read({ from, to })` answers `{ first, last, sources, days, sessions, moods, moodNames }`. `from` is a day (`"2026-03-01"`),
   `to` the day after the last one, and there are 800 days at most in one call. `first` and `last` are the first and
   the last day PM has anything of at all, or `null`.
 - A day is `{ day, figures }`, and a day without a figure isn't there. PM has chosen one source for each figure of
   each day, so nothing is counted twice: don't add anything up yourself.
 - A session is a night, a nap or a workout, with its source. The same workout from two sources comes once.
+- A mood is an entry from an app that logs them: `{ day, time, name, step, activities, title, note, from }`, the newest
+  first. `name` is the person's own word and `step` which of five they said it is, 5 being the best. `time`, `title` and
+  `note` are missing where there is none. Above 2 MB of titles and notes in one answer, the oldest entries come without
+  them. `moodNames` has the person's words for the steps, `{ step, name }`, the one they use most first, of all they have
+  logged and not only of these days. Use no medical words for a mood, and give no score for how steady it is.
 - Keep nothing of it. Ask again on `health.changed`, which says only that something changed.
 - Give no medical advice, and call no figure good or bad. Compare the person with their own days only:
   `mods/atlas.health/src/health/usual.ts` says what is usual for them and what changed, and PM's page on the phone uses
   the same file.
+
+### The person's trips
+
+For PM's own mods: what one leaves of when the person was away, for another to put beside what it shows. Travel leaves
+them and Health reads them. `src/kit/tripData.ts` has the names, the shapes and a strict reader.
+
+- `trips.set({ trips, towns })` leaves them, in place of the ones before. A trip is `{ name, from, to }`, its first and
+  last day (`"2026-03-01"`). A town is `{ town, country, from, to }`, days in a row that were spent mostly there, in the
+  order of the days and never two for one day. Leave the days at home out, and never an exact place. At most 1,000
+  trips and 5,000 towns. One that breaks a rule is refused whole. Empty lists take them away.
+- `trips.read()` answers `{ left }`, one for each mod that runs, left something and may: `{ mod, trips, towns }`.
+- PM keeps them on this computer and out of every backup, and they go when the person takes `trips.share` away. So leave
+  them again each time your page opens.
 
 ## Connected apps are not mods
 

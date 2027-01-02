@@ -7,7 +7,8 @@
 
 use super::card::{Card, CardDetail};
 use super::vcard::{
-    address_parts_edited, address_value, parse_vcf, parse_vcf_capped, Caps, VcfParse, Warning,
+    address_parts_edited, address_value, parse_vcf, parse_vcf_capped, photo_of, Caps, CardPhoto,
+    VcfParse, Warning,
 };
 use serde_json::json;
 
@@ -669,5 +670,55 @@ fn an_edited_address_is_read_back_in_its_countrys_order() {
             want.insert(key.into(), to.into());
             assert_eq!(after, Some(want), "{country}: {key}");
         }
+    }
+}
+
+// --- the photo of one card ------------------------------------------------------------------------------
+
+fn photo(line: &str) -> Option<CardPhoto> {
+    photo_of(
+        format!("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada\r\n{line}\r\nTEL:1\r\nEND:VCARD\r\n")
+            .as_bytes(),
+    )
+}
+
+#[test]
+fn a_photo_is_read_however_a_card_writes_it() {
+    for line in [
+        "PHOTO;ENCODING=b;TYPE=JPEG:aGVsbG8gdGhlcmU=",
+        "PHOTO;ENCODING=b;TYPE=JPEG:aGVs\r\n bG8gdGhl\r\n\tcmU=",
+        "photo;jpeg;encoding=base64:aGVsbG8gdGhlcmU",
+        "PHOTO;ENCODING=BASE64;JPEG:aGVs\r\nbG8gdGhlcmU=\r\n",
+        "item1.PHOTO;X-ABCROP-RECTANGLE=ABClipRect_1&0&0&9&9&x==;ENCODING=b:\r\n aGVsbG8gdGhlcmU=",
+        "PHOTO:data:image/jpeg;base64,aGVsbG8gdGhlcmU=",
+        "PHOTO;VALUE=uri:data:image/jpeg;base64,aGVsbG8gdGhlcmU=",
+    ] {
+        assert!(
+            matches!(photo(line), Some(CardPhoto::File(f)) if f == b"hello there"),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn an_address_is_said_to_be_one_and_anything_else_is_none() {
+    for line in [
+        "PHOTO;VALUE=uri:https://example.org/a.jpg",
+        "PHOTO;TYPE=JPEG;VALUE=URI:https://exam\r\n ple.org/a.jpg",
+        "PHOTO:https://example.org/a.jpg",
+    ] {
+        assert!(
+            matches!(photo(line), Some(CardPhoto::At(at)) if at == "https://example.org/a.jpg"),
+            "{line}"
+        );
+    }
+    for line in [
+        "NOTE:PHOTO;ENCODING=b:aGVsbG8=",
+        "PHOTO;ENCODING=b:",
+        "PHOTO;ENCODING=b:!!!!",
+        "PHOTO;VALUE=uri:file:///etc/passwd",
+        "PHOTO:data:image/svg+xml,<svg/>",
+    ] {
+        assert!(photo(line).is_none(), "{line}");
     }
 }

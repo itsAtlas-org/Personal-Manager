@@ -9,8 +9,10 @@
 
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
 import { PICK_PEOPLE_CALL } from "../../../../src/kit/peoplePick";
+import { isoToDate } from "../../../../src/kit/lib/dateField";
 import { say } from "../../../../src/kit/lib/words";
 import type { FocusLine } from "../recall/focus";
+import type { Order, Thing } from "../recall/things";
 import type { Coming, EventLink } from "../recall/types";
 
 /** PM refused or failed a call. Its text is PM's own sentence, never the call's arguments. */
@@ -76,6 +78,28 @@ export async function getStored(key: string): Promise<unknown> {
   return reply.value;
 }
 
+/** A key that nobody wrote yet, as far as is known. Is that wrong, then PM refuses the first write to it. */
+export function assumeEmpty(key: string): void {
+  revisions.set(key, 0);
+}
+
+/** PM takes only a few writes a second that need more room (`STORAGE_GROWTH_PER_SECOND` in limits.rs), and a big deck has
+ *  more: they wait for their turn. */
+const WAIT_MS = 400;
+const WAITS = 30;
+
+async function inTime(method: string, args: unknown): Promise<unknown> {
+  for (let waited = 0; ; waited += 1) {
+    try {
+      return await call(method, args);
+    } catch (error) {
+      const isFast = error instanceof PmError && error.code === TOO_FAST;
+      if (!isFast || waited === WAITS) throw error;
+      await new Promise((go) => setTimeout(go, WAIT_MS));
+    }
+  }
+}
+
 /** Store `value` over the revision the key was read at. A stale write is refused (`STALE_REVISION`) and nothing is
  *  overwritten: read the key again first. */
 export async function setStored(key: string, value: unknown): Promise<void> {
@@ -83,7 +107,7 @@ export async function setStored(key: string, value: unknown): Promise<void> {
   if (expectedRevision === undefined) {
     throw new PmError(say("That was never read, so it won't be saved over."));
   }
-  const reply = await call("storage.set", { key, value, expectedRevision });
+  const reply = await inTime("storage.set", { key, value, expectedRevision });
   if (!isRecord(reply) || !isWhole(reply.revision)) throw new PmAnswerError("storage.set");
   revisions.set(key, reply.revision);
 }
@@ -96,6 +120,9 @@ export async function askWhere(): Promise<{ line: string } | null> {
   if (reply.on !== "focus" || typeof reply.line !== "string") throw new PmAnswerError("ui.where");
   return { line: reply.line };
 }
+
+/** How tall the page is: PM's box round it on Focus is as tall as this. */
+export const sayHeight = (height: number): void => current?.resize(height);
 
 /** As far ahead as PM looks, and as much as it gives. */
 const AGENDA = { days: 60, limit: 250 };
@@ -127,6 +154,25 @@ export async function getComing(): Promise<Coming[]> {
 export async function setFocus(items: readonly FocusLine[]): Promise<void> {
   const reply = await call("focus.panel.set", { items });
   if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("focus.panel.set");
+}
+
+const dayOrNone = (v: unknown): v is string | undefined =>
+  v === undefined || (typeof v === "string" && isoToDate(v) !== null);
+
+const isOrder = (v: unknown): v is Order =>
+  isRecord(v) &&
+  typeof v.id === "string" &&
+  dayOrNone(v.on) &&
+  dayOrNone(v.next) &&
+  (v.paused === undefined || typeof v.paused === "boolean");
+
+/** Tell PM's assistant what there is, in place of what it was told before, and get what the person said yes to since. */
+export async function listThings(things: readonly Thing[]): Promise<Order[]> {
+  const reply = await call("assistant.things.set", { things });
+  if (!isRecord(reply) || !Array.isArray(reply.orders) || !reply.orders.every(isOrder)) {
+    throw new PmAnswerError("assistant.things.set");
+  }
+  return reply.orders;
 }
 
 /** Ask the person, in PM's own list, whom they want to remember and what of them, with whoever is at the event first.

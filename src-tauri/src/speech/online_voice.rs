@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! An answer of the assistant read aloud by a company on the internet. **Off until the user chooses it**:
-//! then what PM says to them is sent, a sentence at a time, to the one company they chose, and Settings and
-//! the bar above the assistant say so. Each sentence asks the daily limit (`llm_gateway::speech_call`) and
+//! then what PM says to them is sent, a few sentences at a time, to the one company they chose, and Settings
+//! and the bar above the assistant say so. Each time asks the daily limit (`llm_gateway::speech_call`) and
 //! is booked by its letters, whether or not it was heard to its end: the company is paid for it either way.
 
 use std::time::{Duration, Instant};
@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 use chrono::Datelike;
 use futures_util::StreamExt;
 
-use super::aloud::{Out, Voice};
+use super::aloud::{Out, Sentence, Voice};
 use super::choice::CloudVoice;
 use super::cloud::{bill, may_ask_again, said, Book, Still};
+use super::tone::{in_tone, takes_tone};
 use super::{spoken, Trouble};
 use crate::llm_gateway::{speech_call, CloudProvider};
 use crate::openrouter::{self, Usage};
@@ -29,6 +30,9 @@ const PATIENCE: Duration = Duration::from_secs(15);
 const LOOK: Duration = Duration::from_millis(100);
 /// The pause after a sentence, in seconds. The voices leave some of it themselves.
 const PAUSE: f64 = 0.12;
+/// So many letters are read in one go, about a quarter of a minute. More would be money for nothing when the
+/// person stops it.
+const IN_ONE_GO: usize = 250;
 
 /// Sound on its way: 16-bit samples, little-endian.
 pub struct Coming {
@@ -91,19 +95,19 @@ pub struct Online {
 }
 
 impl Voice for Online {
-    fn say(&mut self, text: &str, out: &mut Out) -> Result<(), Trouble> {
+    fn in_one_go(&self) -> usize {
+        IN_ONE_GO
+    }
+
+    fn say(&mut self, sentences: &[Sentence], out: &mut Out) -> Result<(), Trouble> {
         if !(self.still)() {
             return Err(Trouble::Unpaid(format!(
                 "PM no longer sends what it says to {}.",
                 self.by.display_name()
             )));
         }
-        let before = std::mem::take(&mut self.so_far);
-        self.so_far = format!("{before}{text} ");
-        let language = spoken::language_of(&self.so_far, &self.own);
-        // A company reads amounts and times by itself, and PM's own way to write a day it may get wrong.
-        let text = spoken::in_words(text, &language, false, chrono::Local::now().year());
-        if !text.chars().any(char::is_alphanumeric) {
+        let (text, before, language) = self.next(sentences);
+        if text.is_empty() {
             return Ok(());
         }
         tauri::async_runtime::block_on(async {
@@ -124,6 +128,39 @@ impl Voice for Online {
 }
 
 impl Online {
+    /// What is sent for `sentences`, nothing where none has a word in it, then what was read before them, and
+    /// the language of it all.
+    fn next(&mut self, sentences: &[Sentence]) -> (String, String, String) {
+        let before = self.so_far.clone();
+        for sentence in sentences {
+            self.so_far.push_str(&sentence.text);
+            self.so_far.push(' ');
+        }
+        let language = spoken::language_of(&self.so_far, &self.own);
+        let takes_tone = takes_tone(&self.voice.model);
+        let this_year = chrono::Local::now().year();
+        let said: Vec<String> = sentences
+            .iter()
+            // A company reads amounts and times by itself, and PM's own way to write a day it may get wrong.
+            .map(|s| {
+                (
+                    spoken::in_words(&s.text, &language, false, this_year),
+                    s.tone,
+                )
+            })
+            .filter(|(text, _)| text.chars().any(char::is_alphanumeric))
+            .map(|(text, tone)| match takes_tone {
+                true => in_tone(&text, tone),
+                false => text,
+            })
+            .collect();
+        let before = match takes_tone {
+            true => in_tone(&before, None),
+            false => before,
+        };
+        (said.join(" "), before, language)
+    }
+
     /// Ask for the sound of `text`, and book it once the company has said yes.
     async fn ask(&self, text: &str, before: &str, language: &str) -> error::Result<Coming> {
         let began = Instant::now();
@@ -135,7 +172,6 @@ impl Online {
                 let how = elevenlabs_speech::How {
                     voice: &voice.voice,
                     language,
-                    speed: self.speed,
                     before,
                 };
                 speech_call(self.by, model, elevenlabs_speech::speak(key, text, &how))

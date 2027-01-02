@@ -27,6 +27,12 @@ describe("what a request does", () => {
     ["new-document", { kind: "new-document" }],
     // A tab until it became a view of Documents: a key set up then still finds the files.
     ["review", { kind: "to-review" }],
+    [
+      'save-link:{"url":"https://example.org/a","title":"A","text":""}',
+      { kind: "save-link", page: { url: "https://example.org/a", title: "A", text: "" } },
+    ],
+    ['save-link:{"url":1}', null],
+    ["save-link:", null],
     ["project", null],
     ["dev", null],
     ["calendar-window", null],
@@ -47,6 +53,7 @@ describe("what Settings offers", () => {
       "mail",
       "people",
       "documents",
+      "moods",
       "teach",
       "mods",
     ]);

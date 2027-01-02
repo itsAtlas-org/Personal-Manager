@@ -10,9 +10,9 @@
 //! - A user group with no link is **adopted by its folded name** (a PM label of that name gets the
 //!   link), else a PM label is created.
 //! - A **rename in Google renames the PM label**, unless the new name is another PM label's, when it
-//!   joins "Changes to check" instead of being forced. An iCloud list's version moves with its
-//!   members, so there a rename is a change of the name PM last read, kept beside the version
-//!   ([`read_version`]), never a version that moved.
+//!   joins "Changes to check" instead of being forced. A rename is a change of the name PM last read,
+//!   kept beside the group's version ([`read_version`]), never a version that moved: an iCloud list's
+//!   moves with its members, and a Google group's for reasons of Google's own.
 //! - A group **deleted in Google** never deletes the PM label: it joins "Changes to check".
 //! - A label under another is a group called by its whole path. Once every group of a reading has been
 //!   applied, the labels below a renamed one follow it, and a new or renamed one goes under the label its
@@ -299,17 +299,16 @@ pub fn label_map(conn: &Connection, acct: Acct) -> Result<LabelMap> {
 
 // --- a group's version, and the name it was last read with ------------------------------------------
 
-/// Whether a provider's group version moves when its members change. An iCloud list is a card whose
-/// members are lines on it, so its etag moves whenever someone is added or taken off, and an etag
-/// that moved can't tell a rename at Apple from a member change. For such a provider the name the
-/// list had when PM last read it is kept beside the version, and only a change of that name renames
-/// the label (a name PM gave the label since stays, and so does an answered collision). Google's
-/// group etag doesn't move with its members, and its rule is the etag's.
+/// Whether the name a group had when PM last read it is kept beside its version. A version that moved
+/// doesn't say that the group was renamed: an iCloud list is a card whose members are lines on it, and a
+/// Google group's etag moves without its name too. So only a change of that name renames the label; a name
+/// PM gave the label since stays, and so does an answered collision. An Outlook category is its name, and
+/// never has another.
 fn names_by_last_seen(acct: Acct) -> bool {
-    acct.provider == crate::people::PROVIDER_ICLOUD
+    acct.provider != crate::people::PROVIDER_MICROSOFT
 }
 
-/// What `label_sources.etag` holds for a group whose version moves with its members.
+/// What `label_sources.etag` holds for a group whose name is kept beside its version.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct SeenVersion {
     /// `None` for a list PM has made and not read yet.
@@ -351,10 +350,9 @@ impl SeenVersion {
     }
 }
 
-/// The value `label_sources.etag` stores for a group read as `etag` with the name `name`: the etag
-/// itself for Google, the etag and the name (and what `was` there says PM sent) for a provider whose
-/// version moves with its members.
-fn stored_version(
+/// The value `label_sources.etag` stores for a group read as `etag` with the name `name`: both, and what
+/// `was` there says PM sent ([`names_by_last_seen`]), or the version alone.
+pub(super) fn stored_version(
     acct: Acct,
     etag: Option<&str>,
     name: &str,
@@ -371,9 +369,9 @@ fn stored_version(
     Some(now.to_json())
 }
 
-/// A stored `label_sources.etag` read back: the group's version and, for a provider whose version
-/// moves with its members, the name it was last read with. A value that isn't in that shape is a
-/// bare version with no name.
+/// A stored `label_sources.etag` read back: the group's version and the name it was last read with. A
+/// value that isn't in that shape is a bare version with no name, as Google's all were once
+/// ([`names_to_learn`]).
 pub fn read_version(acct: Acct, stored: Option<&str>) -> (Option<String>, Option<String>) {
     let Some(stored) = stored else {
         return (None, None);
@@ -384,6 +382,31 @@ pub fn read_version(acct: Acct, stored: Option<&str>) -> (Option<String>, Option
         }
     }
     (Some(stored.to_string()), None)
+}
+
+/// Whether a group of the account has no name kept beside its version: PM has to list them all once more, as
+/// the changes alone wouldn't name it. Not one that was deleted there, which no listing has.
+pub(super) fn names_to_learn(conn: &Connection, acct: Acct) -> Result<bool> {
+    if !names_by_last_seen(acct) {
+        return Ok(false);
+    }
+    let gone: HashSet<i64> = notes_of(conn, acct)?
+        .into_iter()
+        .filter(|n| n.kind == NOTE_DELETED)
+        .map(|n| n.label_id)
+        .collect();
+    let mut stmt = conn.prepare(
+        "SELECT label_id, etag FROM label_sources \
+          WHERE provider = ?1 AND account = ?2 AND external_id IS NOT NULL",
+    )?;
+    let linked = stmt
+        .query_map(params![acct.provider, acct.email], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(linked.iter().any(|(label, stored)| {
+        !gone.contains(label) && SeenVersion::parse(stored.as_deref()).is_none()
+    }))
 }
 
 /// A linked label: its id, its folded name, its name, and the version of the group as stored.
@@ -566,9 +589,18 @@ fn apply_group(
         let was = SeenVersion::parse(stored.as_deref()).filter(|_| names_by_last_seen(acct));
         // Known. A group that is back (or never was gone) clears its "deleted" note.
         changed |= drop_notes(tx, acct, label_id, Some(NOTE_DELETED))?;
-        // Google's etag is unchanged: the group is what PM last read, so a name PM has given the
-        // label since (which is PM's to send) is not Google's to undo.
+        // The version is unchanged: the group is what PM last read, so a name PM has given the
+        // label since (which is PM's to send) is not the provider's to undo. Only what it was read as may
+        // still have to be noted.
         if entry.etag.is_some() && entry.etag == stored_etag {
+            if names_by_last_seen(acct) && was.is_none() {
+                let version = SeenVersion {
+                    etag: stored_etag,
+                    seen: Some(name),
+                    sent: None,
+                };
+                store_version(tx, acct, &entry.resource_name, &version)?;
+            }
             return Ok(changed);
         }
         // The name is one PM gave the list itself, by a write it never heard about: nobody renamed it
@@ -588,18 +620,6 @@ fn apply_group(
                 stored_version(acct, entry.etag.as_deref(), &name, was)
             ],
         )?;
-        // A list whose version moves with its members was renamed at the provider only when its name
-        // is not the one PM last read: a member added or taken off leaves a name PM gave the label,
-        // and a collision the user already answered, as they are. A collision still waiting is asked
-        // again below, since the other label may have let go of the name.
-        let waiting = || -> Result<bool> {
-            Ok(notes_of(tx, acct)?
-                .iter()
-                .any(|n| n.label_id == label_id && n.kind == NOTE_COLLIDES))
-        };
-        if (ours || seen.as_deref() == Some(name.as_str())) && !waiting()? {
-            return Ok(changed);
-        }
         // A rename PM owes this group, and the group still has the name it had when PM queued it:
         // only its etag moved, so the next send (with the etag just read) carries PM's name.
         // Compared folded: a label adopted by folded name can differ from its group in case or
@@ -609,6 +629,18 @@ fn apply_group(
         {
             // Nor did a rename PM never heard about arrive: one of those names later is somebody's own.
             outbox::forget_rename_sent(tx, acct, &entry.resource_name, None)?;
+            return Ok(changed);
+        }
+        // It was renamed at the provider only when its name is not the one PM last read: whatever else
+        // moved its version leaves a name PM gave the label, and a collision the user already answered,
+        // as they are. A collision still waiting is asked again below, since the other label may have let
+        // go of the name.
+        let waiting = || -> Result<bool> {
+            Ok(notes_of(tx, acct)?
+                .iter()
+                .any(|n| n.label_id == label_id && n.kind == NOTE_COLLIDES))
+        };
+        if (ours || seen.as_deref() == Some(name.as_str())) && !waiting()? {
             return Ok(changed);
         }
         if key == current_key {

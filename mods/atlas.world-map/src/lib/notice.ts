@@ -48,6 +48,7 @@ const ABOUT = {
   map: { show: say("show map data"), use: say("use map data") },
   people: { show: say("show people on the map"), use: say("see where people live") },
   travels: { show: say("show where you've been"), use: say("see where you've been") },
+  own: { show: say("show your places"), use: say("see your places") },
 };
 
 /** What stops the map, or what is on it, whichever call met it. */
@@ -103,14 +104,22 @@ export function whyNoTravels(state: MapState): string | null {
   return null;
 }
 
+/** Why none of their own places is there while those are shown; null when one is, or PM couldn't say. */
+export function whyNoOwn({ showOwn, own, ownProblem }: MapState): string | null {
+  if (!showOwn || ownProblem || (own && own.length > 0)) return null;
+  return own
+    ? say("PM knows none of your places yet. Add them in the Teach tab, under Your places.")
+    : say("Looking up your places…");
+}
+
 export function noticeFor(state: MapState, isListOpen: boolean): Notice | null {
   const map = aboutMap(state);
   const nobody = whyNobody(state);
   // Without the list this line alone says it, and that matters more than a part of the map that isn't there.
   const isFirst = map === null || (!isListOpen && map.isAbsentPart === true);
   if (nobody !== null && isFirst) return { text: nobody, isInList: true };
-  const noTravels = whyNoTravels(state);
-  if (noTravels !== null && (map === null || map.isAbsentPart)) return { text: noTravels };
+  const nothing = whyNoTravels(state) ?? whyNoOwn(state);
+  if (nothing !== null && (map === null || map.isAbsentPart)) return { text: nothing };
   return map ?? aboutArea(state);
 }
 
@@ -128,7 +137,7 @@ function aboutArea({ status, wantsArea }: MapState): Notice | null {
 
 function aboutMap(state: MapState): Notice | null {
   const { status, statusProblem, windowProblem, drawProblem, missing } = state;
-  const { peopleProblem, travelsProblem } = state;
+  const { peopleProblem, travelsProblem, ownProblem } = state;
   if (statusProblem) {
     return (
       blocked(statusProblem, "map") ?? {
@@ -169,6 +178,14 @@ function aboutMap(state: MapState): Notice | null {
       }
     );
   }
+  if (ownProblem) {
+    return (
+      blocked(ownProblem, "own") ?? {
+        text: say("PM couldn't say what your places are."),
+        action: RETRY,
+      }
+    );
+  }
   if (!status) return null;
   if (missing.failed) {
     return (
@@ -187,16 +204,24 @@ function aboutMap(state: MapState): Notice | null {
         action: WINDOW,
       };
     }
-    return showsTravels(state)
+    if (showsTravels(state)) {
+      return {
+        text: say(
+          "Streets aren't streamed while your travels are shown, so no one learns which streets you know.",
+        ),
+        action: WINDOW,
+      };
+    }
+    return state.showOwn
       ? {
           text: say(
-            "Streets aren't streamed while your travels are shown, so no one learns which streets you know.",
+            "Streets aren't streamed while your places are shown, so no one learns which streets are yours.",
           ),
           action: WINDOW,
         }
       : {
           text: say(
-            "PM still holds streets back, because people or your travels were shown. If trying again is no use, open this tab again.",
+            "PM still holds streets back, because people, your travels or your places were shown. If trying again is no use, open this tab again.",
           ),
           action: RETRY,
         };

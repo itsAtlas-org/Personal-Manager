@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Settings → Connectors → Health files: the exports somebody downloaded from Strava, Whoop, Google Fit or
-// Fitbit. Choosing files only reads them: PM says what is in them, and keeps it after a press. Nothing goes
+// Fitbit, and the moods from Daylio. Choosing files only reads them: PM says what is in them, and keeps it after a press. Nothing goes
 // over the network, and the files stay where they are. PM keeps one of its own only when that is ticked. Strava's and Whoop's rules for apps leave no room for
 // a link that keeps anything, so their own export is the way.
 
@@ -16,13 +16,14 @@ import {
   previewHealthFiles,
   removeHealthFiles,
 } from "../lib/ipc";
-import { healthParts, newInFile, sourceName } from "../lib/health";
+import { hasAll, healthParts, newInFile, sourceName } from "../lib/health";
 import { EXPORT_PAGES } from "../lib/providerPages";
 import { subscribeUntilCleanup } from "../lib/subscribe";
 import type { HealthFile, HealthHeld, KeptHealthFile } from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
 import { formatWhen } from "../lib/format";
 import { HealthKeptFiles } from "./HealthKeptFiles";
+import { MoodSteps, moodStep, type MoodAnswers } from "./MoodSteps";
 import { useConnectorSummary } from "./connectorSummary";
 import { useOnBoard } from "./connectors/board";
 import { PartBar, ServiceParts, type AccountPart } from "./connectors/ServiceParts";
@@ -62,6 +63,11 @@ function WhereToGetThem() {
           { a: (c) => <Page to={EXPORT_PAGES.takeout}>{c}</Page> },
         )}
       </li>
+      <li>
+        {say(
+          "Daylio, for your moods: in its app, More, Export Entries, CSV. Send the file to this computer.",
+        )}
+      </li>
     </ul>
   );
 }
@@ -77,6 +83,7 @@ export function HealthFiles() {
   } | null>(null);
   const [files, setFiles] = useState<KeptHealthFile[]>([]);
   const [keepFiles, setKeepFiles] = useState(false);
+  const [answers, setAnswers] = useState<MoodAnswers>({});
   const [done, setDone] = useState<string | null>(null);
   const [removing, setRemoving] = useState<HealthHeld | null>(null);
   const { busy, error, run } = useBusyRun();
@@ -109,14 +116,21 @@ export function HealthFiles() {
       const paths = picked === null ? [] : [picked].flat();
       if (paths.length === 0) return;
       setLook(null);
+      setAnswers({});
       // Off at first. Whoever keeps some already is asked no second time.
       setKeepFiles(!folder && files.length > 0);
       setLook({ paths, folder, found: await previewHealthFiles(paths) });
     });
+  const moods = look?.found.flatMap((f) => f.mood_names) ?? [];
+  const unanswered = moods.some((m) => moodStep(m, answers) === null);
   const add = (paths: string[]) =>
     run("keep", async () => {
       try {
-        await importHealthFiles(paths, keepFiles);
+        const steps = moods.flatMap((m) => {
+          const step = moodStep(m, answers);
+          return step === null ? [] : [{ name: m.name, step }];
+        });
+        await importHealthFiles(paths, keepFiles, steps);
         setDone(
           keepFiles
             ? say("Added, and PM keeps the files too.")
@@ -183,7 +197,8 @@ export function HealthFiles() {
           ),
         }));
 
-  const nothingNew = look?.found.every((f) => f.taken.new + f.taken.changed + f.taken.days === 0);
+  const corrected = moods.some((m) => m.said && moodStep(m, answers) !== m.step);
+  const nothingNew = look?.found.every(hasAll) && !corrected;
 
   const offersToKeep = look !== null && !look.folder;
 
@@ -208,6 +223,11 @@ export function HealthFiles() {
               <p>
                 {say(
                   "Choose a newer file whenever you like: PM adds what is new and counts nothing twice. PM leaves out the routes, and what you wrote in Whoop’s journal or in Strava’s notes.",
+                )}
+              </p>
+              <p>
+                {say(
+                  "From Daylio PM takes your moods, activities and notes. Only the Health mod shows them, and the calendar colours days by them if you turn that on. No search finds them, and no AI model reads them unless you allow the assistant that.",
                 )}
               </p>
             </>
@@ -244,6 +264,14 @@ export function HealthFiles() {
                       <p className="text-xs text-ink3">{healthParts(f)}</p>
                       <p className="text-xs text-ink2">{newInFile(f)}</p>
                       <Unread n={f.unread + f.taken.left_out} />
+                      {f.mood_names.length > 0 && (
+                        <MoodSteps
+                          moods={f.mood_names}
+                          answers={answers}
+                          disabled={busy !== null}
+                          onAnswer={(name, step) => setAnswers({ ...answers, [name]: step })}
+                        />
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -274,7 +302,11 @@ export function HealthFiles() {
                 )}
                 <div className="mt-3 flex gap-2">
                   {(!nothingNew || (offersToKeep && keepFiles)) && (
-                    <Button size="sm" disabled={busy !== null} onClick={() => void add(look.paths)}>
+                    <Button
+                      size="sm"
+                      disabled={busy !== null || unanswered}
+                      onClick={() => void add(look.paths)}
+                    >
                       {busy === "keep"
                         ? say("Adding…")
                         : nothingNew
@@ -310,7 +342,7 @@ export function HealthFiles() {
               onRead={(found) => {
                 setLook(null);
                 setDone(
-                  found.every((f) => f.taken.new + f.taken.changed + f.taken.days === 0)
+                  found.every(hasAll)
                     ? say("PM has all of it already.")
                     : say("PM read the file again and added what it hadn’t."),
                 );

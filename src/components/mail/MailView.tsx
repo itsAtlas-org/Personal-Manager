@@ -63,6 +63,7 @@ import type { RuleForm } from "../../lib/mailRules";
 import { movePart, moveWords } from "../../lib/mailTidy";
 import { GOOGLE_PAGES } from "../../lib/providerPages";
 import { IS_MAC } from "../../lib/setupGuide";
+import type { MailListName } from "../../lib/targets";
 import type {
   MailAccount,
   MailDraft,
@@ -108,6 +109,7 @@ import { MailTidy } from "./MailTidy";
 import { SortRead } from "./SortRead";
 import { TagPick } from "./TagPick";
 import { TurnOnFiling } from "./TurnOnFiling";
+import { asksForEach } from "./allowMail";
 import { useDrafts } from "./useDrafts";
 import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
@@ -153,8 +155,8 @@ export function MailView({
   ask?: string | null;
   /** The Mail tab has taken it. */
   onAsked?: () => void;
-  /** A mail to open, from a link somewhere else in PM. */
-  show?: number | null;
+  /** A mail or a list to open, from a link somewhere else in PM. */
+  show?: number | MailListName | null;
   onShown?: () => void;
   onLinkAccount: (provider: MailAccount["provider"]) => void;
 }) {
@@ -374,12 +376,13 @@ export function MailView({
     writing.show(null);
     void open(id);
   }
-  const ledTo = useRef<number | null>(null);
+  const ledTo = useRef<number | MailListName | null>(null);
   useEffect(() => {
     if (show === null) ledTo.current = null;
     if (show === null || !linked || ledTo.current === show) return;
     ledTo.current = show;
-    leadTo(show);
+    if (typeof show === "number") leadTo(show);
+    else pick(show === "new" ? INBOXES : { kind: "waiting", list: show });
     onShown?.();
   });
   useEffect(() => {
@@ -666,7 +669,7 @@ export function MailView({
     // What was sent stays there, or goes in the bin.
     if (!movable(row)) return toBin;
     if (!account.can_file)
-      return account.provider === "gmail" && !account.needs_reconnect ? (
+      return asksForEach(account) && !account.needs_reconnect ? (
         <TurnOnFiling key={account.source_id} account={account} />
       ) : null;
     const folder = folderFor(row);
@@ -738,7 +741,7 @@ export function MailView({
           <Explain title={say("What does PM do with mail?")}>
             <p>
               {say(
-                "PM copies your mail to this computer, encrypted. A mail you open or mark unread here is read or unread in your mailbox too. A press on a folder moves the mail there, in your mailbox too. So does a rule you made, or a group you say yes to in Tidy up. Delete puts a mail in that account’s own bin, and PM never empties a bin. For Gmail you turn all that on first. In Outlook PM can’t move mail or mark it read yet.",
+                "PM copies your mail to this computer, encrypted. A mail you open or mark unread here is read or unread in your mailbox too. A press on a folder moves the mail there, in your mailbox too. So does a rule you made, or a group you say yes to in Tidy up. Delete puts a mail in that account’s own bin, and PM never empties a bin. For Gmail and Outlook you turn all that on first.",
               )}
             </p>
             <p>

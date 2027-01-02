@@ -31,6 +31,7 @@ interface Props {
 export function ExportPeopleDialog({ choices, onClose }: Props) {
   const base = useId();
   const [key, setKey] = useState(choices[0]?.key ?? "all");
+  const [photos, setPhotos] = useState(true);
   const [timeline, setTimeline] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
@@ -64,7 +65,7 @@ export function ExportPeopleDialog({ choices, onClose }: Props) {
     setBusy(true);
     setProblem(null);
     try {
-      const result = await exportPeople(current.scope, timeline);
+      const result = await exportPeople(current.scope, timeline, photos);
       // null: the save dialog was cancelled. Nothing was written, and nothing needs saying.
       if (result !== null) setDone(result);
     } catch (err) {
@@ -140,8 +141,22 @@ export function ExportPeopleDialog({ choices, onClose }: Props) {
             <p className="mt-2 text-sm text-ink3">{say("There is nobody here to export.")}</p>
           )}
           <label
-            htmlFor={`${base}-timeline`}
+            htmlFor={`${base}-photos`}
             className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-ink2"
+          >
+            <input
+              id={`${base}-photos`}
+              type="checkbox"
+              className="accent-[var(--accent)]"
+              checked={photos}
+              disabled={busy}
+              onChange={(e) => setPhotos(e.target.checked)}
+            />
+            {say("Include photos")}
+          </label>
+          <label
+            htmlFor={`${base}-timeline`}
+            className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-ink2"
           >
             <input
               id={`${base}-timeline`}

@@ -5,7 +5,16 @@
 
 import { describe, expect, it } from "vitest";
 import { at, deck, HOUR, NOW } from "./testing";
-import { answered, dueAt, fresh, isAsked, lastLook, sticks } from "./timing";
+import {
+  answered,
+  dueAt,
+  fresh,
+  isAsked,
+  lastLook,
+  MISSED_OFTEN,
+  nextAfter,
+  sticks,
+} from "./timing";
 import type { Ask, Rating } from "./types";
 
 /** Answer at the moment it is due, each time. */
@@ -64,6 +73,18 @@ describe("answered", () => {
     expect(answered(fresh(NOW), "almost", NOW).step).toBe(1);
   });
 
+  it("counts what was forgotten once it was known, not what never was", () => {
+    expect(go(["no", "no", "knew"]).ask.missed).toBe(0);
+    expect(go(["knew", "no", "no", "knew", "no"]).ask.missed).toBe(2);
+    expect(
+      go(["knew", ...Array<Rating[]>(MISSED_OFTEN).fill(["no", "knew"]).flat()]).ask.missed,
+    ).toBe(MISSED_OFTEN);
+  });
+
+  it("remembers when it was asked for the first time", () => {
+    expect(go(["knew", "knew", "knew"]).ask.trace?.first).toBe(NOW);
+  });
+
   it("lets go of a day it was moved to", () => {
     expect(answered({ ...fresh(NOW), moved: NOW }, "knew", NOW).moved).toBe(null);
   });
@@ -75,7 +96,8 @@ describe("dueAt", () => {
     step: 3,
     due: at(20),
     moved: null,
-    trace: { stability: 18, difficulty: 5, last },
+    trace: { stability: 18, difficulty: 5, last, first: last },
+    missed: 0,
   });
 
   it("gives what is well known a last look before its day, and only one", () => {
@@ -100,6 +122,16 @@ describe("dueAt", () => {
     const moved = { ...known(at(1)), moved: at(3, 7) };
     expect(dueAt(moved, deck("a", [], { when: meeting }), at(3, 20))).toBe(at(3, 7));
   });
+});
+
+it("the next time on a button is the one the answer brings, last look and all", () => {
+  const test = { when: { start: new Date(at(3, 9)).toISOString(), allDay: false } };
+  const { ask } = go(["knew", "knew"]);
+  for (const rating of ["almost", "knew"] as const) {
+    expect(nextAfter(ask, rating, deck("a"), ask.due)).toBe(answered(ask, rating, ask.due).due);
+  }
+  expect(nextAfter(fresh(NOW), "knew", deck("a", [], test), NOW)).toBe(NOW + 4 * HOUR);
+  expect(nextAfter(ask, "knew", deck("a", [], test), NOW)).toBe(at(2, 18));
 });
 
 it("a set stops after its day unless it is kept, and an all-day one lasts the whole day", () => {

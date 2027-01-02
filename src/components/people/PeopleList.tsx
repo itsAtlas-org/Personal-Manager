@@ -16,14 +16,16 @@
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { formatDate } from "../../lib/format";
-import { personCircleBackground, personInitials, secondaryLine } from "../../lib/people";
+import { secondaryLine } from "../../lib/people";
 import { isLongChip, rowChips } from "../../lib/peopleLabels";
 import { minutesFrom } from "../../lib/personTime";
+import { photoShelf } from "../../lib/personPhotos";
 import { relationWords } from "../../lib/relations";
 import type { PersonRow } from "../../lib/types";
 import { Button } from "../ui";
 import { LongRows } from "../LongRows";
 import { ShortLabelName } from "./LabelChipName";
+import { PersonCircle } from "./PersonCircle";
 import { TimeChip } from "./TimeThere";
 import { useZoneClock } from "./useZoneClock";
 import { YouBadge } from "./YouBadge";
@@ -77,6 +79,8 @@ export function PeopleList({
     [stop, activeId].find((id) => id !== null && rows.some((r) => r.id === id)) ?? rows[0]?.id;
   // One clock for every row. A minute is enough: the chips show a difference, not a time.
   const clock = useZoneClock(60_000);
+
+  const [shelf] = useState(photoShelf);
 
   // How much of a row its chips may have, in rem, so they follow Text size too. Measured once for the
   // list, never row by row.
@@ -165,13 +169,14 @@ export function PeopleList({
                 onClick={(e) => onToggle(row, e.shiftKey)}
                 className="h-5 w-5 shrink-0 cursor-pointer accent-[var(--accent)]"
               />
-              <span
-                aria-hidden
-                style={{ background: personCircleBackground(row.uid) }}
-                className="pm-people-circle grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-ink"
-              >
-                {personInitials(row.display_name)}
-              </span>
+              <PersonCircle
+                id={row.id}
+                ident={row.uid}
+                name={row.display_name}
+                photo={row.photo}
+                load={shelf}
+                className="pm-people-circle h-9 w-9 text-xs"
+              />
               <button
                 type="button"
                 data-person-main={row.id}

@@ -15,6 +15,7 @@ use rusqlite::Connection;
 use super::bundle::Item;
 use super::gather;
 use super::question::Span;
+use super::trip_days::Trip;
 use crate::error::Result;
 use crate::health::store::{self, Day};
 use crate::health::together::Session;
@@ -37,8 +38,45 @@ pub struct Figures {
     pub note: &'static str,
 }
 
-/// What PM has for `asked`, or for the last two weeks.
-pub fn look(conn: &Connection, asked: Option<Span>, today: NaiveDate) -> Result<Figures> {
+/// What PM has of the trips that are meant, the first one day by day and the others in a line each; without any, what
+/// it has for `asked`, or for the last two weeks.
+pub fn look(
+    conn: &Connection,
+    asked: Option<Span>,
+    trips: &[Trip],
+    today: NaiveDate,
+) -> Result<Figures> {
+    let mut trips = trips.iter();
+    let mut none = None;
+    // Of a trip before there was a watch there is nothing to say, while an older or later one may have figures.
+    for trip in trips.by_ref() {
+        let mut found = of_days(conn, Some(trip.days), Some(trip), today)?;
+        if found.items.is_empty() {
+            none = Some(found);
+            continue;
+        }
+        for other in trips {
+            let read = Read::new(conn, other.days, today)?.slept_away(other);
+            if !read.is_nothing() {
+                let (name, days) = (gather::title(&other.name), said(other.days));
+                let line = format!("Another trip, {name}, {days}, average: {}", read.average());
+                found.items.push(Item::new(0, line));
+            }
+        }
+        return Ok(found);
+    }
+    match none {
+        Some(none) => Ok(none),
+        None => of_days(conn, asked, None, today),
+    }
+}
+
+fn of_days(
+    conn: &Connection,
+    asked: Option<Span>,
+    trip: Option<&Trip>,
+    today: NaiveDate,
+) -> Result<Figures> {
     let back = |day: NaiveDate, by: u64| day.checked_sub_days(Ahead::new(by)).unwrap_or(day);
     let span = match asked {
         // Nothing was measured yet of what is to come.
@@ -56,7 +94,10 @@ pub fn look(conn: &Connection, asked: Option<Span>, today: NaiveDate) -> Result<
         from: back(span.from, long),
         to: back(span.from, 1),
     };
-    let now = Read::new(conn, span, today)?;
+    let mut now = Read::new(conn, span, today)?;
+    if let Some(trip) = trip {
+        now = now.slept_away(trip);
+    }
     if now.is_nothing() {
         return Ok(Figures {
             items: Vec::new(),
@@ -67,7 +108,15 @@ pub fn look(conn: &Connection, asked: Option<Span>, today: NaiveDate) -> Result<
 
     let mut items = vec![Item::new(
         0,
-        format!("{}, average: {}", said(span), now.average()),
+        match trip {
+            Some(t) => format!(
+                "The trip {}, {}, average: {}",
+                gather::title(&t.name),
+                said(span),
+                now.average()
+            ),
+            None => format!("{}, average: {}", said(span), now.average()),
+        },
     )];
     let then = Read::new(conn, before, today)?;
     if !then.is_nothing() {
@@ -102,7 +151,7 @@ pub fn look(conn: &Connection, asked: Option<Span>, today: NaiveDate) -> Result<
     })
 }
 
-fn said(span: Span) -> String {
+pub(super) fn said(span: Span) -> String {
     match span.days() {
         1 => span.from.format("%Y-%m-%d %a").to_string(),
         _ => format!("{} to {}", span.from, span.to),
@@ -129,6 +178,13 @@ impl Read {
             sessions: store::sessions(conn, days, None)?,
             today,
         })
+    }
+
+    /// Without the night before a trip began, which was still at home.
+    fn slept_away(mut self, trip: &Trip) -> Self {
+        let at_home = |s: &Session| s.what.kind() == Kind::Sleep && Some(s.day) == trip.began;
+        self.sessions.retain(|s| !at_home(s));
+        self
     }
 
     fn is_nothing(&self) -> bool {

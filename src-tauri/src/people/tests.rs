@@ -1314,6 +1314,48 @@ fn linking_an_unknown_project_creates_its_row() {
     assert!(link_person_project(&conn, id, "   ").is_err());
 }
 
+/// A project's page lists the people linked to it: a renamed project keeps them, and Trash hides somebody
+/// until they come back.
+#[test]
+fn a_project_lists_its_people() {
+    let (_d, conn) = store();
+    let on = |project: &str| {
+        names(
+            &list_people(
+                &conn,
+                ListFilter::Project(project.into()),
+                None,
+                ListSort::First,
+            )
+            .unwrap(),
+        )
+    };
+    let ada = person(&conn, "Ada", "Example");
+    let bea = person(&conn, "Bea", "Example");
+    person(&conn, "Nobody", "Here");
+    for (id, project) in [(bea, "Garden"), (ada, "Garden"), (ada, "Kitchen")] {
+        link_person_project(&conn, id, project).unwrap();
+    }
+    assert_eq!(on("Garden"), ["Ada Example", "Bea Example"]);
+    assert_eq!(on("Kitchen"), ["Ada Example"]);
+    assert!(
+        on("garden").is_empty(),
+        "the project's own name, as its page has it"
+    );
+
+    trash_people(&conn, &[bea], &[]).unwrap();
+    assert_eq!(on("Garden"), ["Ada Example"]);
+    restore_people(&conn, &[bea]).unwrap();
+
+    crate::projects::rename_project_satellites(&conn, "Garden", "Allotment").unwrap();
+    assert!(on("Garden").is_empty());
+    assert_eq!(on("Allotment"), ["Ada Example", "Bea Example"]);
+
+    unlink_person_project(&conn, ada, "Allotment").unwrap();
+    assert_eq!(on("Allotment"), ["Bea Example"]);
+    assert_eq!(on("Kitchen"), ["Ada Example"]);
+}
+
 // --- labels, stars, lists ---------------------------------------------------------------------------------------
 
 #[test]

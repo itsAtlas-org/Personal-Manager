@@ -14,6 +14,8 @@ export interface Stretch {
   to: string;
 }
 
+export const inside = (day: string, { from, to }: Stretch): boolean => day >= from && day < to;
+
 /** The day as a local `Date`, for its names. */
 export const dateOf = (day: string): Date => {
   const [y, m, d] = day.split("-").map(Number);
@@ -80,6 +82,9 @@ export function titleOf(span: Span, { from, to }: Stretch): string {
   });
 }
 
+/** "Sun". */
+export const weekdayName = (day: string): string => weekday(dateOf(day));
+
 /** "Sun 1 Mar", as the region writes it. The year stands above the page. */
 export const dayName = (day: string): string => inWords(dateOf(day));
 
@@ -89,6 +94,8 @@ export interface Step extends Stretch {
   short: string;
   /** In a sentence and in the table. */
   name: string;
+  /** The trip it was on, or the town away from home (away.ts). */
+  away?: string;
 }
 
 export function stepsOf(span: Span, { from, to }: Stretch): Step[] {
