@@ -3327,6 +3327,8 @@ pub fn run() {
             commands::let_server_send,
             commands::list_mail,
             commands::mail_with_person,
+            commands::people_written_to,
+            commands::add_people_written_to,
             commands::show_mail_with_people,
             commands::open_mail,
             commands::mail_page,

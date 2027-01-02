@@ -494,6 +494,7 @@
   "One of the files in that export is too large for PM to read.": "Eine der Dateien in diesem Export ist zu groß für PM.",
   "One of the guests isn't an email address.": "Einer der Gäste ist keine E-Mail-Adresse.",
   "One of the words in this rule is too long.": "Eines der Wörter in dieser Regel ist zu lang.",
+  "One of those contacts isn't there any more. Look again.": "Einer dieser Kontakte ist nicht mehr da. Sieh noch einmal nach.",
   "OneDrive can't go on with that download.": "OneDrive kann diesen Download nicht fortsetzen.",
   "OneDrive can't take an empty file from PM, so nothing was saved.": "OneDrive nimmt von PM keine leere Datei an, deshalb wurde nichts gespeichert.",
   "OneDrive delta returned no continuation token.": "OneDrive hat keine Kennung für die Fortsetzung geschickt.",

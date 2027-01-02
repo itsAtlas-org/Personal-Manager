@@ -36,14 +36,14 @@ export const isStalePreview = (err: unknown): boolean =>
 
 /** One way in that Import… offers. */
 export interface ImportSource {
-  key: "vcard" | PeopleNetwork | "snapchat" | "google" | "icloud" | "microsoft";
+  key: "vcard" | PeopleNetwork | "snapchat" | "mail" | "google" | "icloud" | "microsoft";
   label: string;
   /** A quieter second line, for a choice that leaves People. */
   hint: string | null;
-  /** "file" opens the vCard dialog (and its file picker), a network's name the window for its export;
+  /** "file" opens the vCard dialog (and its file picker), a network's name the window for its export, "mail" whom the person writes to;
    *  "settings" opens Settings at the provider's Contacts, where an account is linked: linking needs the
    *  provider's sign-in and the Copy once or Keep in sync choice, which live there and nowhere else. */
-  opens: "file" | PeopleNetwork | "snapchat" | "settings";
+  opens: "file" | PeopleNetwork | "snapchat" | "mail" | "settings";
 }
 
 /** What Import… offers. An account's choice is only there when the tab can open Settings, and it
@@ -60,6 +60,7 @@ export function importSources(state: {
     { key: "linkedin", label: say("From a LinkedIn export…"), hint: null, opens: "linkedin" },
     { key: "instagram", label: say("From an Instagram export…"), hint: null, opens: "instagram" },
     { key: "snapchat", label: say("From a Snapchat export…"), hint: null, opens: "snapchat" },
+    { key: "mail", label: say("From the mail you sent…"), hint: null, opens: "mail" },
   ];
   if (state.canOpenSettings) {
     sources.push({

@@ -299,12 +299,14 @@ describe("what Import… offers", () => {
       "linkedin",
       "instagram",
       "snapchat",
+      "mail",
     ]);
     expect(keys(importSources({ googleLinked: true, ...closed }))).toEqual([
       "vcard",
       "linkedin",
       "instagram",
       "snapchat",
+      "mail",
     ]);
     expect(
       keys(
@@ -315,7 +317,16 @@ describe("what Import… offers", () => {
           canOpenSettings: true,
         }),
       ),
-    ).toEqual(["vcard", "linkedin", "instagram", "snapchat", "google", "icloud", "microsoft"]);
+    ).toEqual([
+      "vcard",
+      "linkedin",
+      "instagram",
+      "snapchat",
+      "mail",
+      "google",
+      "icloud",
+      "microsoft",
+    ]);
   });
 
   it("words Apple's choice by whether an Apple account is linked, whatever Google's is", () => {

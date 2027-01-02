@@ -494,6 +494,7 @@
   "One of the files in that export is too large for PM to read.": "该导出文件中有一个文件过大，PM 无法读取。",
   "One of the guests isn't an email address.": "其中一位受邀者不是邮箱地址。",
   "One of the words in this rule is too long.": "此规则中有一个词过长。",
+  "One of those contacts isn't there any more. Look again.": "其中一位联系人已不存在。请重新查看。",
   "OneDrive can't go on with that download.": "OneDrive 无法继续该下载。",
   "OneDrive can't take an empty file from PM, so nothing was saved.": "OneDrive 无法接受 PM 的空文件，因此没有保存任何内容。",
   "OneDrive delta returned no continuation token.": "OneDrive 没有返回后续令牌。",

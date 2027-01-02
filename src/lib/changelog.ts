@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.528.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Save people you write to as contacts: PM looks in the mail you sent when you ask, and keeps no list.",
+    ],
+  },
+  {
     version: "3.527.0-alpha",
     date: "2027-01-01",
     highlights: ["Notes about a person can have headings, lists and highlighted words."],

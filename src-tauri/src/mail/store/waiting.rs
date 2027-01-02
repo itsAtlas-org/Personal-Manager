@@ -245,7 +245,7 @@ pub(super) fn waiting(conn: &Connection, since: &str) -> Result<Vec<Waiter>> {
 }
 
 /// The addresses mail comes to, of every account: a mail to one may be answered from another.
-fn own_addresses(conn: &Connection) -> Result<HashSet<String>> {
+pub(super) fn own_addresses(conn: &Connection) -> Result<HashSet<String>> {
     Ok(super::accounts(conn)?
         .into_iter()
         .flat_map(|a| [plain(&a.owner), plain(&a.sign_in.address)])
@@ -253,7 +253,7 @@ fn own_addresses(conn: &Connection) -> Result<HashSet<String>> {
 }
 
 /// An address without what may stand after a `+`.
-fn plain(address: &str) -> String {
+pub(super) fn plain(address: &str) -> String {
     let address = address.trim().to_lowercase();
     match address.split_once('@') {
         Some((name, at)) => format!("{}@{at}", name.split('+').next().unwrap_or(name)),
@@ -262,7 +262,7 @@ fn plain(address: &str) -> String {
 }
 
 /// An address nobody reads, or that a program writes from.
-fn is_automatic(address: &str) -> bool {
+pub(super) fn is_automatic(address: &str) -> bool {
     let name: String = address
         .split('@')
         .next()

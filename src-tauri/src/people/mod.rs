@@ -50,6 +50,7 @@ pub mod for_mods;
 pub mod for_remembering;
 pub mod for_reminders;
 pub mod from_chat;
+pub mod from_mail;
 pub mod from_network;
 pub mod from_snapchat;
 pub mod guest_matches;

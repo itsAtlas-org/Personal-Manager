@@ -2470,6 +2470,13 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   the mail's own words, and only of somebody in People. It is there beside something due soon or a meeting, never
   alone, and links to the mail. It is read each time and kept nowhere, for the vault owner's eyes, on by default, with a tick under
   Panels to switch it off. No model is asked and none is told (I-40 says what keeps it so).
+- **Whom the person writes to is worked out when they ask, and never kept** (#1725). People's Import… menu has
+  "From the mail you sent…". Opening it makes PM look (`mail/store/written_to.rs`) in the sent mail it has for the
+  addresses that aren't in People, through the same `commands/mail_people.rs`; nothing looks at any other time, in
+  the background, or to bring it up by itself. The answer is shown in that window and stored nowhere: no table, no
+  count, no note of who was shown or left unticked. Nobody is ticked for the person, and only who they tick becomes
+  a contact (`people/from_mail.rs`). Google's "Other contacts" isn't asked for. No model, mod or connected app gets
+  any of it.
 - **A booking goes to a mod only when the person ticks it, and only what was booked** (`mail/bookings.rs`,
   `mail/looking.rs`, `commands/mail_bookings.rs`). One of PM's own mods can have PM open its list of flights,
   trains and stays (`ui.pickBookings`). PM looks in the mail only when the person presses the button for it in

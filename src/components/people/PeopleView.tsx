@@ -135,6 +135,7 @@ import { ExportPeopleDialog } from "./ExportPeopleDialog";
 import { ImportVcardDialog } from "./ImportVcardDialog";
 import { NetworkDialog } from "../imports/NetworkDialog";
 import { SnapchatDialog } from "./SnapchatDialog";
+import { WrittenToDialog } from "./WrittenToDialog";
 import { LabelChipName } from "./LabelChipName";
 import { focusLabelRow, labelsDrawnAfter } from "./labelFocus";
 import { LabelNameDialog, LabelPicker } from "./LabelPicker";
@@ -313,6 +314,7 @@ export function PeopleView({
   // it covers, fixed when it opens so a list that moves underneath can't change what it writes).
   const [importing, setImporting] = useState(false);
   const [fromExport, setFromExport] = useState<PeopleNetwork | "snapchat" | null>(null);
+  const [writtenTo, setWrittenTo] = useState(false);
   const importButton = useRef<HTMLButtonElement>(null);
   const [exporting, setExporting] = useState<ExportChoice[] | null>(null);
   // Whether Google and Microsoft sign-in are set up: the reads started as Import… opens (`readSetUp`).
@@ -400,6 +402,11 @@ export function PeopleView({
       // focus back to whatever held it when it opened.
       importButton.current?.focus();
       setImporting(true);
+      return;
+    }
+    if (source.opens === "mail") {
+      importButton.current?.focus();
+      setWrittenTo(true);
       return;
     }
     if (source.opens !== "settings") {
@@ -1814,6 +1821,19 @@ export function PeopleView({
       {fromExport === "snapchat" && <SnapchatDialog {...exportProps} />}
       {(fromExport === "linkedin" || fromExport === "instagram") && (
         <NetworkDialog network={fromExport} {...exportProps} />
+      )}
+      {writtenTo && (
+        <WrittenToDialog
+          sendsTo={CONTACT_PROVIDERS.filter((p) => sendingAddresses(contacts, p).length > 0)}
+          onLink={
+            onOpenContactsSettings && (() => onOpenContactsSettings(CONNECTOR_ANCHORS.googleMail))
+          }
+          onClose={() => setWrittenTo(false)}
+          onReview={() => {
+            dupes.reload();
+            setDupesOpen(true);
+          }}
+        />
       )}
       {exporting && <ExportPeopleDialog choices={exporting} onClose={() => setExporting(null)} />}
       {logging && (

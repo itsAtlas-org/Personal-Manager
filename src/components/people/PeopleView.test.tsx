@@ -1196,6 +1196,7 @@ describe("Import…", () => {
       "From a LinkedIn export…",
       "From an Instagram export…",
       "From a Snapchat export…",
+      "From the mail you sent…",
     ]);
     // Nothing to ask Google about without a way to Settings.
     expect(ipc.driveStatus).not.toHaveBeenCalled();
@@ -1222,6 +1223,7 @@ describe("Import…", () => {
       "From a LinkedIn export…",
       "From an Instagram export…",
       "From a Snapchat export…",
+      "From the mail you sent…",
       "Link Google Contacts… Opens Settings",
       "Link Apple Contacts… Opens Settings",
       "Link Outlook Contacts… Opens Settings",
@@ -1293,6 +1295,7 @@ describe("Import…", () => {
       "From a LinkedIn export…",
       "From an Instagram export…",
       "From a Snapchat export…",
+      "From the mail you sent…",
       "Google Contacts settings… Opens Settings",
       "Link Apple Contacts… Opens Settings",
       "Link Outlook Contacts… Opens Settings",

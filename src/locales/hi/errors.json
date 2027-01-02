@@ -494,6 +494,7 @@
   "One of the files in that export is too large for PM to read.": "उस एक्सपोर्ट की एक फ़ाइल PM के पढ़ने के लिए बहुत बड़ी है।",
   "One of the guests isn't an email address.": "मेहमानों में से एक ईमेल पता नहीं है।",
   "One of the words in this rule is too long.": "इस नियम का एक शब्द बहुत लंबा है।",
+  "One of those contacts isn't there any more. Look again.": "इनमें से एक संपर्क अब मौजूद नहीं है। फिर से देखें।",
   "OneDrive can't go on with that download.": "OneDrive यह डाउनलोड आगे जारी नहीं रख सकता।",
   "OneDrive can't take an empty file from PM, so nothing was saved.": "OneDrive PM से ख़ाली फ़ाइल नहीं ले सकता, इसलिए कुछ नहीं सहेजा गया।",
   "OneDrive delta returned no continuation token.": "OneDrive ने आगे जारी रखने का टोकन नहीं लौटाया।",

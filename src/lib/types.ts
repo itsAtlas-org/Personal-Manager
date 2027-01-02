@@ -3067,6 +3067,30 @@ export interface MailWithPerson {
   next: MailAfter | null;
 }
 
+/** Mirrors `WrittenTo` in src-tauri/src/commands/mail_people.rs: whom the person writes to and doesn't have in
+ *  People. PM keeps none of it. */
+export interface WrittenTo {
+  /** There is a mailbox to look in. */
+  linked: boolean;
+  people: {
+    /** Nothing where no mail had one. */
+    name: string;
+    address: string;
+    /** How many they sent, and when the last one went. */
+    mails: number;
+    last: string;
+    known:
+      { is: "same_name"; who: { id: number; name: string } } | { is: "unsure" } | { is: "new" };
+  }[];
+}
+
+/** Somebody ticked, and the contact they are, or null for a new one. */
+export interface WrittenToPick {
+  name: string;
+  address: string;
+  onto: number | null;
+}
+
 /** A mail in a list. All of its words are its sender's: shown as text, never as markup. */
 export interface MailRow {
   id: number;

@@ -107,6 +107,8 @@ import type {
   NotionStatus,
   OpenedMail,
   OwnRecord,
+  WrittenTo,
+  WrittenToPick,
   FoundPlace,
   OwnPlace,
   OwnPlaceKind,
@@ -2904,6 +2906,13 @@ export const mailWithPerson = (person: number, after: MailAfter | null) =>
 /** Show mail on people's pages, or not: one switch for all of them. */
 export const showMailWithPeople = (shown: boolean) =>
   invoke<void>("show_mail_with_people", { shown });
+
+/** Whom the person writes to and doesn't have in People, looked up in the mail PM has. Nothing is kept of it. */
+export const peopleWrittenTo = () => invoke<WrittenTo>("people_written_to");
+
+/** Save these as contacts, or their address with the contact they are: all of them or none. */
+export const addPeopleWrittenTo = (picks: WrittenToPick[]) =>
+  invoke<PeopleImportResult>("add_people_written_to", { picks });
 
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");
