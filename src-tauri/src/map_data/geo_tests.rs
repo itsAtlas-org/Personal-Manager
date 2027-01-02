@@ -618,3 +618,51 @@ fn a_file_that_is_no_list_answers_nothing() {
         assert_eq!(std::fs::read(&path).unwrap(), bytes, "and it is left alone");
     }
 }
+
+/// What a photo taken there would say.
+fn near(map: &MapData<ScriptedHops>, lat: f64, lon: f64) -> String {
+    match map.with_lists(|lists| lists.towns_at(lat, lon)) {
+        TownsAt::Near(towns) => towns,
+        TownsAt::Nowhere => "nowhere".into(),
+        TownsAt::Unknown => "no list".into(),
+    }
+}
+
+#[tokio::test]
+async fn a_position_is_by_the_town_it_is_in() {
+    let (_dir, map) = with(&[lists::TOWNS]).await;
+    assert_eq!(near(&map, 48.86, 2.34), "Paris, France");
+    // A small one that Paris reaches as far as: whoever looks for either finds it.
+    assert_eq!(near(&map, 48.945, 2.351), "Saint-Denis and Paris, France");
+    // Among the houses of no town, the nearest. At sea and in the middle of nowhere, none.
+    assert_eq!(near(&map, 48.55, 12.95), "Seekreis, Germany");
+    assert_eq!(near(&map, 56.5, 3.2), "nowhere");
+    assert_eq!(near(&map, -89.9, 179.9), "nowhere");
+    // A name as it is written, and which of many a town in the United States is.
+    assert_eq!(near(&map, -23.5, -46.6), "São Paulo, Brazil");
+    assert_eq!(
+        near(&map, 40.7, -74.0),
+        "New York, NY, United States of America"
+    );
+    // No position at all.
+    assert_eq!(near(&map, 91.0, 0.0), "nowhere");
+    assert_eq!(near(&map, f64::NAN, 0.0), "nowhere");
+}
+
+#[tokio::test]
+async fn a_position_has_no_town_without_a_list_that_names_them() {
+    let (dir, map) = with(&["DE"]).await;
+    assert_eq!(near(&map, 48.86, 2.34), "no list");
+    map.fetch_list(lists::TOWNS).await.unwrap();
+    assert!(map.named_towns().is_some() && !map.lists_to_get().contains(&lists::TOWNS));
+    // As an older PM wrote it: addresses are still placed by it, and the person can get the new one.
+    let old = Connection::open(lists::path_of(dir.path(), lists::TOWNS)).unwrap();
+    old.execute_batch("ALTER TABLE towns DROP COLUMN called; PRAGMA user_version = 1;")
+        .unwrap();
+    drop(old);
+    assert_eq!(near(&map, 48.86, 2.34), "no list");
+    assert_eq!(at(&map, &town("FR", &["Paris"])), Ok((48.9, 2.4, TOWN)));
+    assert!(map.named_towns().is_none() && map.lists_to_get().contains(&lists::TOWNS));
+    map.fetch_list(lists::TOWNS).await.unwrap();
+    assert_eq!(near(&map, 48.86, 2.34), "Paris, France");
+}

@@ -22,6 +22,8 @@ import { tableNodes } from "prosemirror-tables";
 
 import { sideTags, tagsFor, type Side, type TextTagName } from "../markdownTags";
 import { highlightVars, textColourVars } from "../textColour";
+import { documentLinkName } from "../documentLinks";
+import { say } from "../../kit/lib/words";
 import { canOpenLink } from "./links";
 
 /** What a block is in the file it came from: a Word file or a Google Doc being edited where it lives
@@ -300,6 +302,19 @@ export const docSchema = new Schema({
           : ["br"];
       },
     },
+    // A picture of PM's own (picture.ts). The view draws it, and fetches it from the vault.
+    picture: {
+      group: "inline",
+      inline: true,
+      draggable: true,
+      attrs: { name: {}, alt: { default: "" }, width: { default: null } },
+      leafText: (n) => (n.attrs.alt as string) || say("Picture"),
+      toDOM: (n) => [
+        "span",
+        { class: "pm-doc-picture", "data-picture": n.attrs.name as string },
+        (n.attrs.alt as string) || say("Picture"),
+      ],
+    },
     // Something in a connected file that PM keeps and can't edit: a picture, a note's number, a table in a
     // table. It can be deleted, and moved where the file allows it.
     kept: {
@@ -373,7 +388,7 @@ export const docSchema = new Schema({
       // Never a real link: a click in the editor must not navigate. The editor opens web addresses
       // itself, on Ctrl or Cmd and a click; one PM would not open is drawn as plain text.
       toDOM: (m) =>
-        canOpenLink(m.attrs.href as string)
+        canOpenLink(m.attrs.href as string) || documentLinkName(m.attrs.href as string) !== null
           ? ["span", { class: "pm-doc-link", "data-href": m.attrs.href, title: m.attrs.href }, 0]
           : ["span", { title: m.attrs.href }, 0],
     },

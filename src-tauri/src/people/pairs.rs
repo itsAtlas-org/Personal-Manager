@@ -46,9 +46,14 @@ impl Pairs {
         }
     }
 
-    fn by_link(self, links: &[i64]) -> BTreeMap<i64, String> {
+    fn by_link(self, links: &[Link]) -> BTreeMap<i64, String> {
         match self {
-            Pairs::Every(key) => links.iter().map(|&link| (link, key.clone())).collect(),
+            // Written before a file's card had keys: never about one.
+            Pairs::Every(key) => links
+                .iter()
+                .filter(|link| !link.file)
+                .map(|link| (link.id, key.clone()))
+                .collect(),
             Pairs::ByLink(keys) => keys,
         }
     }
@@ -80,14 +85,24 @@ fn rows_of(conn: &Connection, person_id: i64) -> Result<Vec<Row>> {
     Ok(rows)
 }
 
-/// The person's links that agree on anything: not a file's card, and not a tombstone.
-fn links_of(conn: &Connection, person_id: i64) -> Result<Vec<i64>> {
+/// A link of the person's, and whether it is a contact file's card.
+struct Link {
+    id: i64,
+    file: bool,
+}
+
+/// The person's links that agree on anything: a provider's contact, or the card of a file brought in
+/// (`contacts_sync::from_file`). Not a tombstone.
+fn links_of(conn: &Connection, person_id: i64) -> Result<Vec<Link>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT id FROM person_sources WHERE person_id = ?1 AND provider <> ?2 AND state <> ?3",
+        "SELECT id, provider = ?2 FROM person_sources WHERE person_id = ?1 AND state <> ?3",
     )?;
     let links = stmt
         .query_map(params![person_id, PROVIDER_VCARD, STATE_IGNORED], |r| {
-            r.get(0)
+            Ok(Link {
+                id: r.get(0)?,
+                file: r.get(1)?,
+            })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(links)
@@ -122,7 +137,7 @@ pub fn agree(tx: &Connection, person_id: i64, link: i64, keep: &[i64]) -> Result
             continue;
         }
         let mut keys = Pairs::read(row.stored.clone()).by_link(&links);
-        keys.retain(|id, _| links.contains(id));
+        keys.retain(|id, _| links.iter().any(|link| link.id == *id));
         if !keep.contains(&row.id) {
             keys.insert(link, row.own.clone());
         }
@@ -202,8 +217,8 @@ fn set_all(
 /// `dropped` was.
 pub fn hand_over(tx: &Connection, from: i64, dropped: i64, into: i64, kept: i64) -> Result<()> {
     for link in links_of(tx, from)? {
-        if let Some(key) = keys_of(tx, from, link)?.get(&dropped) {
-            set(tx, into, kept, link, Some(key))?;
+        if let Some(key) = keys_of(tx, from, link.id)?.get(&dropped) {
+            set(tx, into, kept, link.id, Some(key))?;
         }
     }
     Ok(())

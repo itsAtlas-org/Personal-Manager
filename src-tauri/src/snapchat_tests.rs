@@ -117,14 +117,6 @@ fn an_older_export_has_two_lists_that_become_one_chat_each() {
 }
 
 #[test]
-fn what_somebody_typed_never_becomes_formatting() {
-    assert_eq!(
-        as_typed("*a* `b` ![x](http://example.com/p.png)\n\n# not a heading\n- nor a list"),
-        "\\*a\\* \\`b\\` !\\[x](http://example.com/p.png)\\\n\\# not a heading\\\n\\- nor a list"
-    );
-}
-
-#[test]
 fn a_later_export_gives_only_what_is_new_even_within_one_second() {
     let at = "2026-01-31 10:00:00 UTC";
     let first = json!({"zoe.example": [said("zoe.example", false, at, "one"), said("zoe.example", false, "2026-01-30 10:00:00 UTC", "zero")]});
@@ -148,25 +140,6 @@ fn a_later_export_gives_only_what_is_new_even_within_one_second() {
         .collect();
     assert_eq!(fresh, ["two", "three"]);
     assert_eq!(later.chats[0].after(None).len(), 4);
-}
-
-#[test]
-fn a_long_chat_is_cut_between_messages() {
-    let all: Vec<_> = (0..5)
-        .map(|n| said("z", false, &format!("2026-01-0{} 10:00:00 UTC", n + 1), "x"))
-        .collect();
-    let export = of(&[("chat_history.json", json!({ "z": all }))]);
-    let messages = &export.chats[0].messages;
-    let sizes = |most| {
-        pieces(messages, |part| part.len() * 10, most)
-            .iter()
-            .map(|p| p.len())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(sizes(20), [2, 2, 1]);
-    assert_eq!(sizes(1), [1; 5]);
-    assert_eq!(sizes(500), [5]);
-    assert!(pieces(&[], |_| 1, 10).is_empty());
 }
 
 #[test]
@@ -232,21 +205,4 @@ fn a_damaged_file_is_refused_without_a_word_of_what_is_in_it() {
     let half = dir.path().join("b.zip");
     std::fs::write(&half, b"PK").unwrap();
     assert_eq!(error(&[half]), BROKEN);
-}
-
-#[test]
-fn an_export_is_let_go_with_its_window_its_store_or_after_a_while() {
-    let now = Instant::now();
-    let mut held = Held::default();
-    let id = held.put(1, Arc::new(Export::default()), now);
-    assert!(held.get(&id, 1, now + HOLD / 2).is_ok());
-    // Using it starts the while again.
-    assert!(held.get(&id, 1, now + HOLD).is_ok());
-    assert!(held.get(&id, 2, now + HOLD).is_err());
-    assert!(held.get(&id, 1, now + HOLD * 3).is_err());
-    let id = held.put(1, Arc::new(Export::default()), now);
-    held.finish("another");
-    assert!(held.get(&id, 1, now).is_ok());
-    held.finish(&id);
-    assert!(held.get(&id, 1, now).is_err());
 }

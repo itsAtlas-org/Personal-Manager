@@ -146,7 +146,7 @@ function TheModel({ voice, onVoice }: { voice: VoiceStatus; onVoice: Props["onVo
             </p>
             <p>
               {say(
-                "Once the meeting is over, {name} by {maker} hears when another voice speaks, for up to 8 voices. It runs on this computer and doesn’t know whose voice it is: you say that. PM keeps nothing of a voice, and a new meeting begins at Speaker 1 again.",
+                "Once the meeting is over, {name} by {maker} hears when another voice speaks, for up to 8 voices. It runs on this computer and doesn’t know whose voice it is: you say that. PM keeps nothing of these voices, and a new meeting begins at Speaker 1 again.",
                 { name: model.name, maker: model.maker },
               )}
             </p>

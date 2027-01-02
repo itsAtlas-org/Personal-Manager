@@ -76,8 +76,9 @@ export function speechProblems(list) {
   const problems = [];
   const models = [...(list.models ?? [])];
   if (models.length === 0) problems.push(`${SPEECH_FILE}: lists no model`);
-  // The one that tells a meeting's voices apart, and those that read aloud, are fetched the same way.
-  if (list.speakers) models.push(list.speakers);
+  // The one that tells a meeting's voices apart, the one that knows the user's own, and those that read aloud
+  // are fetched the same way.
+  models.push(...[list.speakers, list.own_voice].filter(Boolean));
   models.push(...(list.voices ?? []));
   const seen = new Set();
   for (const m of models) {

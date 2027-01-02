@@ -26,6 +26,8 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   MapAnswerError,
+  OFFER_PERMISSION,
+  OWN_PLACES_PERMISSION,
   PLACES_PERMISSION,
   PLACES_PER_PAGE,
   SHARE_PERMISSION,
@@ -35,6 +37,7 @@ import {
   readLayers,
   readMapStatus,
   readMapTile,
+  readOwnPlaces,
   readPlacesPage,
   readShowPlace,
   type MapHostEvent,
@@ -69,6 +72,8 @@ const PERMISSIONS: readonly MapPermission[] = [
   PLACES_PERMISSION,
   SHARE_PERMISSION,
   LAYERS_PERMISSION,
+  OWN_PLACES_PERMISSION,
+  OFFER_PERMISSION,
 ];
 const READERS: Record<string, (value: unknown) => unknown> = {
   [MAP_CALL.status]: readMapStatus,
@@ -77,12 +82,15 @@ const READERS: Record<string, (value: unknown) => unknown> = {
   [MAP_CALL.placesDone]: done,
   [MAP_CALL.layers]: (value) => ({ layers: readLayers(value) }),
   [MAP_CALL.layersDone]: done,
+  [MAP_CALL.ownPlaces]: (value) => ({ places: readOwnPlaces(value) }),
+  [MAP_CALL.ownPlacesDone]: done,
   [MAP_CALL.setLayer]: (value) => {
     expect(value).toEqual({ count: expect.any(Number) });
     return value;
   },
   [MAP_CALL.openMapData]: opened,
   [MAP_CALL.openPerson]: opened,
+  [MAP_CALL.offerPlaces]: opened,
 };
 
 describe("the map contract's examples", () => {
@@ -168,6 +176,7 @@ describe("the map contract's examples", () => {
       const change = () => {
         if (name === MAP_EVENT.mapChanged) pm.setStreaming(true);
         else if (name === MAP_EVENT.showPlace) pm.showPlace(payload as PlaceKey);
+        else if (name === MAP_EVENT.ownPlacesChanged) pm.setOwnPlaces([]);
         else pm.setPlaces([]);
       };
       change();

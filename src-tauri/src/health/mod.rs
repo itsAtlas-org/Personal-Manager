@@ -9,17 +9,22 @@
 //! - [`together`]: the same walk from a watch, a phone and Strava, shown once. Pure.
 //! - [`google`]: Google Health's client and its pass, only through Google's API. It reads.
 //! - [`files`]: the exports somebody downloaded from Strava, Whoop and Google, read on this computer.
+//! - [`moods`]: what somebody logged about how they felt, from the export of their app for it.
+//! - [`diary`]: the same, entered in PM, and what can be picked for a day.
 //! - [`kept`]: those files themselves, when the person wants PM to keep them.
 //! - [`reading`]: when a pass runs, and what PM remembers of an account between two.
 //!
 //! **What it never does** (INVARIANTS.md I-51). It writes nothing to any service. It keeps no route and no
-//! place, no heart trace, nothing about a cycle and no symptom: there is no field for them. Figures of two
+//! place, no heart trace, nothing about a cycle and no symptom: there is no field for them. Only a mood has a
+//! note, the person's own. Figures of two
 //! sources are never added up. No figure reaches an error or a log.
 
 pub mod by_month;
+pub mod diary;
 pub mod files;
 pub mod google;
 pub mod kept;
+pub mod moods;
 pub mod reading;
 pub mod store;
 pub mod together;
@@ -427,17 +432,20 @@ mod tests {
         }
     }
 
-    /// No connected app reads health data. One file of the mod API does, for a mod of Atlas's own, and one of the
-    /// assistant, for a question in Focus (I-51). Their tests may plant some.
+    /// No connected app reads health data. One file of the mod API does, for a mod of Atlas's own, and two of the
+    /// assistant, for a question in Focus: one the figures, one the moods (I-51). Their tests may plant some.
     #[test]
-    fn of_all_that_a_model_or_an_app_reads_from_two_files_know_health() {
+    fn of_all_that_a_model_or_an_app_reads_from_three_files_know_health() {
         const CALL: &str = "mods/api/health_calls.rs";
         const FOUND: &str = "assistant/health_found.rs";
-        const MAY: [&str; 5] = [
+        const MOODS: &str = "assistant/mood_found.rs";
+        const MAY: [&str; 7] = [
             CALL,
             "mods/api/health_tests.rs",
             FOUND,
             "assistant/health_found_tests.rs",
+            MOODS,
+            "assistant/mood_found_tests.rs",
             // The names of all of PM's tables, and who reads each. It reads none.
             "assistant/sources_tests.rs",
         ];
@@ -467,6 +475,9 @@ mod tests {
             "http",
             "store::take",
             "store::forget",
+            "moods::take_in",
+            "moods::names",
+            "diary::",
             "SELECT",
         ] {
             assert!(!read(CALL).contains(word), "the call for mods has {word}");
@@ -477,11 +488,28 @@ mod tests {
             "http",
             "store::take",
             "store::forget",
+            "moods",
             "SELECT",
         ] {
             assert!(
                 !read(FOUND).contains(word),
                 "the assistant's reader has {word}"
+            );
+        }
+        for word in [
+            "llm",
+            "reqwest",
+            "http",
+            "store::",
+            "moods::take_in",
+            "diary::",
+            ".note",
+            ".title",
+            "SELECT",
+        ] {
+            assert!(
+                !read(MOODS).contains(word),
+                "the assistant's reader of moods has {word}"
             );
         }
         for file in files
@@ -494,6 +522,11 @@ mod tests {
                 "health_days",
                 "health_records",
                 "health_sources",
+                "mood_entries",
+                "mood_names",
+                "mood_groups",
+                "mood_activities",
+                "mood_words",
             ] {
                 assert!(!text.contains(word), "{} has {word}", file.display());
             }

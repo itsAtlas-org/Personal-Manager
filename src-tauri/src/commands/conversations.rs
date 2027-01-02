@@ -1550,10 +1550,16 @@ async fn ground_turn(
     }
 }
 
+/// The line between a weak and a good match, with the confidence gate switched off too.
+pub(super) fn gate_line(conn: &Connection) -> f32 {
+    db::retrieval_confidence_threshold(conn)
+        .unwrap_or_else(|| db::default_confidence_threshold(conn))
+}
+
 /// Whether a search of the person's files found something worth asking them for. The confidence gate's
-/// own line, which holds here with the gate switched off too. Without a score there is no telling.
-fn worth_asking(found: &FilesFound, threshold: Option<f32>) -> bool {
-    let threshold = threshold.unwrap_or(db::DEFAULT_CONFIDENCE_THRESHOLD);
+/// own line ([`gate_line`]), which holds here with the gate switched off too. Without a score there is no
+/// telling.
+fn worth_asking(found: &FilesFound, threshold: f32) -> bool {
     !found.chunks.is_empty() && found.top_score.is_some_and(|score| score >= threshold)
 }
 
@@ -1809,7 +1815,7 @@ pub(super) async fn send(
         ))
         .await
         .without_chats(&turn.told_of_mail);
-        let threshold = db::retrieval_confidence_threshold(&*state.conn()?);
+        let threshold = gate_line(&*state.conn()?);
         if worth_asking(&found, threshold) {
             asks.push(Area::Files);
         }
@@ -1935,7 +1941,7 @@ pub(super) async fn send(
     }
 
     // Confidence gate (card #402): when the best retrieved file scored below the active threshold —
-    // ON by default at db::DEFAULT_CONFIDENCE_THRESHOLD, tunable/disable-able in Developer mode — swap
+    // ON by default (db::default_confidence_threshold), tunable/disable-able in Developer mode — swap
     // in the low-confidence grounding instruction so PM hedges ("I don't have that in your files")
     // instead of grounding on a weak/irrelevant match. A score only fires when reranking actually
     // produced one (the gate can't judge an ungrounded turn). Small talk sends no files at all
@@ -2808,30 +2814,13 @@ impl FilesFound {
 
     /// What the assistant is shown of it: a good match, or whatever there is where the question asked after
     /// the files themselves.
-    pub(super) fn worth_showing(
-        self,
-        threshold: Option<f32>,
-        asked_for: bool,
-    ) -> Vec<RetrievedChunk> {
+    pub(super) fn worth_showing(self, threshold: f32, asked_for: bool) -> Vec<RetrievedChunk> {
         if asked_for || worth_asking(&self, threshold) {
             self.chunks
         } else {
             Vec::new()
         }
     }
-}
-
-/// What `join` adds goes among the passages of the last search, the one that says most. Without it they
-/// all stay as they are.
-fn join_last<P: Default>(
-    pools: &mut Vec<P>,
-    join: Option<impl FnOnce(P) -> Result<P>>,
-) -> Result<()> {
-    if let Some(join) = join {
-        let pool = pools.pop().unwrap_or_default();
-        pools.push(join(pool)?);
-    }
-    Ok(())
 }
 
 /// Retrieve grounding chunks for a chat query — best-effort. Returns an empty
@@ -2906,58 +2895,25 @@ pub(crate) async fn retrieve_grounding(
         // settled decision (a boost waits on #566's feedback corpus to calibrate it).
         let query = crate::tags::strip_mentions(&query, &pinned_tags);
         let searches = retrieval::searches_for(&query, before.as_ref(), exclude_chat);
-        let texts: Vec<String> = searches.iter().map(|s| s.text.clone()).collect();
-        let embeddings = gateway.embed_query(&texts)?;
-        if embeddings.len() != searches.len() {
-            return Ok(FilesFound::default());
-        }
-
-        // Fuse under the lock, then drop it before reranking — the cross-encoder is a sidecar
-        // call that can block on a model download. `rerank_and_select` reranks the whole pool then
-        // truncates to the top-k grounding set; reranking off (toggle) falls back to fused order.
-        let pools = {
-            let conn = state.conn()?;
-            searches
-                .iter()
-                .zip(&embeddings)
-                .map(|(search, embedding)| {
-                    let q = retrieval::RetrieveQuery {
-                        text: &search.text,
-                        embedding,
-                        k,
-                        filters: retrieval::Filters {
-                            project: project.clone(),
-                            pinned_tags: pinned_tags.clone(),
-                            exclude_chat: search.exclude_chat,
-                            echoes_of: search.echoes_of.clone(),
-                            ..Default::default()
-                        },
-                        strategy: retrieval::Strategy::HybridRrf,
-                    };
-                    retrieval::retrieve_fused(&conn, &q)
-                })
-                .collect::<Result<Vec<_>>>()?
-        };
         // A connected file has only a summary here; the best of them are read for this answer.
-        let mut pools = match connected {
-            Connected::Read => {
-                crate::connector_text::read_into(&app, &state, &gateway, &searches, pools, k)?
-            }
-            Connected::NotRead => pools,
-        };
+        let read = (connected == Connected::Read).then_some(|id, pages| {
+            let app = app.clone();
+            async move { crate::commands::live_text_of(&app, id, pages).await }
+        });
         let join = looking.zip(searches.last()).map(|(looking, search)| {
             |pool| looking.join(|| state.conn(), &gateway, &search.text, pool, k)
         });
-        join_last(&mut pools, join)?;
-        let reranker = rerank_on.then_some(&gateway as &dyn retrieval::Reranker);
-        // Keep the TOP rerank score (over the whole pool) alongside the selected chunks — the
-        // confidence-gate signal.
-        let found = searches
-            .iter()
-            .zip(pools)
-            .map(|(search, pool)| retrieval::rerank_and_select(reranker, &search.text, pool, k))
-            .collect::<Result<Vec<_>>>()?;
-        let (chunks, top_score) = retrieval::select_together(found, k);
+        let look = crate::file_search::Look {
+            searches: &searches,
+            project,
+            pinned_tags,
+            k,
+            rerank: rerank_on,
+        };
+        let Some(judged) = look.search(&state, &gateway, read, join)? else {
+            return Ok(FilesFound::default());
+        };
+        let (chunks, top_score) = judged.choose(k);
         Ok(FilesFound {
             chunks,
             top_score,
@@ -3107,19 +3063,6 @@ mod tests {
             token: None,
             waited_for: false,
         }
-    }
-
-    #[test]
-    fn a_live_search_joins_the_last_search_and_without_one_every_passage_stays() {
-        let add = |mut pool: Vec<u8>| {
-            pool.push(9);
-            Ok(pool)
-        };
-        let mut pools = vec![vec![1], vec![2, 3]];
-        join_last(&mut pools, false.then_some(add)).unwrap();
-        assert_eq!(pools, [vec![1], vec![2, 3]]);
-        join_last(&mut pools, Some(add)).unwrap();
-        assert_eq!(pools, [vec![1], vec![2, 3, 9]]);
     }
 
     /// What the card is told failed: a typed cloud failure carries its own class, billing, provider
@@ -4991,11 +4934,10 @@ mod tests {
             top_score,
             searched: true,
         };
-        assert!(worth_asking(&found(Some(-2.0)), Some(-8.5)));
-        assert!(!worth_asking(&found(Some(-11.0)), Some(-8.5)));
-        assert!(!worth_asking(&found(Some(-11.0)), None));
-        assert!(!worth_asking(&found(None), Some(-8.5)));
-        assert!(!worth_asking(&FilesFound::default(), Some(-8.5)));
+        assert!(worth_asking(&found(Some(-2.0)), -8.5));
+        assert!(!worth_asking(&found(Some(-11.0)), -8.5));
+        assert!(!worth_asking(&found(None), -8.5));
+        assert!(!worth_asking(&FilesFound::default(), -8.5));
     }
 
     /// On a small local model the files would take all the room.

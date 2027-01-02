@@ -56,6 +56,8 @@ pub enum Kind {
     Mail,
     /// Steps, sleep and workouts, for a question in the Focus box alone ([`super::health_found`]).
     Health,
+    /// Moods from an app that logs them, for a question in the Focus box alone ([`super::mood_found`]).
+    Mood,
     /// What PM says about itself, for a question about PM (#1478). None of the next four is in the daily
     /// bundle, and no chat sees them.
     Guide,
@@ -106,6 +108,7 @@ impl Kind {
             Kind::Preferences => "How the user likes things",
             Kind::Mail => "Mail",
             Kind::Health => "Health figures",
+            Kind::Mood => "Moods",
             Kind::Guide => "How PM works",
             Kind::Here => "On this computer",
             Kind::Public => "PM's public list",
@@ -117,7 +120,12 @@ impl Kind {
     /// the others ([`share_out`]).
     fn weight(self) -> i64 {
         match self {
-            Kind::Calendar | Kind::Tasks | Kind::Notes | Kind::Passages | Kind::Health => 18,
+            Kind::Calendar
+            | Kind::Tasks
+            | Kind::Notes
+            | Kind::Passages
+            | Kind::Health
+            | Kind::Mood => 18,
             Kind::People | Kind::Mail => 12,
             Kind::Projects | Kind::Plan | Kind::Watched => 10,
             Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents | Kind::Work => 8,
@@ -135,7 +143,7 @@ impl Kind {
         match self {
             Kind::Passages => 2_400,
             Kind::People | Kind::Mail => 1_200,
-            Kind::Chats | Kind::Documents | Kind::Watched | Kind::Health => 600,
+            Kind::Chats | Kind::Documents | Kind::Watched | Kind::Health | Kind::Mood => 600,
             Kind::Guide => 1_000,
             Kind::Pinboard => 400,
             Kind::Mods => 200,

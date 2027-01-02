@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "PM",
-  "version": "3.468.0-alpha",
+  "version": "3.529.0-alpha",
   "identifier": "org.itsatlas.pm",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -45,9 +45,13 @@
     },
     "resources": {
       "../LICENCE.txt": "LICENCE.txt",
+      "../sidecar/pm_describe.py": "sidecar/pm_describe.py",
+      "../sidecar/pm_ocr.py": "sidecar/pm_ocr.py",
+      "../sidecar/pm_page.py": "sidecar/pm_page.py",
       "../sidecar/pm_sidecar.py": "sidecar/pm_sidecar.py",
       "../sidecar/pm_edit.py": "sidecar/pm_edit.py",
       "../sidecar/pm_edit_google.py": "sidecar/pm_edit_google.py",
+      "../sidecar/pm_edit_holds.py": "sidecar/pm_edit_holds.py",
       "../sidecar/pm_edit_word.py": "sidecar/pm_edit_word.py",
       "../sidecar/pm_speakers.py": "sidecar/pm_speakers.py",
       "../sidecar/pm_view.py": "sidecar/pm_view.py",
@@ -63,7 +67,15 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "pm.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "pm.desktop"
+      }
+    }
   },
   "plugins": {
     "updater": {
@@ -73,6 +85,11 @@
       ],
       "windows": {
         "installMode": "passive"
+      }
+    },
+    "deep-link": {
+      "desktop": {
+        "schemes": ["atlas-pm"]
       }
     }
   }

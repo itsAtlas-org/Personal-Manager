@@ -116,6 +116,28 @@ impl ReadWire for GraphWire {
     }
 }
 
+impl super::photos::PictureWire for GraphWire {
+    async fn picture(&self, url: &str) -> std::result::Result<(u16, Vec<u8>), WireError> {
+        microsoft::authorized_read_picture(
+            &self.token_key,
+            url,
+            &[STEADY_IDS],
+            crate::people::photos::MAX_BYTES,
+        )
+        .await
+        .map_err(|e| match e {
+            Error::Reauth(_) => WireError::SignedOut,
+            Error::Http(_) => WireError::Offline,
+            _ => WireError::Failed,
+        })
+    }
+}
+
+/// Where the photo of contact `id` is.
+pub(super) fn photo_address(id: &str) -> String {
+    address(&["contacts", id, "photo", "$value"], &[])
+}
+
 fn stop_of(e: WireError) -> Stop {
     match e {
         WireError::Offline | WireError::Lost => Stop::Offline,
@@ -156,7 +178,9 @@ fn address(steps: &[&str], query: &[(&str, &str)]) -> String {
         .expect("the Graph address has a path")
         .push("me")
         .extend(steps);
-    url.query_pairs_mut().extend_pairs(query);
+    if !query.is_empty() {
+        url.query_pairs_mut().extend_pairs(query);
+    }
     url.into()
 }
 

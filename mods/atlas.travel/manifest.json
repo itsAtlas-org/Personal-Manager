@@ -2,10 +2,10 @@
   "id": "atlas.travel",
   "name": "Travel",
   "description": "Your trips with their flights, places, diary, costs and booking references, a map and a passport of where you have been, also from your calendar, mail, Google Photos, Timeline and Snapchat.",
-  "version": "1.15.1",
+  "version": "1.17.0",
   "apiVersion": {
-    "min": "1.19",
-    "target": "1.19"
+    "min": "1.26",
+    "target": "1.26"
   },
   "publisher": {
     "tier": "first",
@@ -27,6 +27,14 @@
     {
       "id": "map.share",
       "why": "Lets World Map draw your flights and the places you've been, when you turn that on there."
+    },
+    {
+      "id": "trips.share",
+      "why": "Lets Health show your trips beside your steps and sleep, when you turn that on there. It gets the days and the towns, never an exact place."
+    },
+    {
+      "id": "places.offer",
+      "why": "Opens PM's list of the places where you often were when you press the button for it. PM keeps the ones you tick, and Travel isn't told which."
     },
     {
       "id": "bookings.pick",
@@ -95,12 +103,12 @@
       {
         "id": "travel-google",
         "title": "Google Photos, Timeline and Snapchat",
-        "body": "Bring in trips reads two kinds of files that Google gives you, and the export of Snapchat, and finds the trips in them. They are read on this computer, and nothing is sent anywhere.\nFor Google Photos, open takeout.google.com, choose only Google Photos, and .zip as the file type. Google takes a while and then offers one or more zip files. Choose them all together, as they are. Travel reads only when and where each photo was taken and never opens a picture. A photo whose place Google doesn't know can't help.\nTimeline is on your phone. On Android, open Settings, Location, Location services, Timeline, and choose Export Timeline data. On an iPhone it is in the Google Maps app, in the settings for personal content. It also knows your flights. Only the phone has it: Google Takeout on the web makes a Timeline export too, but there is nothing in it.\nFor Snapchat, open accounts.snapchat.com, then My Data, switch on Export JSON Files, and choose the locations and the memories. Choose the zip files as they are. Travel reads only when and where, never a chat or a picture.\nYou choose what Travel remembers: only the town of each day, or the exact spot as well. To change your mind later, use Keep only the towns, or bring the files in again.\nA trip is one or more nights away from home. Travel asks about your homes first, and then shows the trips. The same files again, or newer ones, add only what is new.\nPM's assistant can see the trips you keep, but not the day by day list. World Map can show the places as hotspots, at the exact spots if you kept those; nothing of it leaves this computer. The towns are from GeoNames (https://www.geonames.org), licensed under CC BY 4.0."
+        "body": "Bring in trips reads two kinds of files that Google gives you, and the export of Snapchat, and finds the trips in them. They are read on this computer, and nothing is sent anywhere.\nFor Google Photos, open takeout.google.com, choose only Google Photos, and .zip as the file type. Google takes a while and then offers one or more zip files. Choose them all together, as they are. Travel reads only when and where each photo was taken and never opens a picture. A photo whose place Google doesn't know can't help.\nTimeline is on your phone. On Android, open Settings, Location, Location services, Timeline, and choose Export Timeline data. On an iPhone it is in the Google Maps app, in the settings for personal content. It also knows your flights. Only the phone has it: Google Takeout on the web makes a Timeline export too, but there is nothing in it.\nFor Snapchat, open accounts.snapchat.com, then My Data, switch on Export JSON Files, and choose the locations and the memories. Choose the zip files as they are. Travel reads only when and where, never a chat or a picture.\nYou choose what Travel remembers: only the town of each day, or the exact spot as well. To change your mind later, use Keep only the towns, or bring the files in again.\nA trip is one or more nights away from home. Travel asks about your homes first, and then shows the trips. The same files again, or newer ones, add only what is new.\nPM's assistant can see the trips you keep, but not the day by day list. World Map can show the places as hotspots, at the exact spots if you kept those. Health can show your trips and the towns beside your steps and sleep, if you turn that on there, and Travel never sees those. Nothing of it leaves this computer. The towns are from GeoNames (https://www.geonames.org), licensed under CC BY 4.0."
       },
       {
         "id": "travel-homes",
         "title": "Where you lived",
-        "body": "Before Travel shows any trip, it asks where you lived, because a trip is what lies between two nights at home. It works that out from where you spent your nights, and you can have several homes, also at the same time: a room for the week in one town and a family in another.\nA town is offered as a home when you slept there on about 30 nights in at least four months of a year, or on 75 nights in fewer. Where your files say too little about nights, it is the town you were in for the most months. So a town you only pass through isn't one.\nEdit a home to change its town or its days, or to take it out, and add one that is missing. An empty first day means from the beginning, and an empty last day until now. The town has to be one from Travel's list; if yours is too small for it, choose the next larger one.\nA home reaches 20 km around its town. Nights there are never part of a trip, as long as the home's days go. Between two homes, the one before and the one after both count.\nYou can change them later with Where you lived, under the numbers beside the map. That changes what is found the next time, not the trips you have. PM's assistant doesn't see your homes."
+        "body": "Before Travel shows any trip, it asks where you lived, because a trip is what lies between two nights at home. It works that out from where you spent your nights, and you can have several homes, also at the same time: a room for the week in one town and a family in another.\nA town is offered as a home when you slept there on about 30 nights in at least four months of a year, or on 75 nights in fewer. Where your files say too little about nights, it is the town you were in for the most months. So a town you only pass through isn't one.\nEdit a home to change its town or its days, or to take it out, and add one that is missing. An empty first day means from the beginning, and an empty last day until now. The town has to be one from Travel's list; if yours is too small for it, choose the next larger one.\nA home reaches 20 km around its town. Nights there are never part of a trip, as long as the home's days go. Between two homes, the one before and the one after both count.\nYou can change them later with Where you lived, under the numbers beside the map. That changes what is found the next time, not the trips you have. PM's assistant doesn't see your homes.\nTell PM your places, beside it, opens a list in PM: your homes, the place where you were on most weekdays and hardly ever at a weekend, which is probably work, and where else you spent 14 nights or 20 days. They are guesses. Tick the ones PM should know, and call them what you like. PM keeps those on your own list in the Teach tab, and Travel isn't told which they are. With only the towns remembered, it is the towns that are offered."
       },
       {
         "id": "travel-finding",

@@ -346,6 +346,7 @@ describe("a preference with an end date", () => {
       since: [],
       at: "2027-01-01T10:00:00.000Z",
       undone_at: null,
+      carrier: null,
     };
     const task = { ...entry, id: 4, about: "Buy bread", change: { kind: "delete_task", id: 1 } };
     waiting.mockResolvedValueOnce([entry, task]);

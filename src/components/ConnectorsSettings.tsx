@@ -875,7 +875,7 @@ function FromHealthFiles({ state }: { state: RowState }) {
       title={say("Health files")}
       id={CONNECTOR_ANCHORS.healthFiles}
       namesAreEnough
-      brings={say("From Strava, Whoop, Fitbit and Google Fit")}
+      brings={say("From Strava, Whoop, Fitbit, Google Fit and Daylio")}
       icon={<HealthGlyph />}
       state={state}
     >

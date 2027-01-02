@@ -27,7 +27,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -62,7 +62,30 @@ const PLACES: &str = "places";
 const COMING: &str = "part";
 
 /// Which way a list is written. One of another PM's is as good as not here.
-pub(super) const FORMAT: i64 = 1;
+const FORMAT: i64 = 1;
+/// And the list of towns, which has what each is called since 2. An older one still places an address, but the
+/// person is offered a new one ([`lacking`]).
+const TOWNS_FORMAT: i64 = 2;
+
+fn format_of(name: &str) -> i64 {
+    match name {
+        TOWNS => TOWNS_FORMAT,
+        _ => FORMAT,
+    }
+}
+
+/// Whether PM can look for an address in a list by that name, written in that way.
+pub(super) fn is_readable(name: &str, format: i64) -> bool {
+    (FORMAT..=format_of(name)).contains(&format)
+}
+
+/// Whether the list at `path` is written as PM writes it now: by the number SQLite keeps in a file's header.
+fn is_current(path: &Path, name: &str) -> bool {
+    let mut header = [0; 64];
+    let read = fs::File::open(path).and_then(|mut file| file.read_exact(&mut header));
+    let format = i32::from_be_bytes([header[60], header[61], header[62], header[63]]);
+    read.is_ok() && i64::from(format) == format_of(name)
+}
 
 /// `codes` is by postcode, with the name of the place it is in; `spots` has where the places of a name are,
 /// and the counties and districts, which are `wide`; `areas` in which tenths of a degree a state, a county
@@ -76,13 +99,15 @@ const COUNTRY_SCHEMA: &str = "\
         wide INTEGER NOT NULL, PRIMARY KEY(place, lat, lon, wide)) WITHOUT ROWID; \
     CREATE TABLE areas(area INTEGER NOT NULL, cell INTEGER NOT NULL, \
         PRIMARY KEY(area, cell)) WITHOUT ROWID;";
-/// `names` has every name a town goes by, and whether it is its `own` or one it once had or has in another
-/// language; `capital` is of a country, or of a region of one.
+/// `called` is a town's name as GeoNames writes it. `names` has every name it goes by, each a [`key`], and
+/// whether it is its `own` or one it once had or has in another language; `capital` is of a country, or of a
+/// region of one.
 const TOWNS_SCHEMA: &str = "\
     CREATE TABLE towns(id INTEGER PRIMARY KEY, country TEXT NOT NULL, region TEXT NOT NULL, \
         lat INTEGER NOT NULL, lon INTEGER NOT NULL, people INTEGER NOT NULL, \
-        capital INTEGER NOT NULL); \
+        capital INTEGER NOT NULL, called TEXT NOT NULL); \
     CREATE INDEX towns_by_region ON towns(country, region); \
+    CREATE INDEX towns_by_place ON towns(lat, lon, people); \
     CREATE TABLE names(name TEXT NOT NULL, town INTEGER NOT NULL, own INTEGER NOT NULL, \
         PRIMARY KEY(name, town)) WITHOUT ROWID;";
 
@@ -153,9 +178,9 @@ pub(super) fn views(data_dir: &Path) -> Vec<ListView> {
     lists
 }
 
-/// Which of [`ALL`] aren't here.
+/// Which of [`ALL`] aren't here, or are as an older PM wrote them.
 pub(super) fn lacking(data_dir: &Path) -> Vec<&'static str> {
-    let is_here = |name: &&str| path_of(data_dir, name).is_file();
+    let is_here = |name: &&str| is_current(&path_of(data_dir, name), name);
     ALL.into_iter().filter(|name| !is_here(name)).collect()
 }
 
@@ -382,6 +407,14 @@ impl<F: HopFetcher + 'static> MapData<F> {
         views(self.dir())
     }
 
+    /// Which list of towns is here with their names, to know another by: when it was written, and how long it is.
+    /// `None` without one. Blocking.
+    pub fn named_towns(&self) -> Option<(SystemTime, u64)> {
+        let path = path_of(self.dir(), TOWNS);
+        let about = fs::metadata(&path).ok()?;
+        is_current(&path, TOWNS).then_some((about.modified().ok()?, about.len()))
+    }
+
     /// What the lists take up on this computer. Blocking.
     pub fn list_bytes(&self) -> u64 {
         self.lists().iter().map(|list| list.bytes).sum()
@@ -538,7 +571,7 @@ fn build_world(
     let all = to(WORLD);
     let _ = fs::remove_file(&all);
     let conn = Connection::open(&all)?;
-    conn.pragma_update(None, "user_version", FORMAT)?;
+    conn.pragma_update(None, "user_version", format_of(WORLD))?;
     conn.close().map_err(|(_, e)| Trouble::from(e))?;
     sync_file(&all).map_err(|_| Trouble::Disk)?;
     made.push(WORLD.to_owned());
@@ -581,7 +614,7 @@ fn fill(
     }
     rows.finish()?;
     drop(rows);
-    tx.pragma_update(None, "user_version", FORMAT)?;
+    tx.pragma_update(None, "user_version", format_of(name))?;
     tx.commit()?;
     conn.close().map_err(|(_, e)| Trouble::from(e))?;
     sync_file(to).map_err(|_| Trouble::Disk)
@@ -786,14 +819,15 @@ impl Rows for Towns<'_> {
         if key(name).is_empty() || !is_name(country) {
             return Ok(false);
         }
+        let called = name.replace(char::is_control, " ");
         // GeoNames' words for the capital of a country, and of its largest regions.
         let capital = matches!(*kind, "PPLC" | "PPLA");
         self.conn
             .prepare_cached(
-                "INSERT INTO towns(country, region, lat, lon, people, capital) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO towns(country, region, lat, lon, people, capital, called) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?
-            .execute(params![country, state, at.0, at.1, people, capital])?;
+            .execute(params![country, state, at.0, at.1, people, capital, called])?;
         let town = self.conn.last_insert_rowid();
         // Three letters or fewer are an airport's or a railway's.
         let abroad = others

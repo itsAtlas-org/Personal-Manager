@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { status } from "../testing";
+import { OWN, status } from "../testing";
 import type { SavedPlace } from "../lib/saved";
 import { palette } from "./colors";
-import { SAVED_DOTS, drawSaved } from "./saved";
+import { OWN_DOTS, SAVED_DOTS, drawOwn, drawSaved } from "./saved";
 import { buildStyle } from "./style";
 import { zoomToSaved } from "./view";
 
@@ -29,7 +29,7 @@ describe("the saved places on the map", () => {
   it("are in the picture only while they are shown, under the people's pins", () => {
     const scene = {
       ...{ colors: palette({}), streets: null, textScale: 1, hasData: true },
-      ...{ areas: [], travels: null, pins: [], chosen: null },
+      ...{ areas: [], travels: null, own: null, pins: [], chosen: null },
     };
     const ids = (saved: ReturnType<typeof drawSaved> | null) =>
       buildStyle({ ...scene, saved }).layers.map(({ id }) => id);
@@ -39,11 +39,26 @@ describe("the saved places on the map", () => {
     expect(shown[shown.length - 1]).not.toBe("saved-names");
   });
 
+  it("their own places are over those, and open where PM knows only the town", () => {
+    const own = drawOwn(OWN, 1);
+    expect(own.features.map(({ properties }) => properties)).toEqual([
+      { n: 0, name: "Gull Steps", about: 0, chosen: 0 },
+      { n: 1, name: "Aunt Rowan's", about: 1, chosen: 1 },
+    ]);
+    const ids = buildStyle({
+      ...{ colors: palette({}), streets: null, textScale: 1, hasData: true },
+      ...{ areas: [], travels: null, pins: [], chosen: null },
+      ...{ saved: drawSaved(PLACES, null, null), own },
+    }).layers.map(({ id }) => id);
+    const places = ids.filter((id) => /^(saved|own)-/.test(id));
+    expect(places).toEqual([SAVED_DOTS, OWN_DOTS, "saved-names", "own-names"]);
+  });
+
   it("a name made to do harm is one short plain line", () => {
     const hostile = place({ name: `<b>\u202egnp.\n${"a".repeat(200)}` });
     const scene = {
       ...{ colors: palette({}), streets: null, textScale: 1, hasData: true },
-      ...{ areas: [], travels: null, pins: [], chosen: null },
+      ...{ areas: [], travels: null, own: null, pins: [], chosen: null },
       saved: drawSaved([hostile], null, null),
     };
     const { saved } = buildStyle(scene).sources as Record<string, { data?: unknown }>;

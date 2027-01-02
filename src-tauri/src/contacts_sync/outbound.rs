@@ -59,7 +59,7 @@ use crate::contacts_accounts::{self, Acct, ListsChoice};
 use crate::error::Result;
 use crate::ingest::iso_now;
 use crate::people::card::Card;
-use crate::people::fold::{fold_key, value_key};
+use crate::people::fold::{clean_text, fold_key, value_key};
 use crate::people::outbox::{self, LabelOp, OP_DELETE, OP_RENAME};
 use crate::people::{
     self, deletes, pairs, sources, unreadable, PROVIDER_ICLOUD, STATE_GONE, STATE_LINKED,
@@ -793,11 +793,11 @@ async fn rename_group<S: Store, W: PeopleWire>(
         })
     })?;
     // The label (or its link) is gone: nothing to rename.
-    let Some((name, etag)) = named else {
+    let Some((name, stored)) = named else {
         store.with(|c| outbox::finish_label_op(c, acct, op))?;
         return Ok(Item::Done);
     };
-    let Some(etag) = etag else {
+    let (Some(etag), _) = groups::read_version(acct, stored.as_deref()) else {
         return Ok(held_back(UNBUILT));
     };
     let Ok(rename) = plan::rename_group(&op.external_id, &etag, &name) else {
@@ -816,15 +816,14 @@ async fn rename_group<S: Store, W: PeopleWire>(
     };
     match reply.verdict {
         Verdict::Ok => {
-            let new_etag = serde_json::from_str::<Value>(&reply.body)
-                .ok()
-                .and_then(|g| g.get("etag").and_then(Value::as_str).map(str::to_string));
+            let group = serde_json::from_str::<Value>(&reply.body).unwrap_or_default();
+            let version = made_version(acct, &group, &name);
             store.with(|c| {
                 let tx = c.unchecked_transaction()?;
                 tx.execute(
                     "UPDATE label_sources SET etag = ?4 \
                       WHERE provider = ?1 AND account = ?2 AND external_id = ?3",
-                    params![acct.provider, acct.email, op.external_id, new_etag],
+                    params![acct.provider, acct.email, op.external_id, version],
                 )?;
                 // Renamed once more while this was out, it is still owed the later name.
                 match op
@@ -914,15 +913,15 @@ async fn make_groups<S: Store, W: PeopleWire>(
             .ok()
             .and_then(|g| {
                 let resource = g.get("resourceName")?.as_str()?.to_string();
-                let etag = g.get("etag").and_then(Value::as_str).map(str::to_string);
-                plan::is_group_resource(&resource).then_some((resource, etag))
+                let version = made_version(acct, &g, name);
+                plan::is_group_resource(&resource).then_some((resource, version))
             });
-        let Some((resource, etag)) = made else {
+        let Some((resource, version)) = made else {
             held_back(UNREAD);
             failed.push(name.clone());
             continue;
         };
-        if store.with(|c| link_made_group(c, acct, label, name, &resource, etag.as_deref()))? {
+        if store.with(|c| link_made_group(c, acct, label, name, &resource, version.as_deref()))? {
             groups.insert(fold_key(name), resource);
         } else {
             failed.push(name.clone());
@@ -935,6 +934,14 @@ async fn make_groups<S: Store, W: PeopleWire>(
     Ok(failed)
 }
 
+/// What is stored of a group Google has just made or renamed, as its answer has it: the version, and the
+/// name (the one PM `sent`, if the answer leaves it out).
+fn made_version(acct: Acct, group: &Value, sent: &str) -> Option<String> {
+    let text = |key: &str| group.get(key).and_then(Value::as_str);
+    let name = clean_text(text("name").unwrap_or(sent));
+    groups::stored_version(acct, text("etag"), &name, None)
+}
+
 /// Google made the group a label was asked one for, as `name`. Renamed since, the label owes the group its
 /// new name; deleted since, the group goes too, and it is `false`.
 fn link_made_group(
@@ -943,7 +950,7 @@ fn link_made_group(
     label: i64,
     name: &str,
     resource: &str,
-    etag: Option<&str>,
+    version: Option<&str>,
 ) -> Result<bool> {
     let tx = conn.unchecked_transaction()?;
     outbox::forget_group_asked(&tx, acct, label)?;
@@ -954,7 +961,7 @@ fn link_made_group(
              VALUES (?1, ?2, ?3, ?4, ?5) \
              ON CONFLICT(label_id, provider, account) DO UPDATE SET \
                  external_id = excluded.external_id, etag = excluded.etag",
-            params![label, acct.provider, acct.email, resource, etag],
+            params![label, acct.provider, acct.email, resource, version],
         )?;
         if called != name {
             outbox::queue_label_rename_for(&tx, label, acct, name)?;

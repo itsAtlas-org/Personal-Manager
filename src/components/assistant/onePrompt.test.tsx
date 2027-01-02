@@ -34,6 +34,7 @@ const entry: AssistantEntry = {
   since: [],
   at: "2027-01-01T10:00:00.000Z",
   undone_at: null,
+  carrier: null,
 };
 const draft = { scope: "project", project_name: "Garden", value: "No meetings on Fridays" };
 

@@ -8,7 +8,7 @@
 import { say, sayCommas, sayCount } from "../kit/lib/words";
 
 /** Something the add button can make. "quick" is the small box, which makes an event or a task. */
-export type AddAction = "event" | "task" | "window" | "quick" | "zone";
+export type AddAction = "event" | "task" | "window" | "quick" | "file" | "zone";
 
 export interface AddOffer {
   /** What the button itself makes. */
@@ -33,7 +33,7 @@ export function addOffer(on: {
   if (main === "event") menu.push("task");
   else if (on.google) menu.push("event");
   if (on.runway) menu.push("window");
-  if (on.google) menu.push("quick");
+  if (on.google) menu.push("quick", "file");
   if (on.zones) menu.push("zone");
   return { main, menu };
 }

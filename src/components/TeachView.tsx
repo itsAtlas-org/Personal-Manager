@@ -21,6 +21,7 @@ import {
 import type { Entity } from "../lib/types";
 import { useDevMode } from "../lib/capabilities";
 import { useDepth } from "../theme";
+import { TeachPlaces } from "./TeachPlaces";
 import { TeachPreferences } from "./TeachPreferences";
 import { TeachTags } from "./TeachTags";
 import { DevRaw } from "./dev/DevRaw";
@@ -278,6 +279,8 @@ export function TeachView({ onOpenDocuments, onOpenChat }: TeachViewProps = {}) 
           {/* Structured preferences (§4.5) live here too — shown even with no projects yet, since a
               global/context preference (or one migrated from the old profile) needs no project. */}
           {entities != null && <TeachPreferences projects={entities} onOpenChat={onOpenChat} />}
+
+          <TeachPlaces />
         </div>
       </div>
 

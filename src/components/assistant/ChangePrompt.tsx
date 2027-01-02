@@ -9,10 +9,12 @@
 //
 // Mount it with a `key` for each new suggestion: it keeps what happened to the one it was given.
 
-import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import {
+  assistantLog,
   decideAssistantChanges,
   notAboutMe,
+  onAssistantChanged,
   reviseAssistantChange,
   setAssistantSmall,
   undoAssistantChanges,
@@ -38,6 +40,9 @@ export const onPurpose = (act: () => void) => ({
     if (e.detail < 2) act();
   },
 });
+
+/** How far down the log what was just said yes to can be. */
+const LOG_ROWS = 50;
 
 type Held = { action: "yes" | "undo"; outcome: AssistantOutcome };
 
@@ -92,6 +97,22 @@ export function ChangePrompt({
     setOffer(offer);
     onNow?.({ ...proposed, entries, offer });
   };
+  // A mod makes its changes itself, a moment later where its page is open: how far it is stands in the log.
+  const byMod = entries.some((e) => e.carrier !== null && e.state !== "proposed");
+  useEffect(() => {
+    if (!byMod) return;
+    let here = true;
+    const read = async () => {
+      const log = (await assistantLog(0, LOG_ROWS).catch(() => null))?.entries ?? [];
+      if (here) setEntries((was) => was.map((e) => log.find((l) => l.id === e.id) ?? e));
+    };
+    void read();
+    const stop = onAssistantChanged(() => void read());
+    return () => {
+      here = false;
+      void stop.then((off) => off());
+    };
+  }, [byMod]);
   /** What didn't go through, by the change's id. */
   const [held, setHeld] = useState<Record<number, Held>>({});
 

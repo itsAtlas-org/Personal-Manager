@@ -57,8 +57,6 @@ const D = {
   link: "M10 13.5a4.5 4.5 0 0 0 6.8.5l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.7 1.7M14 10.5a4.5 4.5 0 0 0-6.8-.5l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.7-1.7",
   mic: "M12 3a3 3 0 0 0-3 3v5.5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7",
   speaker: "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10",
-  phone:
-    "M7.5 2.5h9A1.5 1.5 0 0 1 18 4v16a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V4a1.5 1.5 0 0 1 1.5-1.5zM10.5 18.5h3",
   plug: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
 } as const;
 
@@ -100,9 +98,6 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-assistant-reads": "layers",
   "sec-assistant-try": "code",
   "sec-localai-power": "battery",
-  "sec-devices-linked": "phone",
-  "sec-devices-how": "link",
-  "sec-devices-both": "repeat",
   "sec-power-saving": "battery",
   "sec-power-what": "tick",
   "sec-power-models": "chip",
@@ -112,6 +107,7 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-search-web": "globe",
   "sec-voice-by": "mic",
   "sec-voice-aloud": "speaker",
+  "sec-voice-own": "people",
   "sec-voice-tidy": "spark",
   "sec-connectors-device": "folder",
   "sec-connectors-google": "google",
@@ -127,7 +123,8 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-connectors-health-files": "heart",
   "sec-connectors-sign-ins": "key",
   "sec-connectors-speed": "gauge",
-  "sec-data-data": "shield",
+  "sec-data-safety": "shield",
+  "sec-data-data": "folder",
   "sec-data-applock": "lock",
   "sec-data-apps": "plug",
   "sec-data-record": "gauge",

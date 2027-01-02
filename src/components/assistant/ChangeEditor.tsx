@@ -27,6 +27,7 @@ export const canEdit = ({ change }: AssistantEntry) =>
     "add_memory",
     "edit_memory",
     "replace_memory",
+    "move_thing",
   ].includes(change.kind);
 
 interface Values {
@@ -87,7 +88,7 @@ export function ChangeEditor({
   }));
   const [now, setNow] = useState(was);
   const [status, setStatus] = useState(text("status") as MilestoneStatus);
-  const [date, setDate] = useState(text("due_date"));
+  const [date, setDate] = useState(text("due_date") || text("day") || text("next"));
   const [projects, setProjects] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -123,7 +124,9 @@ export function ChangeEditor({
               ? { ...change, value, condition: condition || null, ends_on: endsOn || null }
               : change.kind === "edit_memory"
                 ? { ...change, value, ends_on: endsOn || null }
-                : rewritten(change, was, now);
+                : change.kind === "move_thing"
+                  ? { ...change, day: date }
+                  : rewritten(change, was, now);
       onSaved(await reviseAssistantChange(entry.id, next));
     } catch (e) {
       setError(String(e));
@@ -209,7 +212,7 @@ export function ChangeEditor({
           )}
         </Field>
       )}
-      {change.kind === "milestone_date" && (
+      {(change.kind === "milestone_date" || change.kind === "move_thing") && (
         <Field label={say("Date")}>
           {(a11y) => (
             <DateField

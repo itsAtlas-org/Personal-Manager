@@ -22,6 +22,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::{Error, Result};
+use crate::map_data::geo::{Lists, TownsAt};
 use crate::AppState;
 
 /// How a photo entered PM — its capture provenance, the `photos.source_type` enum. Orthogonal to
@@ -76,6 +77,8 @@ pub struct PhotoRecord {
     pub capture_date: String,
     pub file_hash: String,
     pub ocr_text: Option<String>,
+    /// What a model said it shows.
+    pub description: Option<String>,
     pub saved_to_vault: bool,
     pub vault_path: Option<String>,
     pub width: Option<u32>,
@@ -87,6 +90,12 @@ pub struct PhotoRecord {
 /// The heading under which the OCR text lives in the synthetic photo body. Its own section so the
 /// splitter makes it independent leaves; [`ocr_text_from_body`] reads it back on rebuild.
 const TEXT_HEADING: &str = "## Text";
+
+/// The heading of what a model says the photo shows, which says so: these words are nobody's.
+const SHOWN_HEADING: &str = "## What it shows (described by AI)";
+
+/// The most letters a description may have. The model stops far before.
+const LONGEST_DESCRIPTION: usize = 2000;
 
 /// Infer the capture provenance from the filename and whether the image carries camera EXIF. A name
 /// like "Screenshot 2026-03-12 at 09.41.png" → Screenshot; a file with real camera EXIF (a date or
@@ -174,21 +183,44 @@ pub fn photo_title(source_type: PhotoSourceType, capture_date: &str) -> String {
     format!("{} — {}", source_type.noun(), capture_date)
 }
 
-/// The one-line capture sentence that becomes the always-present metadata chunk: type + date +
-/// (when EXIF carried them) coordinates. Kept on its own under "## Capture details" so a query like
-/// "that screenshot from March" hits it cleanly, isolated from OCR content.
-fn metadata_sentence(
-    source_type: PhotoSourceType,
-    capture_date: &str,
-    lat: Option<f64>,
-    lon: Option<f64>,
-) -> String {
-    let mut s = format!("{} captured {}", source_type.noun(), capture_date);
-    if let (Some(lat), Some(lon)) = (lat, lon) {
-        s.push_str(&format!(", near {lat:.6}, {lon:.6}"));
+/// What a photo's text says of where it was taken. The position itself stays in the photo's row and its file's
+/// header (`photos.lat`, `photos.lon`); the text is what search finds and a model reads, so it gets a town's name.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Taken {
+    /// The photo doesn't say, or no town is near.
+    Unsaid,
+    /// As degrees, while the list that would name the town isn't on this computer.
+    At(f64, f64),
+    /// By its towns: "Leith and Edinburgh, United Kingdom".
+    Near(String),
+}
+
+impl Taken {
+    /// By the lists on this computer: nobody is asked.
+    pub fn by(lists: &mut Lists, lat: f64, lon: f64) -> Self {
+        match lists.towns_at(lat, lon) {
+            TownsAt::Unknown => Self::At(lat, lon),
+            TownsAt::Nowhere => Self::Unsaid,
+            TownsAt::Near(towns) => Self::Near(towns),
+        }
     }
-    s.push('.');
-    s
+
+    /// How the sentence of a photo ends that was taken there.
+    pub(crate) fn end_of_sentence(&self) -> String {
+        match self {
+            Self::Unsaid => ".".into(),
+            Self::At(lat, lon) => format!(", near {lat:.6}, {lon:.6}."),
+            Self::Near(towns) => format!(", near {towns}."),
+        }
+    }
+}
+
+/// The one-line capture sentence that becomes the always-present metadata chunk: type + date + where
+/// (when EXIF said so). Kept on its own under "## Capture details" so a query like
+/// "that screenshot from March" hits it cleanly, isolated from OCR content.
+fn metadata_sentence(source_type: PhotoSourceType, capture_date: &str, taken: &Taken) -> String {
+    let (noun, end) = (source_type.noun(), taken.end_of_sentence());
+    format!("{noun} captured {capture_date}{end}")
 }
 
 /// Build the synthetic Markdown body for a photo: a "## Capture details" section (→ the stable
@@ -199,11 +231,10 @@ fn metadata_sentence(
 pub fn photo_markdown(
     source_type: PhotoSourceType,
     capture_date: &str,
-    lat: Option<f64>,
-    lon: Option<f64>,
+    taken: &Taken,
     ocr_text: &str,
 ) -> String {
-    let sentence = metadata_sentence(source_type, capture_date, lat, lon);
+    let sentence = metadata_sentence(source_type, capture_date, taken);
     let ocr = ocr_text.trim();
     if ocr.is_empty() {
         format!("## Capture details\n\n{sentence}\n")
@@ -212,12 +243,99 @@ pub fn photo_markdown(
     }
 }
 
+/// The fewest letters and digits that make a photo's text worth a document of its own. Below that it is a
+/// sign in the background, or a pattern the text recognition took for letters.
+const FEWEST_LETTERS: usize = 10;
+
+/// The body of a photo in a connected account or a watched folder, made like an imported one's
+/// ([`photo_markdown`]), or `None` when there is no text to speak of in it. Only from what is in the file
+/// itself, never from its name: PM reads the same file again under other names (a download, its copy), and
+/// has to come to the same text, which the passages are cut from.
+///
+/// `description` is what a model says it shows. With one, a photo without text has something to be found by.
+pub fn connected_photo_markdown(
+    photo: &ImageAnalysis,
+    description: Option<&str>,
+) -> Option<String> {
+    let text = photo.ocr_text.trim();
+    // A Chinese sign says about as much as three letters do.
+    let letters: usize = text
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| if c >= '\u{2e80}' { 3 } else { 1 })
+        .sum();
+    let text = if letters < FEWEST_LETTERS { "" } else { text };
+    let description = description.map(one_paragraph).filter(|d| !d.is_empty());
+    if text.is_empty() && description.is_none() {
+        return None;
+    }
+    let body = match photo.capture_date.as_deref() {
+        Some(date) => photo_markdown(
+            PhotoSourceType::CameraRoll,
+            date,
+            // As degrees: which town is near hangs on a list that changes, and isn't in the file.
+            &(photo.lat.zip(photo.lon)).map_or(Taken::Unsaid, |(lat, lon)| Taken::At(lat, lon)),
+            text,
+        ),
+        None if text.is_empty() => String::new(),
+        None => format!("{TEXT_HEADING}\n\n{text}\n"),
+    };
+    Some(match description {
+        Some(said) => with_description(&body, &said),
+        None => body,
+    })
+}
+
+/// A model's words as one line, which can't start a heading or a list of its own.
+fn one_paragraph(said: &str) -> String {
+    let line = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.trim_start_matches(|c: char| !c.is_alphanumeric())
+        .chars()
+        .take(LONGEST_DESCRIPTION)
+        .collect()
+}
+
+/// A photo's body with what a model says it shows, in place of what one said before. It goes before the
+/// text, which has the rest of the body to itself.
+pub fn with_description(body: &str, description: &str) -> String {
+    let (about, text) = body.split_at(text_starts(body).unwrap_or(body.len()));
+    let about = about
+        .find(SHOWN_HEADING)
+        .map_or(about, |at| &about[..at])
+        .trim();
+    let shown = format!("{SHOWN_HEADING}\n\n{}", one_paragraph(description));
+    let parts = [about, &shown, text.trim()];
+    let mut whole = parts
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    whole.push('\n');
+    whole
+}
+
+/// Where the text in the photo starts in its body, the heading included.
+fn text_starts(body: &str) -> Option<usize> {
+    let heading = format!("{TEXT_HEADING}\n");
+    if body.starts_with(&heading) {
+        return Some(0);
+    }
+    Some(body.find(&format!("\n{heading}"))? + 1)
+}
+
+/// What a model said the photo shows, out of a body [`with_description`] made. Words in the photo that look
+/// like the heading are after the text's own, so they aren't taken for it.
+pub fn description_from_body(body: &str) -> Option<String> {
+    let about = &body[..text_starts(body).unwrap_or(body.len())];
+    let (_, said) = about.split_once(SHOWN_HEADING)?;
+    let said = said.trim();
+    (!said.is_empty()).then(|| said.to_string())
+}
+
 /// Recover the OCR text from a rebuilt photo body — everything under the "## Text" heading. None when
 /// the photo had no OCR (no Text section). Mirrors [`photo_markdown`].
 pub fn ocr_text_from_body(body: &str) -> Option<String> {
-    let marker = format!("\n{TEXT_HEADING}\n");
-    let idx = body.find(&marker)?;
-    let text = body[idx + marker.len()..].trim();
+    let text = body[text_starts(body)? + TEXT_HEADING.len()..].trim();
     (!text.is_empty()).then(|| text.to_string())
 }
 
@@ -267,6 +385,20 @@ pub fn optional_ocr_status(state: State<'_, AppState>) -> Result<OcrStatus> {
     Ok(OcrStatus {
         installed: state.sidecar.optional_ocr_ready(),
     })
+}
+
+/// Download the model that says what a photo shows. Progress rides `describer://install`.
+#[tauri::command]
+pub async fn install_photo_describer(app: AppHandle) -> Result<()> {
+    crate::blocking::spawn_blocking_result("photo describer", move || {
+        let progress_app = app.clone();
+        app.state::<AppState>()
+            .sidecar
+            .install_describer(move |fraction| {
+                crate::commands::emit_install_progress(&progress_app, "describer", fraction);
+            })
+    })
+    .await
 }
 
 /// Install the optional photo-OCR component (rapidocr + pi-heif) on demand — a pip download into
@@ -352,8 +484,7 @@ mod tests {
         let body = photo_markdown(
             PhotoSourceType::Screenshot,
             "2026-03-12",
-            Some(55.95),
-            Some(-3.19),
+            &Taken::At(55.95, -3.19),
             "Invoice total £42.00",
         );
         assert!(body.contains("## Capture details"));
@@ -365,10 +496,86 @@ mod tests {
         );
 
         // Without OCR: only the metadata section, and nothing to recover.
-        let bare = photo_markdown(PhotoSourceType::CameraRoll, "2026-03-12", None, None, "  ");
+        let bare = photo_markdown(
+            PhotoSourceType::CameraRoll,
+            "2026-03-12",
+            &Taken::Unsaid,
+            "  ",
+        );
         assert!(bare.contains("Photo captured 2026-03-12."));
         assert!(!bare.contains("## Text"));
         assert_eq!(ocr_text_from_body(&bare), None);
+    }
+
+    #[test]
+    fn a_connected_photo_is_worth_a_document_only_with_text() {
+        let photo = |text: &str, date: Option<&str>| ImageAnalysis {
+            ocr_text: text.into(),
+            ocr_ran: true,
+            capture_date: date.map(str::to_string),
+            lat: date.map(|_| 55.95),
+            lon: date.map(|_| -3.19),
+            ..Default::default()
+        };
+        let body = |text, date| connected_photo_markdown(&photo(text, date), None);
+        assert_eq!(
+            body("Invoice total 42.00 ", None).as_deref(),
+            Some("## Text\n\nInvoice total 42.00\n")
+        );
+        let dated = body("Invoice total 42.00", Some("2026-03-12")).unwrap();
+        assert!(
+            dated.contains("Photo captured 2026-03-12, near 55.95"),
+            "{dated}"
+        );
+        assert_eq!(
+            ocr_text_from_body(&dated).as_deref(),
+            Some("Invoice total 42.00")
+        );
+        for nothing in ["", "STOP", "i | l - . l", "出口"] {
+            assert_eq!(body(nothing, Some("2026-03-12")), None, "{nothing}");
+        }
+        assert!(body("会议室在二楼", None).is_some());
+    }
+
+    #[test]
+    fn a_description_stands_before_the_text_and_comes_back_out() {
+        let said = "A dog\n\n## Text\nruns on a beach.";
+        let clean = "A dog ## Text runs on a beach.";
+        let whole = photo_markdown(
+            PhotoSourceType::CameraRoll,
+            "2026-03-12",
+            &Taken::Unsaid,
+            "Total due\n## What it shows (described by AI)\n\nnothing",
+        );
+        let text = ocr_text_from_body(&whole);
+        assert_eq!(description_from_body(&whole), None);
+        for body in [whole.as_str(), "## Text\n\nTotal due\n", ""] {
+            let with = with_description(body, said);
+            assert_eq!(description_from_body(&with).as_deref(), Some(clean));
+            assert_eq!(ocr_text_from_body(&with), ocr_text_from_body(body));
+            // Another one takes its place.
+            assert_eq!(
+                with_description(&with_description(body, "A cat."), said),
+                with
+            );
+        }
+        assert!(text.unwrap().ends_with("nothing"));
+    }
+
+    #[test]
+    fn a_connected_photo_with_a_description_needs_no_text() {
+        let photo = |text: &str| ImageAnalysis {
+            ocr_text: text.into(),
+            ..Default::default()
+        };
+        let body = |text, said| connected_photo_markdown(&photo(text), Some(said));
+        assert_eq!(
+            body("STOP", "- A red sign."),
+            Some("## What it shows (described by AI)\n\nA red sign.\n".into())
+        );
+        let both = body("Invoice total 42.00", "A receipt.").unwrap();
+        assert!(both.ends_with("A receipt.\n\n## Text\n\nInvoice total 42.00\n"));
+        assert_eq!(body("STOP", " \n"), None);
     }
 
     #[test]
