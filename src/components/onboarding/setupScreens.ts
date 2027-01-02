@@ -176,7 +176,10 @@ const CHAPTERS: readonly Chapter[] = [
         from: "everything",
         title: say("How should you get around PM?"),
         parts: [
-          { tab: "general", sections: ["sec-general-nav", "sec-general-help"] },
+          {
+            tab: "general",
+            sections: ["sec-general-nav", "sec-general-help", "sec-general-updates"],
+          },
           { tab: "accessibility", sections: ["sec-a11y-keys"] },
         ],
       },
@@ -262,6 +265,7 @@ export const NOT_ASKED: Record<string, string> = {
   // Nobody is asked for it before they look for it.
   [CONNECTOR_ANCHORS.health]: "by itself",
   [CONNECTOR_ANCHORS.healthFiles]: "the same",
+  "sec-voice-own": "the same",
   // The same setting as on another page.
   "sec-a11y-text": "reading",
   "sec-a11y-font": "reading",
@@ -279,6 +283,7 @@ export const NOT_ASKED: Record<string, string> = {
   "sec-ai-local-models": "a list",
   "sec-power-more": "a list",
   "sec-localai-lifecycle": "a detail",
+  "sec-data-safety": "a list",
   "sec-data-remove": "a tool",
   "sec-data-license": "information",
   "sec-backup-save": "a tool",

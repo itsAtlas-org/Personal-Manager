@@ -8,6 +8,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import {
   deleteDocumentVersion,
   documentVersions,
+  endDocumentLink,
   keepDocumentVersion,
   onDocumentEdit,
   sendDocumentEdit,
@@ -22,8 +23,11 @@ import type {
 } from "../../lib/types";
 import type { VersionView } from "../../lib/docView";
 import { keptWords, placeOf } from "../../lib/docEditor/keptEdit";
+import { followAgain } from "../../lib/docEditor/shown";
+import { OriginalNote } from "./OriginalNote";
 import { announceWritten } from "../../lib/documentWrites";
 import { formatWhen } from "../../lib/format";
+import { useDocumentsLeft } from "../../lib/documentWrites";
 import { Button, Callout, ConfirmDialog, Dialog } from "../ui";
 import { DocView } from "./DocView";
 import { say, sayCount } from "../../kit/lib/words";
@@ -63,15 +67,18 @@ export function useDocumentEdits(docId: number, both: boolean, written: number):
       stop?.();
     };
   }, [docId, both]);
+  // Its account may be out now.
+  useDocumentsLeft(() => setMoved((n) => n + 1));
   return { of: got?.doc === docId ? got.of : null, moved, take };
 }
 
 /** The strip over the document: nothing, unless PM keeps something of it. */
 export function DocumentEdits({ doc, held }: { doc: Document; held: Held }) {
-  const [asking, setAsking] = useState<"choose" | "discard" | "versions" | null>(null);
+  const [asking, setAsking] = useState<"choose" | "discard" | "versions" | "end" | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ tone: "danger" | "info"; text: string } | null>(null);
   const edit = held.of?.edit ?? null;
+  const linked = held.of?.linked ?? null;
   const versions = held.of?.versions ?? [];
   const place = placeOf(held.of?.home);
   const lost = versions.filter((v) => v.what === "lost").length;
@@ -97,9 +104,23 @@ export function DocumentEdits({ doc, held }: { doc: Document; held: Held }) {
     });
   const remove = (id: string | null) => run(() => deleteDocumentVersion(doc.id, id));
 
-  if (!edit && versions.length === 0 && !said) return null;
+  const end = () =>
+    run(async () => {
+      await endDocumentLink(doc.id);
+      return documentVersions(doc.id);
+    });
+
+  if (!edit && !linked && versions.length === 0 && !said) return null;
   return (
     <div className="shrink-0 space-y-2 border-b border-rule px-4 py-2" data-help="document-edits">
+      {linked && held.of && (
+        <OriginalNote
+          of={linked}
+          home={held.of.home}
+          onFollow={() => followAgain(doc, held.of!.home)}
+          onEnd={() => setAsking("end")}
+        />
+      )}
       {edit && (
         <Callout tone={edit.state === "waiting" ? "info" : "warning"} body="ink" live={false}>
           <p>{keptWords(edit, held.of?.home)}</p>
@@ -193,11 +214,38 @@ export function DocumentEdits({ doc, held }: { doc: Document; held: Held }) {
         onClose={() => setAsking(null)}
       >
         <p>
+          {linked
+            ? say(
+                "“{title}” goes back to what it was when it was last in step with {place}. The document in {place} stays as it is.",
+                { title: doc.title, place },
+              )
+            : say(
+                "What you changed in “{title}” is only on this computer. The document in {place} stays as it is.",
+                { title: doc.title, place },
+              )}
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={asking === "end"}
+        title={say("End the link to {place}?", { place })}
+        confirmLabel={say("End the link")}
+        onConfirm={() => {
+          setAsking(null);
+          void end();
+        }}
+        onClose={() => setAsking(null)}
+      >
+        <p>
           {say(
-            "What you changed in “{title}” is only on this computer. The document in {place} stays as it is.",
+            "“{title}” then lives in PM alone. The one in {place} stays there as it is, and changes in one don’t reach the other any more. This can’t be undone.",
             { title: doc.title, place },
           )}
         </p>
+        {edit && (
+          <p className="mt-2">
+            {say("Your last edit isn’t in {place} yet, and won’t get there.", { place })}
+          </p>
+        )}
       </ConfirmDialog>
       {asking === "versions" && versions.length > 0 && (
         <Versions

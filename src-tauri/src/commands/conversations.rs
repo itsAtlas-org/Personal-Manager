@@ -796,9 +796,26 @@ fn set_conversation_project_inner(
 /// typed records the user may have confirmed in Teach, with their own lifecycle. The vault dir is asked
 /// for under the DB guard, which is held until the file is gone, so it is the folder the row's path is in.
 #[tauri::command]
-pub fn delete_conversation(state: State<'_, AppState>, conversation_id: i64) -> Result<()> {
-    let conn = state.conn()?;
-    forget_conversation(&state, &conn, conversation_id)
+pub fn delete_conversation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    conversation_id: i64,
+    memories_too: bool,
+) -> Result<()> {
+    {
+        let conn = state.conn()?;
+        if memories_too {
+            // Before the chat, whose going takes the link to it away.
+            let tx = conn.unchecked_transaction()?;
+            crate::assistant::memories::delete_from_chat(&tx, conversation_id)?;
+            tx.commit()?;
+        }
+        forget_conversation(&state, &conn, conversation_id)?;
+    }
+    if memories_too {
+        let _ = tauri::Emitter::emit(&app, super::ASSISTANT_CHANGED, ());
+    }
+    Ok(())
 }
 
 pub(super) fn forget_conversation(
@@ -2267,11 +2284,11 @@ pub(super) async fn send(
     // the history list readable. Fire-and-forget + single-flight; a no-op until the turn floor, and once.
     chat_title::spawn_title_after_reply(app.clone(), conversation_id);
 
-    // Notice any preference the user just STATED in this turn (board card 7F) and suggest it in Teach.
-    // Fire-and-forget + single-flight, off the background model; explicit-only, deduped, best-effort.
-    // Not of a line from Focus, whose words may be the assistant's.
-    if looks_up.is_none() {
-        chat_prefs::spawn_extract_after_reply(app.clone(), conversation_id);
+    // What the user said of themselves is noticed once the chat has gone quiet (`chat_prefs.rs`). Not in a line from
+    // Focus, whose words may be the assistant's.
+    if looks_up.is_some() {
+        let conn = state.conn()?;
+        chat_prefs::came_from_focus(&conn, conversation_id, message_id)?;
     }
 
     let _ = on_event.send(ChatEvent::Done {
@@ -4264,6 +4281,7 @@ mod tests {
             conversation_id: None,
             summary_only: false,
             replaced_by: None,
+            written_by: crate::written_by::WrittenBy::NotKnown,
         }
     }
 
@@ -4649,6 +4667,7 @@ mod tests {
             conversation_id: None,
             summary_only: false,
             replaced_by: None,
+            written_by: crate::written_by::WrittenBy::NotKnown,
         };
         // Clean success: the chunks + top score flow through and nothing is logged.
         let (found, note) = interpret_grounding(Ok(Ok(FilesFound {

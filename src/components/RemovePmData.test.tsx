@@ -15,6 +15,7 @@ const ipc = vi.hoisted(() => ({
   confirmWipeIdentity: vi.fn(),
   destroyBriefingWindow: vi.fn(async () => {}),
   destroyCalendarWindow: vi.fn(async () => {}),
+  closeMoodQuestion: vi.fn(async () => {}),
   destroyMeetingPill: vi.fn(async () => {}),
   launchUninstaller: vi.fn(async () => {}),
   listOldVaults: vi.fn(async (): Promise<SizedVault[]> => []),
@@ -113,6 +114,8 @@ describe("Remove PM data finish screen", () => {
     const reported = vi.fn();
     const stop = watchUnsavedText(reported);
     await wipeKeys();
+    // Writing the text down is tried first, and here it can't be.
+    await act(async () => {});
     expect(ipc.wipePmData).not.toHaveBeenCalled();
     act(() => answerUnsavedAsk(true));
     await screen.findByText(/saved key\(s\) removed/);

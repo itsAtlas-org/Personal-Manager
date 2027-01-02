@@ -13,6 +13,8 @@ const ipc = vi.hoisted(() => ({
   focusPanels: vi.fn(),
   focusStrip: vi.fn(),
   openFocusLine: vi.fn(),
+  suspendModFrames: vi.fn(async () => {}),
+  modsDisclaimerState: vi.fn(),
   onFocusPanelsChanged: vi.fn(),
   sendFocusLineAway: vi.fn(),
   focusPickTask: vi.fn(),
@@ -22,6 +24,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
     ...ipc,
+    calendarBirthdays: vi.fn(async () => ({ people: [], asks: [] })),
     listProjectOverviews: vi.fn(async () => []),
     calendarOverview: vi.fn(async () => ({ calendars: [], accounts: [] })),
   };
@@ -36,6 +39,12 @@ vi.mock("../lib/ipc", () => {
     },
   });
 });
+// The sealed frame has its own test (ModFrame.test.tsx).
+vi.mock("./mods/ModFrame", () => ({
+  ModFrame: ({ modId, onFocus }: { modId: string; onFocus?: { line: string } }) => (
+    <p>{`${modId} opened by ${onFocus?.line}`}</p>
+  ),
+}));
 vi.mock("../lib/briefing", () => ({
   useBriefing: () => ({ briefing: null, busy: false, refresh: vi.fn(async () => {}) }),
 }));
@@ -60,9 +69,13 @@ const news: FocusModPanel = {
   tab: "News",
   updated_at: "2026-12-01T09:30:00.000Z",
   lines: [
-    { id: "a", text: "A <b>bold</b> headline", detail: "Example Times", site: "example.com" },
-    { id: "b", text: "One with no address", detail: null, site: null },
+    {
+      ...{ id: "a", text: "A <b>bold</b> headline", detail: "Example Times" },
+      ...{ site: "example.com", from: null, until: null },
+    },
+    { id: "b", text: "One with no address", detail: null, site: null, from: null, until: null },
   ],
+  opens_here: false,
 };
 const bins: FocusModPanel = {
   mod_id: "acme.bins",
@@ -70,13 +83,14 @@ const bins: FocusModPanel = {
   tab: null,
   updated_at: null,
   lines: [],
+  opens_here: false,
 };
 
 const onOpenMod = vi.fn();
 const heard = new Set<() => void>();
 const changed = () => heard.forEach((h) => h());
-const mount = async () => {
-  const rows = [mod({ id: "acme.news", name: "Acme News", tier: "third" })];
+const mount = async (more: Parameters<typeof mod>[0] = {}) => {
+  const rows = [mod({ id: "acme.news", name: "Acme News", tier: "third", ...more })];
   render(
     <ThemeProvider>
       <ModRowsContext.Provider
@@ -104,6 +118,7 @@ beforeEach(() => {
   localStorage.clear();
   ipc.focusPanels.mockResolvedValue([news, bins]);
   ipc.focusStrip.mockResolvedValue(null);
+  ipc.modsDisclaimerState.mockResolvedValue({ accepted: true, problem: null });
   ipc.onFocusPanelsChanged.mockImplementation(async (h: () => void) => {
     heard.add(h);
     return () => void heard.delete(h);
@@ -121,6 +136,58 @@ afterEach(() => {
 });
 
 describe("mods' panels on Focus", () => {
+  it("open the mod in place when it says so, behind the notice, and let it save before it goes", async () => {
+    ipc.focusPanels.mockResolvedValue([{ ...news, opens_here: true }]);
+    await mount();
+    const press = (name: string) =>
+      act(async () => fireEvent.click(panel().getByRole("button", { name })));
+    expect(panel().queryByText(/opened by/)).toBeNull();
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = shown;
+    await press("One with no address");
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    expect(shown).toHaveBeenCalledWith({ block: "nearest" });
+    expect(panel().getByText("acme.news opened by b")).toBeTruthy();
+    expect(panel().queryByText("One with no address")).toBeNull();
+    expect(onOpenMod).not.toHaveBeenCalled();
+    await press("Close");
+    expect(ipc.suspendModFrames).toHaveBeenCalledWith("hidden", "acme.news");
+    expect(panel().getByText("One with no address")).toBeTruthy();
+    // On a computer that hasn't accepted the notice about mods, it stands there and the mod doesn't run.
+    ipc.modsDisclaimerState.mockResolvedValue({ accepted: false, problem: null });
+    await press("One with no address");
+    expect(panel().queryByText(/opened by/)).toBeNull();
+    expect(panel().getByText("Before you use mods")).toBeTruthy();
+  });
+
+  it("don't open a mod in place that may not run now, and go to its tab, which says why", async () => {
+    ipc.focusPanels.mockResolvedValue([{ ...news, opens_here: true }]);
+    const { state } = mod({ id: "acme.news" });
+    await mount({ state: { ...state, kind: "paused-by-you", running: false } });
+    await act(async () =>
+      fireEvent.click(panel().getByRole("button", { name: "One with no address" })),
+    );
+    expect(panel().queryByText(/opened by/)).toBeNull();
+    expect(onOpenMod).toHaveBeenCalledWith("mod:acme.news");
+  });
+
+  it("draw a line only for the time it is for, without the mod or PM sending it again", async () => {
+    vi.useFakeTimers({
+      now: new Date("2026-12-01T09:59:30.000Z"),
+      toFake: ["Date", "setInterval"],
+    });
+    const line = { id: "r", text: "Get ready for the review", detail: null, site: null };
+    const from = "2026-12-01T10:00:00.000Z";
+    const until = "2026-12-01T10:01:00.000Z";
+    ipc.focusPanels.mockResolvedValue([{ ...news, lines: [{ ...line, from, until }] }]);
+    await mount();
+    expect(panel().getByText("Nothing here yet.")).toBeTruthy();
+    await act(async () => void vi.advanceTimersByTime(60_000));
+    expect(panel().getByText("Get ready for the review")).toBeTruthy();
+    await act(async () => void vi.advanceTimersByTime(60_000));
+    expect(panel().queryByText("Get ready for the review")).toBeNull();
+  });
+
   it("come after PM's own on the left, and are told apart from them", async () => {
     await mount();
     expect(
@@ -201,7 +268,14 @@ describe("mods' panels on Focus", () => {
 describe("the line of the day", () => {
   const quote: FocusStripLine = {
     from: { mod_id: "acme.news", label: "Quotes", tab: "News" },
-    line: { id: "q", text: "A <i>plain</i> thought", detail: "Someone", site: null },
+    line: {
+      id: "q",
+      text: "A <i>plain</i> thought",
+      detail: "Someone",
+      site: null,
+      from: null,
+      until: null,
+    },
     key: "k",
     pick: null,
   };
@@ -240,7 +314,14 @@ describe("the line of the day", () => {
 
   const picked: FocusStripLine = {
     from: null,
-    line: { id: "k", text: "Try <b>this</b>", detail: "It says so.", site: "example.org" },
+    line: {
+      id: "k",
+      text: "Try <b>this</b>",
+      detail: "It says so.",
+      site: "example.org",
+      from: null,
+      until: null,
+    },
     key: "k",
     pick: {
       why: "",
@@ -273,10 +354,12 @@ describe("the line of the day", () => {
     fields: [],
     becomes: null,
     reason: "",
+    by_model: false,
     based_on: ["Ideas"],
     since: [],
     at: "2026-12-30T10:00:00.000Z",
     undone_at: null,
+    carrier: null,
   };
   const press = (name: string) =>
     act(async () => fireEvent.click(within(strip()!).getByRole("button", { name })));

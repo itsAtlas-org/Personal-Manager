@@ -21,21 +21,25 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{at, io_at, Error, Result};
-use crate::file_reading::How;
+use crate::file_reading::{self, How};
 use crate::kept_text::Choices;
 use crate::model_gateway::{IndexEngine, ModelGateway};
-use crate::photos::{self, PhotoRecord, PhotoSourceType};
+use crate::photos::{self, PhotoRecord, PhotoSourceType, Taken};
+use crate::readers::{self, Describing, Reader};
 use crate::registry::{self, ModelEntry};
 use crate::splitter::{self, ChunkKind, SplitMeta, Splitter};
 use crate::spreadsheets::{self, SpreadsheetRecord};
 use crate::vault::hold::{HeldFor, VaultHold};
 use crate::vault::MarkdownCipher;
 use crate::versions::VersionLinks;
+use crate::written_by::WrittenBy;
 use crate::AppState;
 
 pub mod edit;
 #[cfg(test)]
 mod key_change_tests;
+pub(crate) mod photo_description;
+pub(crate) mod photo_towns;
 
 /// Extensions MarkItDown handles well. Anything else is skipped (still findable
 /// on disk, just not ingested). Lower-case, no dot. Spreadsheet types (`xlsx`/`csv`) are
@@ -57,23 +61,6 @@ const SUPPORTED: &[&str] = &[
 /// sides together or the reader would refuse a type ingest happily accepts.
 pub(crate) const PHOTO_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp", "heic"];
 
-/// Whether a file's name says it is a photo PM reads when it is handed one.
-pub(crate) fn is_photo_name(name: &str) -> bool {
-    extension(Path::new(name)).is_some_and(|e| PHOTO_EXTS.contains(&e.as_str()))
-}
-
-/// Why a sync left out a file it found no text in. PM reads photos, but only the ones handed to it
-/// ([`ingest_photo`]): a connected account or a watched folder is read for text alone, and calling a
-/// photo there "unsupported" sent people looking for a fault in the picture.
-pub(crate) fn no_text_reason(name: &str) -> &'static str {
-    if is_photo_name(name) {
-        "PM doesn't read photos in connected accounts or watched folders. Add the photo to PM \
-         yourself to have it read"
-    } else {
-        "No text found in it. It may be empty, too large, or a kind of file PM can't read"
-    }
-}
-
 /// Spreadsheet extensions routed to the dedicated spreadsheet processor ([`ingest_spreadsheet`])
 /// instead of MarkItDown — the sidecar parses them values-only into a metadata chunk + self-describing
 /// row chunks (see [`crate::spreadsheets`]). Like `PHOTO_EXTS`, these are NOT in `SUPPORTED`, so a
@@ -85,9 +72,17 @@ const SPREADSHEET_EXTS: &[&str] = &["xlsx", "csv"];
 /// around them. **Byte** files, not Markdown — and because encryption suffixes them (`h.png.pmenc`),
 /// [`is_vault_markdown`] says yes to every one of them. That is precisely why [`MARKDOWN_SUBDIRS`]
 /// is an allow-list rather than a blind recursion: a walk that descended everywhere would hand a
-/// JPEG to the document pipeline. The photo half of a key migration ([`convert_photo_originals`])
+/// JPEG to the document pipeline. The photo half of a key migration ([`convert_bytes`])
 /// and of the plaintext export stay separate, explicit steps for the same reason.
 const PHOTOS_SUBDIR: &str = "photos";
+
+/// The pictures in PM's own documents (`crate::pictures`). Byte files like the photo originals, under names
+/// the texts give.
+pub(crate) const PICTURES_SUBDIR: &str = "pictures";
+
+/// Every folder of byte files, and the walks over them: the key migration, the plaintext export and the check
+/// that a vault is whole. Nothing here is ever indexed.
+const BYTE_SUBDIRS: &[&str] = &[PHOTOS_SUBDIR, PICTURES_SUBDIR];
 
 /// Where every chat transcript lives (#281). Chats outnumber documents in an active store and read
 /// as noise beside them, so they get one folder of their own — flat, with no project in the path.
@@ -134,6 +129,8 @@ pub struct Document {
     /// The current version, when the user marked this document as an old one (#1452). `None` for every
     /// other, and for an old version whose newer one is gone. Filled as `linked_projects` is.
     pub newer_version: Option<crate::versions::Newer>,
+    /// Who wrote it, where PM knows (#1712).
+    pub written_by: WrittenBy,
     pub tags: Vec<String>,
     pub importance: Option<String>,
     pub reviewed: bool,
@@ -444,6 +441,9 @@ pub fn run(
     // stamped where it is inserted (`insert_document_row` → `db::stamp_new_store`), whichever path
     // brought it, and a store that already held documents keeps its stamp until a Rebuild.
 
+    let map = app.state::<crate::map_data::Map>();
+    let taken_at = |lat, lon| map.with_lists(|lists| Taken::by(lists, lat, lon));
+
     let (mut ingested, mut skipped, mut failed) = (0usize, 0usize, 0usize);
     for path in files {
         let name = file_name(&path);
@@ -452,7 +452,7 @@ pub fn run(
             name,
         });
 
-        match ingest_one(&hold, &gateway, &path, opts) {
+        match ingest_one(&hold, &gateway, &path, opts, &taken_at) {
             Ok(Outcome::Indexed { document, warning }) => {
                 ingested += 1;
                 // The same arrival the connectors announce, for the drag-and-drop path. The channel
@@ -535,13 +535,14 @@ fn ingest_one(
     gateway: &ModelGateway<'_>,
     path: &Path,
     opts: IngestOpts,
+    taken_at: &dyn Fn(f64, f64) -> Taken,
 ) -> Result<Outcome> {
     hold.check_open()?;
     let state = hold.state;
     let ext = extension(path);
     // Images go through the photo pipeline (OCR + EXIF + a `photos` row), not MarkItDown.
     if matches!(&ext, Some(e) if PHOTO_EXTS.contains(&e.as_str())) {
-        return ingest_photo(hold, gateway, path, ext.as_deref(), opts);
+        return ingest_photo(hold, gateway, path, ext.as_deref(), opts, taken_at);
     }
     // Spreadsheets go through the dedicated processor (values-only parse + a `spreadsheets` row + the
     // synthetic sheet body), not MarkItDown — same bypass shape as photos.
@@ -555,18 +556,18 @@ fn ingest_one(
 
     // Convert to Markdown (sidecar; no DB lock held).
     let how = How::for_index(Choices::read(&*state.conn()?)?);
-    let (markdown, title) = crate::file_reading::text_of_blocking(&state.sidecar, path, &how)?;
+    let (read, title) = crate::file_reading::text_of_blocking(&state.sidecar, path, &how)?;
     // What the DOCUMENT states about itself — after the conversion, so a file that won't convert
     // never pays for it, and skipped entirely for the formats that state nothing (#709).
     let props = state.sidecar.file_properties(path);
-    let markdown = markdown.trim().to_string();
     // A file that renders to no text (an image with no OCR, a blank document) has
     // nothing to index — and would otherwise hash to sha256("") and collide with
     // every other empty file, so the second one is wrongly skipped as a duplicate.
     // Skip it outright rather than store an unsearchable phantom row.
-    if markdown.is_empty() {
+    let Some(read) = read else {
         return Ok(Outcome::Skipped("no extractable text".into()));
-    }
+    };
+    let markdown = read.text;
     let title = pick_title(&title, path);
     let content_hash = hex_digest(markdown.as_bytes());
     let byte_size = std::fs::metadata(path).map(|m| m.len() as i64).ok();
@@ -595,6 +596,7 @@ fn ingest_one(
         ext,
         title,
         markdown,
+        read_by: read.by,
         content_hash,
         byte_size,
         created_at,
@@ -615,6 +617,8 @@ struct ImportedText {
     title: String,
     /// Trimmed, and not empty.
     markdown: String,
+    /// Who made it out of the file ([`readers::line`]).
+    read_by: String,
     /// `markdown`'s.
     content_hash: String,
     byte_size: Option<i64>,
@@ -638,6 +642,7 @@ pub(crate) fn import_text(
         ext: Some("md".into()),
         title: title.into(),
         markdown: text.trim().into(),
+        read_by: readers::line(&[Reader::Plain]),
         content_hash: hex_digest(text.trim().as_bytes()),
         byte_size: None,
         created_at: now.clone(),
@@ -661,6 +666,7 @@ fn write_and_index_import(
         ext,
         title,
         markdown,
+        read_by,
         content_hash,
         byte_size,
         created_at,
@@ -699,6 +705,8 @@ fn write_and_index_import(
         source_id: None,
         external_ref: None,
         versions: VersionLinks::default(),
+        written_by: WrittenBy::NotKnown,
+        read_by: Some(&read_by),
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &markdown))?;
@@ -712,6 +720,7 @@ fn write_and_index_import(
         byte_size,
         created_at: Some(created_at),
         last_activity: Some(ingested_at.clone()),
+        read_by: Some(read_by),
         ingested_at,
         project: "Unsorted".into(),
         linked_projects: Vec::new(),
@@ -769,7 +778,8 @@ fn file_birth_time(path: &Path) -> Option<String> {
 /// document, via a synthetic Markdown body (a metadata chunk + the OCR text). The image's bytes are
 /// the identity (SHA-256 = both the dedupe `content_hash` and `photos.file_hash`), so a moved/renamed
 /// file still dedupes. OCR is requested only when the optional component is installed; declining it
-/// still ingests the photo with its EXIF metadata chunk. With `copy_photos_to_vault`, the original is
+/// still ingests the photo with its EXIF metadata chunk. `taken_at` says in words where a position is
+/// ([`Taken`]). With `copy_photos_to_vault`, the original is
 /// copied into `vault/photos/` (following the vault cipher) and recorded on the `photos` row — this
 /// also applies on a dedupe hit (a re-drop with the opt-in newly checked saves the copy without
 /// re-indexing). On the fresh path that copy happens **after** the index commits and cannot fail the
@@ -780,6 +790,7 @@ fn ingest_photo(
     path: &Path,
     ext: Option<&str>,
     opts: IngestOpts,
+    taken_at: &dyn Fn(f64, f64) -> Taken,
 ) -> Result<Outcome> {
     let (state, vault, cipher) = (hold.state, &hold.vault, &hold.cipher);
     // The image bytes are read once: they are the identity hash, the dedupe key, and (if opted in)
@@ -836,14 +847,24 @@ fn ingest_photo(
         (!t.is_empty()).then(|| t.to_string())
     };
 
+    // Where that was switched on. A photo it fails on is added all the same.
+    let description = (file_reading::pictures(state)?.describe != Describing::Off)
+        .then(|| state.sidecar.describe_image(path))
+        .and_then(|said| {
+            said.inspect_err(|e| eprintln!("ingest: a photo wasn't described ({e})"))
+                .ok()
+        });
+
     let title = photos::photo_title(source_type, &capture_date);
-    let body = photos::photo_markdown(
+    let mut body = photos::photo_markdown(
         source_type,
         &capture_date,
-        analysis.lat,
-        analysis.lon,
+        &(analysis.lat.zip(analysis.lon)).map_or(Taken::Unsaid, |(lat, lon)| taken_at(lat, lon)),
         ocr_text.as_deref().unwrap_or(""),
     );
+    if let Some(said) = &description {
+        body = photos::with_description(&body, said);
+    }
 
     // Opt-in: PREDICT where the copy will go. No IO here — the copy itself happens after the index
     // commits, below. The name is deterministic from the hash, the extension and the cipher's policy,
@@ -865,6 +886,7 @@ fn ingest_photo(
         capture_date: capture_date.clone(),
         file_hash: file_hash.clone(),
         ocr_text,
+        description: photos::description_from_body(&body),
         saved_to_vault,
         vault_path: image_vault_path,
         width: analysis.width,
@@ -877,6 +899,11 @@ fn ingest_photo(
     // capture date doubles as `created_at` so it round-trips on rebuild; the photo block carries the
     // rest. last_activity is seeded from ingest time.
     let vault_name = cipher.on_disk_name(&vault_filename(&title, &file_hash));
+    // Without the text recognition the photo says only what it says about itself.
+    let mut by = vec![Reader::Photo];
+    by.extend(analysis.ocr_ran.then_some(Reader::Ocr));
+    by.extend(description.is_some().then_some(Reader::Describe));
+    let read_by = readers::line(&by);
     let front = Frontmatter {
         title: &title,
         source_path: &path.to_string_lossy(),
@@ -896,6 +923,8 @@ fn ingest_photo(
         source_id: None,
         external_ref: None,
         versions: VersionLinks::default(),
+        written_by: WrittenBy::NotKnown,
+        read_by: Some(&read_by),
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -910,6 +939,7 @@ fn ingest_photo(
         byte_size: Some(byte_size),
         created_at: Some(capture_date),
         last_activity: Some(ingested_at.clone()),
+        read_by: Some(read_by),
         ingested_at,
         project: "Unsorted".into(),
         linked_projects: Vec::new(),
@@ -1063,6 +1093,7 @@ fn ingest_spreadsheet(
     // Write the vault truth (frontmatter + synthetic body) before indexing, like a document. The
     // spreadsheet block carries the satellite counts so a Rebuild reconstructs the `spreadsheets` row.
     let vault_name = cipher.on_disk_name(&vault_filename(&title, &content_hash));
+    let read_by = readers::line(&[Reader::Rows]);
     let front = Frontmatter {
         title: &title,
         source_path: &path.to_string_lossy(),
@@ -1082,6 +1113,8 @@ fn ingest_spreadsheet(
         source_id: None,
         external_ref: None,
         versions: VersionLinks::default(),
+        written_by: WrittenBy::NotKnown,
+        read_by: Some(&read_by),
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -1102,6 +1135,7 @@ fn ingest_spreadsheet(
         byte_size,
         created_at: Some(created_at),
         last_activity: Some(ingested_at.clone()),
+        read_by: Some(read_by),
         ingested_at,
         project: "Unsorted".into(),
         linked_projects: Vec::new(),
@@ -1163,6 +1197,7 @@ pub(crate) fn promote_spreadsheet(
         now,
         linked_projects,
         versions,
+        written_by,
     ): (
         String,
         Option<String>,
@@ -1175,6 +1210,7 @@ pub(crate) fn promote_spreadsheet(
         String,
         Vec<String>,
         VersionLinks,
+        WrittenBy,
     ) = {
         let conn = state.conn()?;
         let (
@@ -1242,6 +1278,7 @@ pub(crate) fn promote_spreadsheet(
             now,
             linked_projects,
             versions,
+            WrittenBy::of(&conn, doc_id)?,
         )
     };
 
@@ -1284,6 +1321,7 @@ pub(crate) fn promote_spreadsheet(
     //    pointer (so a Rebuild reproduces the promoted document, claim included).
     let created = created_at.as_deref().unwrap_or(now.as_str());
     let vault_name = cipher.on_disk_name(&vault_filename(&title, &content_hash));
+    let read_by = readers::line(&[Reader::Rows]);
     let front = Frontmatter {
         title: &title,
         source_path: "",
@@ -1303,6 +1341,8 @@ pub(crate) fn promote_spreadsheet(
         source_id: Some(&source_id),
         external_ref: external_ref.as_deref(),
         versions,
+        written_by,
+        read_by: Some(&read_by),
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -1330,7 +1370,7 @@ pub(crate) fn promote_spreadsheet(
                     content_hash = ?5, ext = ?6, byte_size = ?7, source_path = NULL, \
                     stored_summary = NULL, source_parent_folder_id = NULL, \
                     source_parent_folder_name = NULL, source_folder_path = NULL, \
-                    ingested_at = ?8, last_activity = ?8 \
+                    ingested_at = ?8, last_activity = ?8, read_by = ?9 \
              WHERE id = ?1",
             params![
                 doc_id,
@@ -1341,6 +1381,7 @@ pub(crate) fn promote_spreadsheet(
                 ext,
                 byte_size,
                 now,
+                read_by,
             ],
         )?;
         // This row is no longer an index-only pointer, so it has no CONNECTOR locations (#710) —
@@ -1617,16 +1658,19 @@ pub(crate) fn ingest_note_document(
     // carried across with the rest of the filing or the edit quietly unlinks it. A brand-new note
     // has none.
     // The same goes for its place among the versions of a document (#1452).
-    let (linked_projects, versions) = match &existing {
+    // And who wrote it: an edit doesn't make an AI's text the person's own.
+    let (linked_projects, versions, written_before) = match &existing {
         Some(e) => {
             let conn = state.conn()?;
             (
                 crate::tags::linked_projects(&conn, e.doc_id, &project)?,
                 VersionLinks::of(&conn, e.doc_id)?,
+                WrittenBy::of(&conn, e.doc_id)?,
             )
         }
-        None => (Vec::new(), VersionLinks::default()),
+        None => (Vec::new(), VersionLinks::default(), WrittenBy::NotKnown),
     };
+    let written_by = WrittenBy::of_source(&source_id).or(written_before);
 
     // If we're overwriting an existing note's file in place, snapshot its bytes first so a failed DB
     // half can restore them — the vault file must never diverge from the (rolled-back) DB row it
@@ -1661,6 +1705,8 @@ pub(crate) fn ingest_note_document(
         source_id: Some(&source_id),
         external_ref: None,
         versions,
+        written_by,
+        read_by: None,
     };
     cipher.write_to(&vault_file, &render_markdown(&front, body))?;
 
@@ -1692,6 +1738,7 @@ pub(crate) fn ingest_note_document(
                     byte_size: None,
                     created_at: Some(created_at.clone()),
                     last_activity: Some(now.clone()),
+                    read_by: None,
                     ingested_at: now.clone(),
                     project: project.clone(),
                     linked_projects: linked_projects.clone(),
@@ -1700,6 +1747,7 @@ pub(crate) fn ingest_note_document(
                     reviewed,
                     source: SourceMeta {
                         source_id: Some(source_id.clone()),
+                        written_by,
                         ..SourceMeta::default()
                     },
                 };
@@ -1718,7 +1766,7 @@ pub(crate) fn ingest_note_document(
                             source_path = NULL, stored_summary = NULL, source_modified_at = NULL, \
                             source_content_hash = NULL, source_parent_folder_id = NULL, \
                             source_parent_folder_name = NULL, source_folder_path = NULL, \
-                            ingested_at = ?8, last_activity = ?8 \
+                            ingested_at = ?8, last_activity = ?8, read_by = NULL \
                      WHERE id = ?1",
                     params![
                         doc_id,
@@ -1735,6 +1783,7 @@ pub(crate) fn ingest_note_document(
                 // its body is a file PM stores now. Leaving them behind would keep the promoted file in
                 // its connector's known set and make the reconcile treat it as a live pointer.
                 crate::locations::forget_all(&tx, doc_id)?;
+                written_by.write(&tx, doc_id)?;
                 tx.commit()?;
                 load_document(&conn, doc_id)
             }
@@ -1832,7 +1881,7 @@ fn photo_copy_base_name(file_hash: &str, ext: Option<&str>) -> String {
 ///
 /// Tries both on-disk forms, because a photo keeps the name it was saved under: a vault whose
 /// encryption policy later flipped has its originals re-encoded **in place** by
-/// [`convert_photo_originals`], so the `.pmenc` suffix reflects the policy at save time, not now.
+/// [`convert_bytes`], so the `.pmenc` suffix reflects the policy at save time, not now.
 fn find_saved_photo_copy(vault: &Path, file_hash: &str, ext: Option<&str>) -> Option<String> {
     let base = photo_copy_base_name(file_hash, ext);
     let encrypted = format!("{base}{}", crate::vault::ENCRYPTED_SUFFIX);
@@ -2374,7 +2423,7 @@ fn rebuild_one(
     // The header always writes these two lines, blank when the document has neither, so blank reads
     // back as "none": the row a note or a document written in PM was given in the first place.
     let stated = |key: &str| fields.get(key).filter(|v| !v.is_empty()).cloned();
-    let meta = DocMeta {
+    let mut meta = DocMeta {
         source_path: stated("source_path"),
         vault_path: vault_rel.to_string(),
         title,
@@ -2403,6 +2452,7 @@ fn rebuild_one(
             .cloned()
             .or_else(|| Some(ingested_at.clone())),
         ingested_at,
+        read_by: read_by_from_fields(&fields).map(String::from),
         source: if photo.is_some() {
             SourceMeta::photo()
         } else if spreadsheet.is_some() {
@@ -2427,6 +2477,7 @@ fn rebuild_one(
             }
         },
     };
+    meta.source.written_by = WrittenBy::from_fields(&fields);
     upsert_document(
         state,
         &meta,
@@ -2697,8 +2748,8 @@ pub(crate) fn index_document(
 
 /// Write a document's satellite rows — the photo's capture/OCR/copy truth, or a spreadsheet's sheet/row
 /// counts + truncation record — in the SAME transaction as the document itself, so a row and its
-/// satellite are never inconsistent. `photos.visual_description` and `spreadsheets.structured_data_summary`
-/// are left to their NULL defaults (reserved for later enrichment; no writer this stage).
+/// satellite are never inconsistent. `photos.visual_description`
+/// of a photo is what its body says ([`photos::description_from_body`]); a spreadsheet's summary is left NULL.
 ///
 /// Extracted so the rebuild's in-place [`upsert_document`] writes them identically to a fresh
 /// [`index_document`] — the satellite shape must not drift between the two paths.
@@ -2712,8 +2763,8 @@ fn insert_satellites(
         tx.execute(
             "INSERT INTO photos \
              (document_id, source_path, source_type, capture_date, file_hash, ocr_text, \
-              saved_to_vault, vault_path, width, height, lat, lon) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+              saved_to_vault, vault_path, width, height, lat, lon, visual_description) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 doc_id,
                 p.source_path,
@@ -2727,6 +2778,7 @@ fn insert_satellites(
                 p.height,
                 p.lat,
                 p.lon,
+                p.description,
             ],
         )?;
     }
@@ -2853,8 +2905,9 @@ fn update_document_row(tx: &Connection, doc_id: i64, meta: &DocMeta) -> Result<(
          source_last_modified_by = COALESCE(?25, source_last_modified_by), \
          source_created_at = COALESCE(?26, source_created_at), \
          source_size_bytes = COALESCE(?27, source_size_bytes), \
-         source_folder_path = COALESCE(?28, source_folder_path) \
-         WHERE id = ?29",
+         source_folder_path = COALESCE(?28, source_folder_path), written_by = ?29, \
+         read_by = ?30 \
+         WHERE id = ?31",
         params![
             meta.source_path,
             meta.title,
@@ -2889,6 +2942,8 @@ fn update_document_row(tx: &Connection, doc_id: i64, meta: &DocMeta) -> Result<(
                 .source_folder_path
                 .as_deref()
                 .map(crate::locations::encode_folder_path),
+            meta.source.written_by.word(),
+            meta.read_by,
             doc_id,
         ],
     )?;
@@ -2936,9 +2991,9 @@ pub(crate) fn insert_document_row(tx: &Connection, meta: &DocMeta) -> Result<i64
           source_content_hash, stored_summary, \
           source_parent_folder_id, source_parent_folder_name, source_account, \
           source_author, source_last_modified_by, source_created_at, source_size_bytes, \
-          source_folder_path) \
+          source_folder_path, written_by, read_by) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, \
-                 ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
+                 ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31)",
         params![
             meta.source_path,
             meta.vault_path,
@@ -2972,6 +3027,8 @@ pub(crate) fn insert_document_row(tx: &Connection, meta: &DocMeta) -> Result<i64
                 .source_folder_path
                 .as_deref()
                 .map(crate::locations::encode_folder_path),
+            meta.source.written_by.word(),
+            meta.read_by,
         ],
     )?;
     let doc_id = tx.last_insert_rowid();
@@ -3187,6 +3244,9 @@ pub(crate) fn clear_document_chunks(tx: &Connection, doc_id: i64) -> Result<()> 
 /// cascades in the *delete-documents* direction, but we delete bottom-up. Caller owns the transaction.
 pub(crate) fn delete_document(tx: &Connection, doc_id: i64) -> Result<()> {
     clear_document_chunks(tx, doc_id)?;
+    // A file it was in step with is a file of its own again, and an edit on its way there has nowhere to
+    // come from any more.
+    crate::connected_edit::linked::forget(tx, doc_id)?;
     // Snapshot the registry rows this document holds BEFORE it goes: `document_tags` cascades off
     // `documents`, so afterwards nothing can say which tags just lost a member. Filing prunes the
     // tags each write orphans (`tags::set_document_projects`), and a DELETE is the other way a tag
@@ -3236,7 +3296,8 @@ pub(crate) fn leaf_embed_texts(chunks: &[splitter::Chunk]) -> Vec<String> {
     chunks
         .iter()
         .filter(|c| c.kind == ChunkKind::Leaf)
-        .map(|c| c.embed_content.clone())
+        // A picture counts as what it shows: the name of its file says nothing.
+        .map(|c| crate::pictures::as_words(&c.embed_content).into_owned())
         .collect()
 }
 
@@ -3247,7 +3308,7 @@ const DOCUMENT_COLUMNS: &str = "d.id, d.title, d.source_path, d.ext, d.byte_size
      d.created_at, d.ingested_at, d.project, d.tags, d.importance, d.reviewed, d.last_activity, \
      d.source_type, d.source_state, d.external_ref, d.source_id, \
      d.source_parent_folder_id, d.source_parent_folder_name,      d.source_author, d.source_last_modified_by, d.source_created_at, d.source_size_bytes, \
-     d.source_modified_at, COALESCE(d.pm_refreshed_at, d.ingested_at), d.source_folder_path";
+     d.source_modified_at, COALESCE(d.pm_refreshed_at, d.ingested_at), d.source_folder_path, d.written_by";
 
 /// Fill in each document's extra project memberships and its newer version, in ONE query each for the
 /// whole list. A lookup per document would be an N+1 across the entire library — which is exactly the
@@ -3356,6 +3417,7 @@ fn row_to_document(row: &rusqlite::Row) -> rusqlite::Result<Document> {
         // `unwrap_or_default()` and would simply come back empty.
         linked_projects: Vec::new(),
         newer_version: None,
+        written_by: row.get(26)?,
         tags: serde_json::from_str(&tags_json).unwrap_or_default(),
         importance: row.get(10)?,
         reviewed: reviewed != 0,
@@ -3582,6 +3644,7 @@ fn photo_from_fields(
         capture_date: fields.get("created_at").cloned().unwrap_or_default(),
         file_hash: content_hash.to_string(),
         ocr_text: photos::ocr_text_from_body(body),
+        description: photos::description_from_body(body),
         saved_to_vault: fields
             .get("photo_saved_to_vault")
             .map(|v| v.trim() == "true")
@@ -3596,6 +3659,14 @@ fn photo_from_fields(
         lat: fields.get("photo_lat").and_then(|v| v.trim().parse().ok()),
         lon: fields.get("photo_lon").and_then(|v| v.trim().parse().ok()),
     })
+}
+
+/// Who read the document's file, as its header says it. A blank line is what an edit leaves: nobody did.
+fn read_by_from_fields(fields: &std::collections::HashMap<String, String>) -> Option<&str> {
+    fields
+        .get(READ_BY)
+        .map(String::as_str)
+        .filter(|by| !by.is_empty())
 }
 
 /// Record an opt-in saved original in **both** places that describe one: the photo's vault Markdown
@@ -3743,6 +3814,8 @@ fn rewrite_photo_vault_block(
         source_id: fields.get("source_id").map(String::as_str),
         external_ref: fields.get("external_ref").map(String::as_str),
         versions: VersionLinks::from_fields(&fields),
+        written_by: WrittenBy::from_fields(&fields),
+        read_by: read_by_from_fields(&fields),
     };
     cipher.write_to(&file, &render_markdown(&front, body))?;
     Ok(())
@@ -3911,6 +3984,8 @@ fn rewrite_vault_metadata(
         source_id: fields.get("source_id").map(String::as_str),
         external_ref: fields.get("external_ref").map(String::as_str),
         versions: VersionLinks::of(tx, doc_id)?,
+        written_by: WrittenBy::of(tx, doc_id)?,
+        read_by: read_by_from_fields(&fields),
     };
     cipher.write_to(&file, &render_markdown(&front, body))?;
 
@@ -4047,7 +4122,14 @@ struct Frontmatter<'a> {
     /// Which document replaced this one, and the key others name this one by (#1452). Two lines, each
     /// there only when set. A document that is new to PM has neither.
     versions: VersionLinks,
+    /// Who wrote it, where PM knows (#1712): one line, there only then.
+    written_by: WrittenBy,
+    /// Who made the text out of the file ([`crate::readers`], #1703): one line, there only when PM knows.
+    read_by: Option<&'a str>,
 }
+
+/// The header line of [`Frontmatter::read_by`].
+const READ_BY: &str = "read_by";
 
 /// Render YAML front-matter + body. `tags` is written flow-style on one line
 /// (`["a", "b"]`) so the flat parser reads it back as a single field.
@@ -4072,7 +4154,7 @@ fn render_markdown(f: &Frontmatter, body: &str) -> String {
          importance: {}\n\
          last_activity: {}\n\
          reviewed: {}\n\
-         {}{}{}{}{}---\n\n{}\n",
+         {}{}{}{}{}{}{}---\n\n{}\n",
         yaml_quote(f.title),
         yaml_quote(f.source_path),
         f.ext.unwrap_or(""),
@@ -4087,6 +4169,10 @@ fn render_markdown(f: &Frontmatter, body: &str) -> String {
         f.reviewed,
         render_source_pointer(f.source_id, f.external_ref),
         f.versions.header_lines(),
+        f.written_by.header_line(),
+        f.read_by
+            .map(|by| format!("{READ_BY}: {by}\n"))
+            .unwrap_or_default(),
         f.photo.map(render_photo_block).unwrap_or_default(),
         f.spreadsheet
             .map(render_spreadsheet_block)
@@ -4385,6 +4471,8 @@ pub(crate) struct SourceMeta {
     /// ingested — an index-only pointer has no such file. `None` for a Google-native Doc/Sheet/Slide,
     /// which has no byte size at all.
     pub source_size_bytes: Option<i64>,
+    /// Who wrote it, where PM knows (#1712).
+    pub written_by: WrittenBy,
 }
 
 impl Default for SourceMeta {
@@ -4404,6 +4492,7 @@ impl Default for SourceMeta {
             source_last_modified_by: None,
             source_created_at: None,
             source_size_bytes: None,
+            written_by: WrittenBy::NotKnown,
         }
     }
 }
@@ -4460,6 +4549,8 @@ pub(crate) struct DocMeta {
     pub importance: Option<String>,
     pub reviewed: bool,
     pub last_activity: Option<String>,
+    /// Who made the text out of the file ([`crate::readers`]).
+    pub read_by: Option<String>,
     /// Source discriminator + pointer. Vault ingest leaves this at `SourceMeta::default()`.
     pub source: SourceMeta,
 }
@@ -4664,41 +4755,46 @@ pub(crate) fn walk_vault_markdown(vault: &Path) -> Result<(Vec<VaultFile>, usize
     Ok((files, unreadable))
 }
 
-/// Every "keep a copy" original under [`PHOTOS_SUBDIR`], plus how many entries the walk could not
-/// read — same counter, same meaning and same conservatism as [`walk_vault_markdown`]'s.
+/// Every byte file of the vault ([`BYTE_SUBDIRS`]: the "keep a copy" photo originals, and the pictures in
+/// PM's own documents), plus how many entries the walk could not read: same counter, same meaning and same
+/// conservatism as [`walk_vault_markdown`]'s.
 ///
 /// Deliberately NOT folded into [`walk_vault_markdown`]: [`is_vault_markdown`] accepts any `.pmenc`,
 /// so a photos-inclusive document walk would hand every saved photo to the rebuild sweep as a
 /// document. The two walks answer different questions over the same vault and must stay separate.
-///
-/// The `keep` predicate is an allow-list, not a catch-all: only the encrypted originals and the
-/// plaintext photo extensions. Anything else under `photos/` is left alone.
 pub(crate) fn walk_vault_photos(vault: &Path) -> Result<(Vec<VaultFile>, usize)> {
     let mut files = Vec::new();
+    let mut unreadable = 0;
+    for sub in BYTE_SUBDIRS {
+        let (found, unseen) = walk_vault_bytes(vault, sub)?;
+        files.extend(found);
+        unreadable += unseen;
+    }
+    Ok((files, unreadable))
+}
+
+/// [`walk_vault_photos`] of one of the folders.
+///
+/// The `keep` predicate is an allow-list, not a catch-all: only the encrypted files and the plaintext
+/// extensions PM writes there. Anything else is left alone.
+pub(crate) fn walk_vault_bytes(vault: &Path, sub: &str) -> Result<(Vec<VaultFile>, usize)> {
+    let mut files = Vec::new();
     let mut unreadable = 0usize;
-    let dir = vault.join(PHOTOS_SUBDIR);
+    let dir = vault.join(sub);
     match probe(&dir) {
         Ok(Some(meta)) if meta.is_dir() => {}
-        // No photos folder is not incompleteness — a vault where nobody kept a copy simply has none.
+        // No such folder is not incompleteness: a vault where nobody kept a copy simply has none.
         Ok(_) => return Ok((files, unreadable)),
         // But a `photos/` we could not stat is NOT "nobody kept a copy": the check that the vault is
         // whole would then pass without having read a single saved original.
         Err(_) => return Ok((files, 1)),
     }
-    if collect_dir(
-        &dir,
-        Some(PHOTOS_SUBDIR),
-        &mut files,
-        &mut unreadable,
-        |p| {
-            matches!(extension(p).as_deref(), Some("pmenc"))
-                || extension(p)
-                    .as_deref()
-                    .is_some_and(|e| PHOTO_EXTS.contains(&e))
-        },
-    )
-    .is_err()
-    {
+    let keep = |p: &Path| {
+        extension(p)
+            .as_deref()
+            .is_some_and(|e| matches!(e, "pmenc" | "gif") || PHOTO_EXTS.contains(&e))
+    };
+    if collect_dir(&dir, Some(sub), &mut files, &mut unreadable, keep).is_err() {
         unreadable += 1;
     }
     Ok((files, unreadable))
@@ -4885,11 +4981,12 @@ pub(crate) fn convert_markdown(
 }
 
 /// Re-encode a vault's files from `read_with` to `write_with` — **all** of them: the Markdown
-/// documents *and* the opt-in saved photo originals under `photos/`. Returns the total changed.
+/// documents, the opt-in saved photo originals under `photos/` *and* the documents' own pictures under
+/// `pictures/`. Returns the total changed.
 ///
 /// This is the single entry point for the file half of a key or policy migration, and it exists to
-/// make one specific bug unrepresentable. The vault is a flat folder of Markdown **plus** the one
-/// [`PHOTOS_SUBDIR`] subfolder, and every walk in this module is deliberately non-recursive — so
+/// make one specific bug unrepresentable. The vault is a flat folder of Markdown **plus** the
+/// [`BYTE_SUBDIRS`], and every walk in this module is deliberately non-recursive — so
 /// "convert the vault" implemented as [`convert_markdown`] alone type-checks, passes its own tests,
 /// and silently strands every saved original under the previous key. It did exactly that until
 /// v3.19.2. Call this; don't hand-roll the pair at the call site.
@@ -4902,12 +4999,25 @@ pub(crate) fn convert_vault_files(
     // Nothing is said to be converted before the caller's next journal write.
     let _folders = crate::vault::FolderSync::once_at_the_end();
     let documents = convert_markdown(conn, dir, read_with, write_with)?;
-    let originals = convert_photo_originals(dir, read_with, write_with)?;
-    Ok(documents + originals)
+    let mut others = 0;
+    for sub in BYTE_SUBDIRS {
+        others += convert_bytes(dir, sub, read_with, write_with)?;
+    }
+    Ok(documents + others)
 }
 
-/// Re-encode every opt-in saved photo original under `vault/photos/` from `read_with` to
-/// `write_with` — the byte analogue of [`convert_markdown`], and the other half of a key migration.
+/// [`convert_bytes`] for the photo originals alone.
+#[cfg(test)]
+pub(crate) fn convert_photo_originals(
+    dir: &Path,
+    read_with: &MarkdownCipher,
+    write_with: &MarkdownCipher,
+) -> Result<usize> {
+    convert_bytes(dir, PHOTOS_SUBDIR, read_with, write_with)
+}
+
+/// Re-encode every file in one of the vault's [`BYTE_SUBDIRS`], the saved photo originals say, from
+/// `read_with` to `write_with` — the byte analogue of [`convert_markdown`], and the other half of a key migration.
 /// Prefer [`convert_vault_files`], which pairs the two halves so neither can be forgotten.
 /// Returns how many files changed.
 ///
@@ -4920,7 +5030,8 @@ pub(crate) fn convert_vault_files(
 /// *and* under the target key ⇒ skip), so an interrupted migration is safe to re-run.
 ///
 /// Unlike Markdown, the file is **not renamed** when the encryption policy flips: a photo's on-disk
-/// name is recorded in `photos.vault_path` *and* in its document's front-matter, so renaming would
+/// name is recorded in `photos.vault_path` *and* in its document's front-matter, and a picture is found
+/// under either name, so renaming would
 /// mean rewriting both from inside the migration's riskiest phase — to buy nothing functional, since
 /// [`MarkdownCipher::read_bytes`] dispatches on the magic bytes and `aad_stem` already ignores the
 /// suffix (the AAD is identical either way). The cost is cosmetic and worth naming: after a vault is
@@ -4932,15 +5043,16 @@ pub(crate) fn convert_vault_files(
 /// **Fails closed on anything it cannot read** — see [`rekey_refusal`]. This half had three separate
 /// holes, all the same one: a `photos/` that would not stat read as "nobody kept a copy", an entry
 /// that would not read was filtered away, and a file that would not stat was skipped as "not a file".
-pub(crate) fn convert_photo_originals(
+fn convert_bytes(
     dir: &Path,
+    sub: &str,
     read_with: &MarkdownCipher,
     write_with: &MarkdownCipher,
 ) -> Result<usize> {
-    let photos = dir.join(PHOTOS_SUBDIR);
+    let photos = dir.join(sub);
     let unlistable = |e: &dyn std::fmt::Display| {
         rekey_refusal(format!(
-            "the saved photo originals at {} could not be listed: {e}",
+            "the saved {sub} at {} could not be listed: {e}",
             photos.display()
         ))
     };
@@ -5061,45 +5173,47 @@ pub(crate) fn export_plaintext(
         std::fs::write(out, content)?;
         written += 1;
     }
-    // The saved photo originals live one level down and are encrypted with the same subkey, so the
-    // escape hatch only tells the truth if they come out too — under their real `.png`/`.jpg` name,
+    // The saved photo originals and the documents' own pictures live one level down and are encrypted with
+    // the same subkey, so the escape hatch only tells the truth if they come out too — under their real `.png`/`.jpg` name,
     // which is what makes the exported folder openable by anything other than PM.
-    let photos = vault.join(PHOTOS_SUBDIR);
-    let has_photos = match probe(&photos) {
-        Ok(Some(meta)) => meta.is_dir(),
-        // No `photos/` at all — nobody kept a copy, so there is nothing to free.
-        Ok(None) => false,
-        // But a `photos/` we could not stat would have read as "no photos" and produced an export
-        // silently missing every saved original — the files the user was told they could delete the
-        // source of. `entry?` below already propagates for the same reason.
-        Err(e) => {
-            return Err(export_refusal(format!(
-                "the saved photo originals at {} could not be read: {e}",
-                photos.display()
-            )))
-        }
-    };
-    if has_photos {
-        let out_dir = dest.join(PHOTOS_SUBDIR);
-        std::fs::create_dir_all(&out_dir)?;
-        for entry in std::fs::read_dir(&photos)? {
-            go_on()?;
-            let path = entry?.path();
-            match probe(&path) {
-                Ok(Some(meta)) if meta.is_file() => {}
-                // Not a file, or gone since the listing — nothing to export either way.
-                Ok(_) => continue,
-                Err(e) => {
-                    return Err(export_refusal(format!(
-                        "{} could not be read: {e}",
-                        path.display()
-                    )))
-                }
+    for sub in BYTE_SUBDIRS {
+        let photos = vault.join(sub);
+        let has_photos = match probe(&photos) {
+            Ok(Some(meta)) => meta.is_dir(),
+            // No `photos/` at all — nobody kept a copy, so there is nothing to free.
+            Ok(None) => false,
+            // But a `photos/` we could not stat would have read as "no photos" and produced an export
+            // silently missing every saved original — the files the user was told they could delete the
+            // source of. `entry?` below already propagates for the same reason.
+            Err(e) => {
+                return Err(export_refusal(format!(
+                    "the saved {sub} at {} could not be read: {e}",
+                    photos.display()
+                )))
             }
-            let bytes = cipher.read_bytes(&path)?;
-            let out_name = MarkdownCipher::logical_name(&file_name(&path));
-            std::fs::write(out_dir.join(out_name), bytes)?;
-            written += 1;
+        };
+        if has_photos {
+            let out_dir = dest.join(sub);
+            std::fs::create_dir_all(&out_dir)?;
+            for entry in std::fs::read_dir(&photos)? {
+                go_on()?;
+                let path = entry?.path();
+                match probe(&path) {
+                    Ok(Some(meta)) if meta.is_file() => {}
+                    // Not a file, or gone since the listing — nothing to export either way.
+                    Ok(_) => continue,
+                    Err(e) => {
+                        return Err(export_refusal(format!(
+                            "{} could not be read: {e}",
+                            path.display()
+                        )))
+                    }
+                }
+                let bytes = cipher.read_bytes(&path)?;
+                let out_name = MarkdownCipher::logical_name(&file_name(&path));
+                std::fs::write(out_dir.join(out_name), bytes)?;
+                written += 1;
+            }
         }
     }
     Ok(written)
@@ -5309,22 +5423,6 @@ impl OptionalExists for std::result::Result<(), rusqlite::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_photo_left_out_of_a_sync_is_not_called_unsupported() {
-        for photo in ["shot.png", "Holiday.JPG", "a.b.heic"] {
-            assert!(
-                no_text_reason(photo).contains("doesn't read photos in"),
-                "{photo}"
-            );
-        }
-        for other in ["notes.txt", "scan.tiff", "no extension", ""] {
-            assert!(
-                no_text_reason(other).starts_with("No text found"),
-                "{other}"
-            );
-        }
-    }
 
     #[test]
     fn note_ids_from_the_pinboard_and_chat_are_accepted() {
@@ -6020,6 +6118,7 @@ mod tests {
     /// An index-only item as a connector lands it: the shape a local folder's first file takes.
     fn connector_item(source_id: &str) -> DocMeta {
         DocMeta {
+            read_by: None,
             source_path: None,
             vault_path: format!("idx://{source_id}"),
             title: "new-quote.txt".into(),
@@ -6154,6 +6253,7 @@ mod tests {
         .unwrap();
 
         let meta = DocMeta {
+            read_by: None,
             source_path: None,
             vault_path: "v.md".into(),
             title: "V, re-titled".into(),
@@ -6206,6 +6306,7 @@ mod tests {
         .unwrap();
 
         let meta = DocMeta {
+            read_by: None,
             source_path: None,
             vault_path: "v.md".into(),
             title: "V".into(),
@@ -6255,6 +6356,7 @@ mod tests {
         .unwrap();
 
         let meta = DocMeta {
+            read_by: None,
             source_path: None,
             vault_path: "v.md".into(),
             title: "V".into(),
@@ -7132,6 +7234,8 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
+            read_by: None,
         };
         let rendered = render_markdown(&front, "Body text here.");
         let (fields, body) = parse_frontmatter(&rendered).unwrap();
@@ -7160,6 +7264,7 @@ mod tests {
             capture_date: "2026-03-12".into(),
             file_hash: "deadbeefcafe".into(),
             ocr_text: Some("Total due £42.00".into()),
+            description: None,
             saved_to_vault: true,
             vault_path: Some(photo_copy_rel_path(&cipher, "deadbeefcafe", Some("png"))),
             width: Some(1170),
@@ -7170,8 +7275,7 @@ mod tests {
         let body = photos::photo_markdown(
             rec.source_type,
             &rec.capture_date,
-            rec.lat,
-            rec.lon,
+            &Taken::At(55.95, -3.19),
             rec.ocr_text.as_deref().unwrap_or(""),
         );
         let title = photos::photo_title(rec.source_type, &rec.capture_date);
@@ -7194,6 +7298,8 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
+            read_by: None,
         };
         let rendered = render_markdown(&front, &body);
         let (fields, parsed_body) = parse_frontmatter(&rendered).unwrap();
@@ -7239,6 +7345,8 @@ mod tests {
                 source_id: None,
                 external_ref: None,
                 versions: VersionLinks::default(),
+                written_by: WrittenBy::NotKnown,
+                read_by: None,
             },
             "just text",
         );
@@ -7276,6 +7384,8 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
+            read_by: None,
         };
         let rendered = render_markdown(&front, "## Sheet: Budget\n\n### Overview\n\ntext\n");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7312,6 +7422,8 @@ mod tests {
                 source_id: None,
                 external_ref: None,
                 versions: VersionLinks::default(),
+                written_by: WrittenBy::NotKnown,
+                read_by: None,
             },
             "just text",
         );
@@ -7348,6 +7460,8 @@ mod tests {
             source_id: Some("gdrive:a@b.com:F1"),
             external_ref: Some("https://docs.google.com/spreadsheets/d/F1/edit"),
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
+            read_by: None,
         };
         let rendered = render_markdown(&front, "## Sheet: S\n\n### Overview\n\ntext\n");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7477,6 +7591,7 @@ mod tests {
             capture_date: "2026-03-12".into(),
             file_hash: hash.into(),
             ocr_text: Some("Total due".into()),
+            description: None,
             saved_to_vault: saved.is_some(),
             vault_path: saved.map(String::from),
             width: Some(100),
@@ -7484,8 +7599,12 @@ mod tests {
             lat: None,
             lon: None,
         };
-        let body =
-            photos::photo_markdown(rec.source_type, &rec.capture_date, None, None, "Total due");
+        let body = photos::photo_markdown(
+            rec.source_type,
+            &rec.capture_date,
+            &Taken::Unsaid,
+            "Total due",
+        );
         let title = photos::photo_title(rec.source_type, &rec.capture_date);
         let front = Frontmatter {
             title: &title,
@@ -7506,6 +7625,8 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
+            read_by: None,
         };
         cipher
             .write_to(&vault.join(name), &render_markdown(&front, &body))
@@ -7535,6 +7656,7 @@ mod tests {
             capture_date: "2026-03-12".into(),
             file_hash: "imghash".into(),
             ocr_text: None,
+            description: None,
             saved_to_vault: false, // what the stale block says
             vault_path: None,
             width: None,
@@ -7583,6 +7705,7 @@ mod tests {
             capture_date: "2026-03-12".into(),
             file_hash: "imghash".into(),
             ocr_text: None,
+            description: None,
             saved_to_vault: false,
             vault_path: None,
             width: None,
@@ -7730,6 +7853,8 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
+            read_by: None,
         };
         let rendered = render_markdown(&front, "x");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7764,6 +7889,8 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
+            read_by: None,
         };
         let rendered = render_markdown(&front, "body");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -8150,6 +8277,8 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
+            read_by: None,
         };
         let original = render_markdown(&front, "body");
         std::fs::write(vault.join("doc.md"), &original).unwrap();
@@ -8245,6 +8374,8 @@ mod tests {
             source_id: Some("note:n1"),
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
+            read_by: None,
         };
         let rendered = render_markdown(&front, body);
         let (fields, read) = parse_frontmatter(&rendered).unwrap();
@@ -8301,6 +8432,8 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
+            read_by: None,
         };
         let rendered = render_markdown(&front, "body");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -8354,6 +8487,8 @@ mod tests {
             source_id: Some(source_id),
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
+            read_by: None,
         };
         cipher
             .write_to(file, &render_markdown(&front, "body"))

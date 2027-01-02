@@ -25,6 +25,17 @@ function Icon({ children }: { children: ReactNode }) {
   );
 }
 
+/** The whole page, and back into a window. */
+export const PlaceIcon = ({ page }: { page: boolean }) => (
+  <Icon>
+    {page ? (
+      <path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" />
+    ) : (
+      <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+    )}
+  </Icon>
+);
+
 export const UndoIcon = () => (
   <Icon>
     <path d="M8 5 4 9l4 4" />
@@ -139,6 +150,14 @@ export const TableIcon = () => (
     <rect x="3" y="5" width="18" height="14" rx="1.5" />
     <path d="M3 10h18" />
     <path d="M12 5v14" />
+  </Icon>
+);
+
+export const PictureIcon = () => (
+  <Icon>
+    <rect x="3" y="5" width="18" height="14" rx="1.5" />
+    <circle cx="8.5" cy="10" r="1.5" />
+    <path d="m4 18 5.5-5 3.5 3 3-2.5 5 4.5" />
   </Icon>
 );
 

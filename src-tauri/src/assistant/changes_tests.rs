@@ -81,7 +81,7 @@ fn edit(id: i64, set: Value) -> Change {
 
 fn suggest(conn: &Connection, changes: Vec<Change>) -> Proposed {
     let drafts = changes.into_iter().map(draft).collect();
-    propose(conn, REPORT, "Daily plan", drafts, Small::Ask, &now()).unwrap()
+    propose(conn, REPORT, "Daily plan", drafts, Small::Ask, &now(), None).unwrap()
 }
 
 fn yes(conn: &Connection, ids: &[i64]) -> Vec<Outcome> {
@@ -254,6 +254,7 @@ fn every_kind_can_be_refused_and_is_not_suggested_again() {
         vec![draft(add("Buy a rake"))],
         Small::Ask,
         &now(),
+        None,
     );
     assert_eq!(asked.unwrap().entries.len(), 1);
     conn.execute("UPDATE tasks SET deadline = '2027-02-01' WHERE id = 2", [])
@@ -373,6 +374,7 @@ fn what_others_wrote_is_one_plain_line_and_nothing_else() {
         }],
         Small::AtOnce,
         &now(),
+        None,
     )
     .unwrap();
     let entry = &told.entries[0];
@@ -420,7 +422,7 @@ fn only_one_small_change_the_person_asked_for_skips_the_question() {
         } else {
             Small::NotSaid
         };
-        let told = propose(&conn, origin, said, drafts, choice, &now()).unwrap();
+        let told = propose(&conn, origin, said, drafts, choice, &now(), None).unwrap();
         // The choice is offered exactly where it would have mattered.
         let covered = told.entries[0].small && told.dropped == 0;
         assert_eq!(told.offer, covered && !at_once);
@@ -612,6 +614,25 @@ fn a_deleted_task_comes_back_without_the_links_that_are_gone() {
 }
 
 #[test]
+fn a_deleted_task_comes_back_with_its_people_and_the_log_names_none() {
+    let (_dir, conn) = store();
+    conn.execute_batch(
+        "INSERT INTO people(id, uid, display_name) VALUES
+           (1, '00000000000000000000000000000001', 'Ada Example'),
+           (2, '00000000000000000000000000000002', 'Ben Example');
+         INSERT INTO task_people(task_id, person_id) VALUES (1, 1), (1, 2);",
+    )
+    .unwrap();
+    let was = tasks::stored(&conn, 1).unwrap().unwrap().people;
+    let id = apply(&conn, Change::DeleteTask { id: 1 });
+    let shown = serde_json::to_string(&log(&conn, 0, 10).unwrap()).unwrap();
+    assert!(!shown.contains("person") && !shown.contains("Example"));
+    assert_eq!(back(&conn, &[id]), [Outcome::Done { id }]);
+    let task = tasks::stored(&conn, 1).unwrap().unwrap();
+    assert_eq!((task.people.len(), task.people), (2, was));
+}
+
+#[test]
 fn an_edit_moves_a_plan_whole_and_lets_go_of_another_projects_milestone() {
     let (_dir, conn) = store();
     let told = suggest(
@@ -651,6 +672,7 @@ fn a_new_batch_replaces_what_waited_from_the_same_side_only() {
             vec![draft(add(title))],
             Small::Ask,
             &now(),
+            None,
         )
         .unwrap()
     };
@@ -681,6 +703,42 @@ fn a_batch_has_a_limit_and_no_doubles() {
     assert_eq!((told.entries.len(), told.dropped), (MOST, 10));
     let told = suggest(&conn, vec![add("Same"), add("Same")]);
     assert_eq!((told.entries.len(), told.dropped), (1, 1));
+}
+
+/// For telling apart, later, what the person took as it was from what they put right, and whose it was.
+#[test]
+fn a_suggestion_keeps_its_model_and_whether_the_person_rewrote_it() {
+    let (_dir, conn) = store();
+    let drafts = vec![draft(add("Buy a rake")), draft(add("Oil the hinge"))];
+    let told = propose(
+        &conn,
+        REPORT,
+        "Daily plan",
+        drafts,
+        Small::Ask,
+        &now(),
+        Some("small"),
+    )
+    .unwrap();
+    let (first, second) = (told.entries[0].id, told.entries[1].id);
+    // Opened and saved with nothing changed is no rewriting.
+    revise(&conn, second, add("Oil the hinge"), &now()).unwrap();
+    revise(&conn, first, add("Buy two rakes"), &now()).unwrap();
+    yes(&conn, &[first, second]);
+    let kept = |id: i64| -> (Option<String>, bool, String) {
+        conn.query_row(
+            "SELECT b.model, c.revised, c.state \
+               FROM assistant_changes c JOIN assistant_batches b ON b.id = c.batch_id WHERE c.id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(kept(first), (Some("small".into()), true, APPLIED.into()));
+    assert_eq!(kept(second), (Some("small".into()), false, APPLIED.into()));
+    // PM's own code wrote this one.
+    let own = suggest(&conn, vec![add("Call")]).entries[0].id;
+    assert_eq!(kept(own), (None, false, PROPOSED.into()));
 }
 
 #[test]
@@ -762,6 +820,7 @@ fn words_that_are_not_the_persons_own_always_ask() {
             vec![draft(change)],
             Small::AtOnce,
             &now(),
+            None,
         )
         .unwrap();
         let entry = &told.entries[0];
@@ -892,6 +951,7 @@ fn one_app_never_clears_what_another_or_the_assistant_suggested() {
         ))],
         Small::Ask,
         &now(),
+        None,
     )
     .unwrap();
     assert_eq!(left(&conn, "Desk", done(1)), Left::Waits);
@@ -907,7 +967,7 @@ fn one_app_never_clears_what_another_or_the_assistant_suggested() {
     let days: Vec<_> = planned.map(|w| w.fields[0].to.clone()).collect();
     assert_eq!(days, [Some("2026-12-31".to_owned())]);
     // And a new plan of the day leaves the apps' alone.
-    propose(&conn, REPORT, "", Vec::new(), Small::Ask, &now()).unwrap();
+    propose(&conn, REPORT, "", Vec::new(), Small::Ask, &now(), None).unwrap();
     assert_eq!(waiting(&conn).unwrap().len(), 4);
 }
 
@@ -1147,7 +1207,7 @@ fn an_event_is_never_changed_by_way_of_a_suggestion() {
         assert!(!change.is_small());
         assert_eq!(suggest(&conn, vec![change.clone()]).dropped, 1);
         let focus = vec![draft(change.clone())];
-        let asked = propose(&conn, FOCUS, "dentist", focus, Small::AtOnce, &now()).unwrap();
+        let asked = propose(&conn, FOCUS, "dentist", focus, Small::AtOnce, &now(), None).unwrap();
         assert!(asked.entries.is_empty());
         assert!(
             left_by_app(&conn, "An app", draft(change.clone()), &now()).unwrap() == Left::Nothing
@@ -1182,4 +1242,230 @@ fn only_a_change_to_an_event_is_marked_undone_from_outside() {
     let id = apply(&conn, add("Buy a rake"));
     event_undone(&conn, id, true).unwrap();
     assert_eq!(standing(&conn).unwrap(), 1);
+}
+
+// --- things of mods ------------------------------------------------------------------------------
+
+/// A mod with an exam on a day of its own, a card that comes up next, one whose day is the mod's, and one that
+/// has neither a day nor a pause: 1 to 4.
+fn with_mod() -> (tempfile::TempDir, Connection) {
+    let (dir, conn) = store();
+    crate::mods::api::test_support::install_as(
+        &conn,
+        &crate::mods::api::test_support::ModRow::signed(CARDS, "second", &["storage"]),
+        serde_json::json!({"assistant.things": {"label": "Cards"}}),
+    );
+    conn.execute("UPDATE mods SET name = 'Cards' WHERE id = ?1", [CARDS])
+        .unwrap();
+    lists(&conn, "2027-01-20", "2027-01-05", false);
+    (dir, conn)
+}
+
+const CARDS: &str = "acme.cards";
+
+/// The mod lists its things. Answers how many orders it is left with.
+fn lists(conn: &Connection, exam: &str, card: &str, paused: bool) -> usize {
+    let item = |thing: &str, day: Option<(&str, bool)>, fixed, paused| things::Item {
+        thing: thing.into(),
+        title: format!("The {thing}"),
+        day: day.map(|(date, next)| things::Day {
+            date: date.into(),
+            next,
+        }),
+        fixed,
+        paused,
+    };
+    let items = [
+        item("exam", Some((exam, false)), false, None),
+        item("card", Some((card, true)), false, Some(paused)),
+        item("birthday", Some(("2027-03-01", false)), true, Some(false)),
+        item("plain", None, false, None),
+    ];
+    let listed = things::put(conn, CARDS, &items).unwrap();
+    settle_carried(conn, &listed.settled).unwrap();
+    listed.orders.len()
+}
+
+fn to_day(id: i64, day: &str) -> Change {
+    Change::MoveThing {
+        id,
+        day: day.into(),
+    }
+}
+
+/// The row's state, and how far the mod is with it.
+fn how(conn: &Connection, id: i64) -> (String, Option<String>) {
+    let entry = entries(conn, &[id]).unwrap().remove(0);
+    (entry.state, entry.carrier.unwrap().how)
+}
+
+fn is(state: &str, how: &str) -> (String, Option<String>) {
+    (state.into(), some(how))
+}
+
+#[test]
+fn a_mods_thing_is_moved_by_the_mod_after_the_yes() {
+    let (_dir, conn) = with_mod();
+    let told = suggest(&conn, vec![to_day(1, "2027-01-22")]);
+    let entry = &told.entries[0];
+    assert_eq!(entry.about, "The exam");
+    assert!(!entry.small);
+    assert_eq!(
+        field(entry, "day"),
+        (some("2027-01-20"), some("2027-01-22"))
+    );
+    assert_eq!(entry.fields.len(), 1);
+    let carrier = entry.carrier.clone().unwrap();
+    assert_eq!(
+        (&*carrier.r#mod, &*carrier.name, carrier.how),
+        (CARDS, "Cards", None)
+    );
+    // Nothing is asked of the mod before the yes.
+    assert_eq!(lists(&conn, "2027-01-20", "2027-01-05", false), 0);
+
+    let id = entry.id;
+    let (outcomes, after) = decide(&conn, &[id], true, false, &now()).unwrap();
+    assert_eq!(outcomes, [Outcome::Done { id }]);
+    assert!(after.asks && !after.tasks && !after.briefing);
+    assert_eq!(how(&conn, id), is(APPLIED, "waits"));
+    assert_eq!(lists(&conn, "2027-01-20", "2027-01-05", false), 1);
+    assert_eq!(how(&conn, id), is(APPLIED, "waits"));
+    assert_eq!(lists(&conn, "2027-01-22", "2027-01-05", false), 0);
+    assert_eq!(how(&conn, id), is(APPLIED, "made"));
+
+    // The undo is a wish to the mod too.
+    assert_eq!(back(&conn, &[id]), [Outcome::Done { id }]);
+    assert_eq!(how(&conn, id), is(UNDONE, "waits"));
+    assert_eq!(lists(&conn, "2027-01-22", "2027-01-05", false), 1);
+    assert_eq!(lists(&conn, "2027-01-20", "2027-01-05", false), 0);
+    assert_eq!(how(&conn, id), is(UNDONE, "made"));
+}
+
+#[test]
+fn an_undo_while_it_waits_only_takes_the_wish_back() {
+    let (_dir, conn) = with_mod();
+    let moved = apply(&conn, to_day(2, "2027-01-07"));
+    let paused = apply(
+        &conn,
+        Change::PauseThing {
+            id: 2,
+            paused: true,
+        },
+    );
+    assert_eq!(how(&conn, paused), is(APPLIED, "waits"));
+    back(&conn, &[moved]);
+    assert_eq!(how(&conn, moved), is(UNDONE, "made"));
+    assert_eq!(how(&conn, paused), is(APPLIED, "waits"));
+    back(&conn, &[paused]);
+    assert_eq!(lists(&conn, "2027-01-20", "2027-01-05", false), 0);
+
+    // Of two moves that wait, the undo of the second leaves the first.
+    let first = apply(&conn, to_day(2, "2027-01-07"));
+    let second = apply(&conn, to_day(2, "2027-01-09"));
+    back(&conn, &[second]);
+    assert_eq!(how(&conn, second), is(UNDONE, "made"));
+    assert_eq!(how(&conn, first), is(APPLIED, "waits"));
+    assert_eq!(lists(&conn, "2027-01-20", "2027-01-07", false), 0);
+    assert_eq!(how(&conn, first), is(APPLIED, "made"));
+}
+
+#[test]
+fn what_the_mod_did_not_do_reads_as_undone_and_says_why() {
+    let (_dir, conn) = with_mod();
+    let id = apply(&conn, to_day(2, "2027-01-07"));
+    lists(&conn, "2027-01-20", "2027-01-15", false);
+    assert_eq!(how(&conn, id), is(UNDONE, "moved"));
+    let entry = entries(&conn, &[id]).unwrap().remove(0);
+    assert!(entry.undone_at.is_some());
+    assert!(back(&conn, &[id]).is_empty());
+
+    let id = apply(&conn, to_day(1, "2027-01-22"));
+    things::put(&conn, CARDS, &[])
+        .and_then(|l| settle_carried(&conn, &l.settled))
+        .unwrap();
+    assert_eq!(how(&conn, id), is(UNDONE, "gone"));
+}
+
+#[test]
+fn a_mod_that_is_off_or_gone_is_named_while_a_change_waits() {
+    let (_dir, conn) = with_mod();
+    let id = apply(&conn, to_day(1, "2027-01-22"));
+    conn.execute("UPDATE mods SET state = 'paused' WHERE id = ?1", [CARDS])
+        .unwrap();
+    assert_eq!(how(&conn, id), is(APPLIED, "off"));
+    assert_eq!(suggest(&conn, vec![to_day(1, "2027-01-25")]).dropped, 1);
+    conn.execute("DELETE FROM mods WHERE id = ?1", [CARDS])
+        .unwrap();
+    assert_eq!(how(&conn, id), is(APPLIED, "gone"));
+    let entry = entries(&conn, &[id]).unwrap().remove(0);
+    assert_eq!(entry.carrier.unwrap().name, "Cards");
+    assert!(matches!(back(&conn, &[id])[..], [Outcome::Refused { .. }]));
+}
+
+#[test]
+fn what_a_mod_does_not_allow_is_never_suggested() {
+    let (_dir, conn) = with_mod();
+    let pause = |id| Change::PauseThing { id, paused: true };
+    let told = suggest(
+        &conn,
+        vec![
+            to_day(3, "2027-03-02"), // the mod's own day
+            to_day(4, "2027-03-02"), // no day
+            to_day(1, "2027-02-30"),
+            to_day(1, "2027-01-20"), // as it is
+            to_day(2, "2026-12-28"), // comes up next, but in the past
+            to_day(99, "2027-01-20"),
+            pause(1),
+            pause(4),
+            Change::PauseThing {
+                id: 2,
+                paused: false,
+            },
+        ],
+    );
+    assert_eq!((told.entries.len(), told.dropped), (0, 9));
+    // A day of its own may have been, and a thing with a fixed day can still be paused.
+    assert_eq!(
+        suggest(&conn, vec![to_day(1, "2026-12-01"), pause(3)]).dropped,
+        0
+    );
+}
+
+#[test]
+fn a_connected_app_cannot_touch_a_mods_things() {
+    let (_dir, conn) = with_mod();
+    let change = to_day(1, "2027-01-22");
+    assert!(record(&conn, "Helper", vec![change.clone()], &now()).is_err());
+    let left = left_by_app(&conn, "Helper", draft(change), &now()).unwrap();
+    assert_eq!(left, Left::Nothing);
+}
+
+#[test]
+fn a_thing_that_moved_on_since_the_suggestion_is_asked_about_again() {
+    let (_dir, conn) = with_mod();
+    let id = suggest(&conn, vec![to_day(2, "2027-01-07")]).entries[0].id;
+    lists(&conn, "2027-01-20", "2027-01-15", false);
+    let said = yes(&conn, &[id]);
+    let [Outcome::Changed { since, .. }] = &said[..] else {
+        panic!("{said:?}");
+    };
+    assert_eq!(since[0].name, "next");
+    // The person may change the day and still has to say yes.
+    let entry = revise(&conn, id, to_day(2, "2027-01-08"), &now()).unwrap();
+    assert_eq!(
+        field(&entry, "next"),
+        (some("2027-01-15"), some("2027-01-08"))
+    );
+    assert_eq!(yes(&conn, &[id]), [Outcome::Done { id }]);
+}
+
+/// "Not that one" holds for another day too, as for a task's.
+#[test]
+fn a_no_to_moving_a_thing_holds_until_the_thing_is_another() {
+    let (_dir, conn) = with_mod();
+    let id = suggest(&conn, vec![to_day(2, "2027-01-07")]).entries[0].id;
+    let _ = decide(&conn, &[id], false, false, &now()).unwrap();
+    assert_eq!(suggest(&conn, vec![to_day(2, "2027-01-08")]).dropped, 1);
+    lists(&conn, "2027-01-20", "2027-01-15", false);
+    assert_eq!(suggest(&conn, vec![to_day(2, "2027-01-08")]).dropped, 0);
 }

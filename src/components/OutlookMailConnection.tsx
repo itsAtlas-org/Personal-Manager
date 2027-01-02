@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Outlook mail in Settings, under Microsoft: link a mailbox, see when PM last read it, sign in again,
-// remove it. The mail itself is in the Mail tab. PM only reads a mailbox until sending or rules are turned on,
-// or everything at once.
+// remove it. The mail itself is in the Mail tab. PM only reads a mailbox until filing, sending or rules are
+// turned on, or everything at once.
 
 import { useCallback, useEffect, useState } from "react";
 import { useKeepRead, useLastRead } from "../lib/kept";
@@ -32,6 +32,7 @@ import { EverythingTick, WholeMailRow } from "./mail/WholeMail";
 import { allowWholeMail } from "./mail/allowMail";
 import { say, sayWith } from "../kit/lib/words";
 
+const ALL = { filing: true, sending: true, rules: true };
 const LINK = "text-accent-text underline hover:brightness-110";
 
 export function OutlookMailConnection({
@@ -71,9 +72,16 @@ export function OutlookMailConnection({
   const link = (reconnect: string | null) =>
     run(`link:${reconnect ?? ""}`, async () => {
       setRemoved(null);
-      await (reconnect === null
-        ? linkOutlookMail(null, whole, whole, true)
-        : linkOutlookMail(reconnect));
+      await linkOutlookMail(
+        reconnect === null ? { ...(whole && ALL), adding: true } : { reconnect },
+      );
+      await refresh();
+    });
+
+  const turnOnFiling = (email: string) =>
+    run(`filing:${email}`, async () => {
+      setRemoved(null);
+      await linkOutlookMail({ reconnect: email, filing: true });
       await refresh();
     });
 
@@ -153,7 +161,20 @@ export function OutlookMailConnection({
                   {say("Remove")}
                 </Button>
               </PartBar>
-              <WholeMailRow account={a} busy={busy} onTurnOn={() => void turnOnAll(a)} />
+              <WholeMailRow account={a} busy={busy} onTurnOn={() => void turnOnAll(a)}>
+                {!a.can_file && (
+                  <Button
+                    size="sm"
+                    disabled={busy !== null}
+                    aria-label={say("Turn on filing for {address}", { address: a.address })}
+                    onClick={() => void turnOnFiling(a.owner)}
+                  >
+                    {busy === `filing:${a.owner}`
+                      ? say("Waiting for Microsoft…")
+                      : say("Turn on filing")}
+                  </Button>
+                )}
+              </WholeMailRow>
             </>
           ),
         }));
@@ -173,12 +194,17 @@ export function OutlookMailConnection({
             <>
               <p>
                 {say(
-                  "PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It changes, moves and deletes nothing, so a mail you read in PM stays unread in Outlook. It sends only what you write in the Mail tab and press Send on, once you turned sending on there, and makes rules in Outlook only when you do under Rules.",
+                  "PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It never deletes mail for good. It sends only what you write in the Mail tab and press Send on, once you turned sending on there, and makes rules in Outlook only when you do under Rules.",
+                )}
+              </p>
+              <p>
+                {say(
+                  "Turn on filing lets PM move a mail to a folder when you press it in the Mail tab, and mark it read in Outlook when you read it in PM. Microsoft then asks to let PM read and write your mail. Until then PM changes nothing, and a mail you read here stays unread in Outlook.",
                 )}
               </p>
               <p>
                 {sayWith(
-                  "It works for outlook.com, Hotmail and Live, and for work or school accounts (Microsoft 365). Many organisations let only an admin allow an app that reads mail. If Microsoft says “Need admin approval”, ask yours to allow your app <span>Mail.Read</span>, Mail.Send if you want to send, and MailboxSettings.ReadWrite if you want rules that run in Outlook.",
+                  "It works for outlook.com, Hotmail and Live, and for work or school accounts (Microsoft 365). Many organisations let only an admin allow an app that reads mail. If Microsoft says “Need admin approval”, ask yours to allow your app <span>Mail.Read</span>, Mail.ReadWrite if you want to file mail, Mail.Send if you want to send, and MailboxSettings.ReadWrite if you want rules that run in Outlook.",
                   { span: (c) => <span className="text-ink2">{c}</span> },
                 )}
               </p>
@@ -205,7 +231,7 @@ export function OutlookMailConnection({
                 disabled={busy !== null}
                 onChange={setWhole}
                 otherwise={say("PM only reads it.")}
-                ticked={say("Sending and rules too, asked for together.")}
+                ticked={say("Filing, sending and rules too, asked for together.")}
               />
             </AddByBrowser>
           ) : (

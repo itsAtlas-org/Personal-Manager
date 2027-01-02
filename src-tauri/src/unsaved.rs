@@ -3,10 +3,11 @@
 
 //! Text in the document editor that isn't saved, and a quit that would lose it (#1135).
 //!
-//! What someone types there is nowhere but in the page until they save it. So the page says when it
-//! holds such text ([`set_unsaved_text`]), and a quit that finds it is held: the main window comes
-//! forward and the page asks "Discard changes?". Discard lets the quit go on ([`answer_quit`]), and
-//! going back leaves PM open. The one place that asks is the top of [`crate::mods::suspend::quit`],
+//! What someone types there is written down a moment later (`document_drafts.rs`), and the last of it may
+//! still be nowhere but in the page. So the page says when it holds text that isn't saved
+//! ([`set_unsaved_text`]), and a quit that finds it is held: the main window comes forward, the page writes
+//! the rest down and lets the quit go on ([`answer_quit`]). Only if it can't be written, the page asks "Discard
+//! changes?", and going back leaves PM open. The one place that asks is the top of [`crate::mods::suspend::quit`],
 //! which every quit PM can refuse goes through: a close of the main window from anywhere (Alt+F4, the
 //! taskbar, PM's own button) and the tray's Quit. A restart can't be refused by the time Rust hears of
 //! it, so the updater's page asks before it starts one (`beforeLosingText`, `src/lib/docEditor/shown.ts`).

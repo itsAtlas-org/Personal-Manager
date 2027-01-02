@@ -121,6 +121,23 @@ pub fn insert_mod(conn: &Connection, row: &ModRow) {
     .unwrap();
 }
 
+/// The same with these contributions in its manifest.
+pub fn install_as(conn: &Connection, row: &ModRow, contributions: serde_json::Value) {
+    insert_mod(conn, row);
+    let manifest: String = conn
+        .query_row("SELECT manifest FROM mods WHERE id = ?1", [row.id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let mut manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    manifest["contributions"] = contributions;
+    conn.execute(
+        "UPDATE mods SET manifest = ?2 WHERE id = ?1",
+        params![row.id, manifest.to_string()],
+    )
+    .unwrap();
+}
+
 /// Register `m`'s files with the runtime, as the ledger's startup load does for a row it serves. Its
 /// manifest says nothing of `answersSuspend`, so PM does not wait for its frames to save.
 pub fn serve(host: &TestHost, m: &str) {
@@ -201,6 +218,8 @@ pub struct Parts {
     pub sealed: AtomicBool,
     /// PM locked, as `app_locked_for_mods` would say on a platform with a lock.
     pub locked: AtomicBool,
+    /// This account joined a vault that somebody else shares.
+    pub joined: AtomicBool,
     /// The network, scripted: what `net.fetch` resolves and sends through.
     pub hops: ScriptedHops,
     /// The map, streaming off, over a scripted network of its own and this host's folder.
@@ -278,6 +297,7 @@ impl TestHost {
                 hub: Hub::with_delay(interval),
                 sealed: AtomicBool::new(true),
                 locked: AtomicBool::new(false),
+                joined: AtomicBool::new(false),
                 hops: ScriptedHops::new(),
                 map: MapData::over(ScriptedHops::new(), dir.path().to_path_buf()),
                 model: FakeModel::default(),
@@ -374,6 +394,10 @@ impl Host for TestHost {
         // After the read, before the caller acts on it: where a lock enabled "just now" lands.
         self.at(Point::LockRead);
         Ok(answer)
+    }
+
+    fn owns_vault(&self) -> bool {
+        !self.0.joined.load(Ordering::SeqCst)
     }
 
     fn settle(&self, aftermath: crate::milestones::ops::Aftermath) {

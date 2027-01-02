@@ -10,7 +10,7 @@ import type {
   SleepSession,
   WorkoutSession,
 } from "../../../../src/kit/healthData";
-import { dateOf, type Step, type Stretch } from "./days";
+import { dateOf, inside, type Step, type Stretch } from "./days";
 import { USUAL_DAYS, type DayValue } from "./usual";
 
 /** What is counted over a day. Today's is not finished. */
@@ -38,8 +38,6 @@ export type Body = (typeof BODY)[number];
 
 export const isMovement = (figure: HealthFigure): figure is Movement =>
   (MOVEMENT as readonly HealthFigure[]).includes(figure);
-
-const inside = (day: string, { from, to }: Stretch): boolean => day >= from && day < to;
 
 const mean = (all: readonly number[]): number | null =>
   all.length === 0 ? null : all.reduce((a, b) => a + b, 0) / all.length;
@@ -110,7 +108,7 @@ function nightOf(sleeps: readonly SleepSession[]): Night {
 }
 
 /** Each night by the day it ended on, naps left out. */
-function nightsIn(answer: HealthAnswer, stretch: Stretch): Map<string, Night> {
+export function nightsIn(answer: HealthAnswer, stretch: Stretch): Map<string, Night> {
   const byDay = new Map<string, SleepSession[]>();
   for (const s of answer.sessions) {
     if (!isSleep(s) || s.nap || !inside(s.day, stretch)) continue;
@@ -163,7 +161,15 @@ export function bedOf(night: Night | null, day: string): { from: number; to: num
   const { start, end, offset } = night.bed;
   const d = dateOf(day);
   const midnight = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 60_000;
-  return { from: start / 60 + offset - midnight, to: end / 60 + offset - midnight };
+  const at = (seconds: number) => Math.floor(seconds / 60) + offset - midnight;
+  return { from: at(start), to: at(end) };
+}
+
+/** When the person went to bed and got up in a stretch, on average of its nights; null for none. */
+export function bedIn(answer: HealthAnswer, stretch: Stretch): { from: number; to: number } | null {
+  const beds = [...nightsIn(answer, stretch)].flatMap(([day, night]) => bedOf(night, day) ?? []);
+  const [from, to] = [mean(beds.map((b) => b.from)), mean(beds.map((b) => b.to))];
+  return from === null || to === null ? null : { from, to };
 }
 
 export const bedSeries = (answer: HealthAnswer): { from: DayValue[]; to: DayValue[] } => {
@@ -227,7 +233,8 @@ export const minutesOf = (w: WorkoutSession): number => (w.moving ?? w.end - w.s
 /** Whether there is anything at all to show for it. */
 export const hasAnything = (answer: HealthAnswer, stretch: Stretch): boolean =>
   answer.days.some(({ day }) => inside(day, stretch)) ||
-  answer.sessions.some(({ day }) => inside(day, stretch));
+  answer.sessions.some(({ day }) => inside(day, stretch)) ||
+  answer.moods.some(({ day }) => inside(day, stretch));
 
 /** The lines across a chart and what its top and bottom stand for: round steps, three to five of them. `zero`
  *  for bars, whose length has to mean something; a line may begin anywhere. */

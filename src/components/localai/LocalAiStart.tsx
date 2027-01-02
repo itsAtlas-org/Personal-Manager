@@ -3,7 +3,6 @@
 
 import { useId, useState } from "react";
 
-import { formatBytes } from "../../lib/format";
 import type { LocalRole } from "../../lib/localModelState";
 import type { LocalBetterFit, LocalRecommendations } from "../../lib/types";
 import { runnerGuides, type RunnerName } from "../../lib/workbenchGuide";
@@ -44,6 +43,7 @@ import {
 } from "./readiness";
 import { sectionHelp, sectionLabel } from "./sections";
 import { speedLong } from "./speedWords";
+import { PullStatus } from "./PullStatus";
 import type { ModelPull } from "./usePull";
 import {
   Button,
@@ -410,7 +410,7 @@ function StepRow({
   pull: ModelPull;
   actions: StartActions;
 }) {
-  const { showMeta, showPower } = useDepth();
+  const { showPower } = useDepth();
   const locate = useLocate();
   const next = step.state === "next";
   const chip = step.state === "waiting" ? null : STATE_CHIP[step.state];
@@ -513,18 +513,7 @@ function StepRow({
                 mode="percent"
                 startedAt={pull.startedAt ?? undefined}
               />
-              <div className="mt-1 flex items-center justify-between gap-2">
-                {/* The status word at every Depth; the byte counts are detail. */}
-                <p className="min-w-0 truncate font-mono text-[0.625rem] text-ink4">
-                  {prog?.status ?? say("starting…")}
-                  {showMeta && prog?.total_bytes
-                    ? ` · ${formatBytes(prog.completed_bytes)} / ${formatBytes(prog.total_bytes)}`
-                    : ""}
-                </p>
-                <Button variant="tertiary" size="sm" onClick={pull.cancel}>
-                  {say("Cancel")}
-                </Button>
-              </div>
+              <PullStatus progress={prog} into={input.pullInto} onCancel={pull.cancel} />
             </div>
           )}
           {step.command && <CommandLine command={step.command} />}

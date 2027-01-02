@@ -10,6 +10,7 @@ import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { formatDate } from "../lib/format";
 import { IMPORTANCE_LEVELS } from "../lib/importance";
 import { useReader } from "../lib/reader";
+import { useTrackOffers, type TrackAsk } from "../lib/tracking";
 import { reviewRowMenuItems } from "../lib/reviewMenu";
 import type { ReviewEdit } from "../lib/reviewProposals";
 import type { Document, EntriesWaiting, Importance } from "../lib/types";
@@ -45,15 +46,18 @@ interface Props {
   queue: Queue;
   /** The new entries of watched documents that wait too. */
   watched: EntriesWaiting | null;
+  /** Ask how a spreadsheet's rows are to be tracked. */
+  onTrack: (ask: TrackAsk) => void;
   /** The id of the list of project names a Project field offers. */
   projectList: string;
   /** Settings, at AI & Models. */
   onOpenSettings: () => void;
 }
 
-export function ReviewQueue({ queue, watched, projectList, onOpenSettings }: Props) {
+export function ReviewQueue({ queue, watched, onTrack, projectList, onOpenSettings }: Props) {
   const { waiting, main, low, approvable, filing, busy, aiEnabled, aiError } = queue;
   const [showLow, setShowLow] = useState(false);
+  const sheets = useTrackOffers(waiting);
   // The file whose "the rest of its folder too" question is open, and which of the others are ticked.
   const [folder, setFolder] = useState<{ id: number; ticked: ReadonlySet<number> } | null>(null);
 
@@ -98,6 +102,11 @@ export function ReviewQueue({ queue, watched, projectList, onOpenSettings }: Pro
           projectList={projectList}
           others={project ? siblings.length : 0}
           offers={offers.has(doc.id) && !asked}
+          onTrack={
+            sheets.has(doc.id)
+              ? () => onTrack({ document: doc.id, name: doc.title, project })
+              : undefined
+          }
           onChange={(patch) => queue.change(doc, patch)}
           onApprove={() => void queue.approve([doc])}
           onFolder={() => setFolder({ id: doc.id, ticked: new Set(siblings.map((d) => d.id)) })}
@@ -301,6 +310,7 @@ function Row({
   projectList,
   others,
   offers,
+  onTrack,
   onChange,
   onApprove,
   onFolder,
@@ -318,6 +328,8 @@ function Row({
   others: number;
   /** This line says so. The right-click menu does on every line. */
   offers: boolean;
+  /** Its columns look like a list of things with a status or a deadline. */
+  onTrack?: () => void;
   onChange: (patch: Partial<ReviewEdit>) => void;
   onApprove: () => void;
   onFolder: () => void;
@@ -396,6 +408,16 @@ function Row({
           <p id={whyId} className="mt-1.5 text-sm text-ink2 [overflow-wrap:anywhere]">
             {why}
           </p>
+        )}
+        {onTrack && (
+          <button
+            type="button"
+            onClick={onTrack}
+            data-help="review-track"
+            className="mt-1.5 block max-w-full text-left text-xs text-accent-text hover:brightness-110"
+          >
+            {say("Its rows have a status or a deadline. Track them as milestones…")}
+          </button>
         )}
         {offers && others > 0 && (
           <button

@@ -6,7 +6,7 @@
 // are split into strings, a web address that stands in them links to exactly itself, and a link that hid
 // its address behind other words is listed under them with where it really goes.
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { openContextMenu } from "../../lib/contextMenu";
 import { formatWhen } from "../../lib/format";
 import {
@@ -17,6 +17,7 @@ import {
   subjectWords,
   textPieces,
 } from "../../lib/mail";
+import { linksIn, siteOf, siteOfAddress } from "../../lib/mailPage";
 import { folderEnd, starWord } from "../../lib/mailFolders";
 import { personCircleBackground, personInitials } from "../../lib/people";
 import { PANE_LAYER } from "../../lib/streamWindow";
@@ -34,6 +35,8 @@ import { openLinkMenu } from "./linkMenu";
 import { AccountDot } from "./MailBoxes";
 import { MailFiles } from "./MailFiles";
 import { MailPage } from "./MailPage";
+import { MailWarnings } from "./MailWarnings";
+import { lookalikeLines, LookalikesHere, useLookalikes } from "./useLookalikes";
 import { useMailPage } from "./useMailPage";
 import { say, sayAs, sayCommas } from "../../kit/lib/words";
 
@@ -168,6 +171,17 @@ export function MailReader({
   const there = account ? MAIL_PROVIDER[account.provider] : say("your mailbox");
   const page = useMailPage(row.id, !wordsOnly);
   const { look } = page;
+  const from = siteOfAddress(row.from.address);
+  const linked = useMemo(
+    () =>
+      (look
+        ? linksIn(look.nodes)
+        : [...textPieces(mail.text ?? "").map((p) => p.href), ...mail.links.map((l) => l.url)]
+      ).flatMap((to) => siteOf(to) ?? []),
+    [look, mail],
+  );
+  const found = useLookalikes(from ? [from, ...linked] : linked);
+  const linkMenu = (e: MouseEvent) => openLinkMenu(e, found);
   const [problem, setProblem] = useState<string | null>(null);
   const always = (on: boolean) => {
     setProblem(null);
@@ -285,12 +299,15 @@ export function MailReader({
           <People label={say("Cc")} list={mail.cc} />
         </div>
       </div>
+      <MailWarnings lines={lookalikeLines(found, from, linked)} />
       {look && look.on_the_web.length > 0 && (
         <WebPictures page={page} from={partyName(row.from)} onAlways={() => always(true)} />
       )}
       {problem !== null && <Callout as="p">{problem}</Callout>}
       {look ? (
-        <MailPage nodes={look.nodes} sheet={look.sheet} pictures={page.pictures} />
+        <LookalikesHere.Provider value={found}>
+          <MailPage nodes={look.nodes} sheet={look.sheet} pictures={page.pictures} />
+        </LookalikesHere.Provider>
       ) : no_text !== null ? (
         <Callout>
           <p>{say("PM couldn’t get the text of this mail. {noText}", { noText: no_text })}</p>
@@ -299,8 +316,11 @@ export function MailReader({
           </Button>
         </Callout>
       ) : mail.text ? (
-        <div className="whitespace-pre-wrap break-words text-[0.9375rem] leading-relaxed text-ink2">
-          {textPieces(mail.text).map((piece, i) =>
+        <div
+          className="whitespace-pre-wrap break-words text-[0.9375rem] leading-relaxed text-ink2"
+          onContextMenu={linkMenu}
+        >
+          {textPieces(mail.text ?? "").map((piece, i) =>
             piece.href ? (
               <a key={i} href={piece.href} target="_blank" rel="noreferrer" className={LINK}>
                 {piece.text}
@@ -337,7 +357,7 @@ export function MailReader({
           </summary>
           <ul
             className="m-0 mt-2 flex list-none flex-col gap-2 p-0 text-xs"
-            onContextMenu={openLinkMenu}
+            onContextMenu={linkMenu}
           >
             {mail.links.map((l, i) => (
               <li key={i}>

@@ -18,10 +18,11 @@
 use rusqlite::{params, Connection};
 use serde_json::Value;
 
-use super::address_format::{by_code, Number, Shape};
-use super::zone_hint::{lines_of, on_map, pinned_country, today, written, Candidate};
-use super::{named_by_a_way_to_reach_them, place, Result, KIND_ADDRESS, KIND_LOCATION};
-use crate::map_data::address::{nation, Habits, Side, Wanted};
+use super::zone_hint::{on_map, pinned_country, today, written, Candidate};
+use super::{
+    address_text, named_by_a_way_to_reach_them, place, Result, KIND_ADDRESS, KIND_LOCATION,
+};
+use crate::map_data::address::Wanted;
 use crate::map_data::geo::{Position, Precision};
 
 /// The most rows one page has, and the most characters of each text in it.
@@ -242,33 +243,10 @@ fn wanted(c: &Candidate) -> Wanted {
         let postcode = part("postal_code").filter(|_| known);
         Wanted::of_parts(country, postcode, town, areas)
     } else {
-        let (_, mut lines) = lines_of(&c.value);
-        let part_of_uk = lines.pop_if(|line| nation(line).is_some());
-        let mut wanted = Wanted::of_lines(country, habits_of(country), &lines);
-        wanted.within.extend(part_of_uk.map(str::to_owned));
-        wanted
+        address_text::wanted_in(country, &c.value)
     };
     wanted.pin = pin;
     wanted
-}
-
-/// Where a country writes the numbers of an address, by the table of how each writes one.
-fn habits_of(country: &str) -> Habits {
-    let row = by_code(country);
-    Habits {
-        postcode: match row.map(|row| row.shape) {
-            Some(Shape::PostcodeCity) => Side::Before,
-            Some(Shape::CityPostcode | Shape::CityRegionPostcode | Shape::PostcodeOwnLine) => {
-                Side::After
-            }
-            Some(Shape::LargestFirst) | None => Side::Either,
-        },
-        house: match row.map(|row| row.number) {
-            Some(Number::Before | Number::BeforeComma) => Side::Before,
-            Some(Number::After | Number::AfterComma) => Side::After,
-            None => Side::Either,
-        },
-    }
 }
 
 #[cfg(test)]

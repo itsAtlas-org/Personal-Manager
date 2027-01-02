@@ -434,6 +434,19 @@ describe("the list", () => {
     expect(row.textContent).not.toContain("re-pairing");
   });
 
+  it("says what an app that is connected already gets from the documents", async () => {
+    mcpState.mockResolvedValue(
+      state({
+        clients: [client({ scopes: ["documents.text"] }), client({ id: 2, name: "Other" })],
+      }),
+    );
+    render(<ConnectedApps />);
+    const list = await screen.findByRole("list", { name: "Connected apps" });
+    const [withTick, without] = list.querySelectorAll("li");
+    expect(withTick.textContent).toContain("also from the files in your connected accounts");
+    expect(without.textContent).not.toContain("connected accounts");
+  });
+
   it("shows the LOCAL day of a stored UTC instant, not its UTC day", async () => {
     // 23:30 local on 4 March 2020 is already the 5th in UTC in any zone west of Greenwich, and the
     // person used the app on the 4th.

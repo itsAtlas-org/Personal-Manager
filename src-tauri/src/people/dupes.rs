@@ -512,25 +512,28 @@ pub fn scan(input: &DupeInput) -> DupesReport {
 /// ordered low to high, so it survives a restore and a merge rewrites it by rule. Marking a pair
 /// twice is fine. Returns whether a new row was written.
 pub fn mark_distinct(conn: &Connection, a: i64, b: i64) -> Result<bool> {
+    in_tx(conn, |tx| mark_distinct_in(tx, a, b))
+}
+
+/// [`mark_distinct`] in the caller's transaction.
+pub(super) fn mark_distinct_in(tx: &Connection, a: i64, b: i64) -> Result<bool> {
     if a == b {
         return Err(refuse("Pick two different people."));
     }
-    in_tx(conn, |tx| {
-        let ident_of = |id: i64| -> Result<String> {
-            tx.query_row("SELECT uid FROM people WHERE id = ?1", params![id], |r| {
-                r.get(0)
-            })
-            .optional()?
-            .ok_or_else(no_such_person)
-        };
-        let (x, y) = (ident_of(a)?, ident_of(b)?);
-        let (low, high) = if x < y { (x, y) } else { (y, x) };
-        let n = tx.execute(
-            "INSERT OR IGNORE INTO person_distinct_pairs(low_uid, high_uid) VALUES (?1, ?2)",
-            params![low, high],
-        )?;
-        Ok(n > 0)
-    })
+    let ident_of = |id: i64| -> Result<String> {
+        tx.query_row("SELECT uid FROM people WHERE id = ?1", params![id], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .ok_or_else(no_such_person)
+    };
+    let (x, y) = (ident_of(a)?, ident_of(b)?);
+    let (low, high) = if x < y { (x, y) } else { (y, x) };
+    let n = tx.execute(
+        "INSERT OR IGNORE INTO person_distinct_pairs(low_uid, high_uid) VALUES (?1, ?2)",
+        params![low, high],
+    )?;
+    Ok(n > 0)
 }
 
 /// Forget every "not the same person" answer ("Show them again"). Returns how many were forgotten.

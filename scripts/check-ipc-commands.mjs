@@ -48,6 +48,8 @@ export const NO_WRAPPER_EXPECTED = new Set([
   // Dev builds only, likewise: what Google returns for one repeating event, for #884's C9a live
   // probes. scripts/check-calendar-write-fence.mjs also refuses any mention of it in ipc.ts.
   "dev_series_report",
+  // The phone's page calls it, which is not in this tree: the phone is the side that scans the code.
+  "linked_join",
 ]);
 
 /**

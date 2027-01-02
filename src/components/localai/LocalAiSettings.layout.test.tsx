@@ -42,6 +42,7 @@ const getTrayEnabled = vi.fn();
 const setTrayEnabled = vi.fn();
 const getLocalLlmConfig = vi.fn();
 const listLocalLlmModels = vi.fn();
+const localServerDownloads = vi.fn();
 const localBetterFitNotice = vi.fn();
 const localHardwareScan = vi.fn();
 const localLlmStatus = vi.fn();
@@ -86,6 +87,7 @@ vi.mock("../../lib/ipc", () => ({
   setTrayEnabled: (...a: unknown[]) => setTrayEnabled(...a),
   getLocalLlmConfig: () => getLocalLlmConfig(),
   listLocalLlmModels: () => listLocalLlmModels(),
+  localServerDownloads: () => localServerDownloads(),
   localBetterFitNotice: () => localBetterFitNotice(),
   localHardwareScan: (...a: unknown[]) => localHardwareScan(...a),
   localLlmStatus: () => localLlmStatus(),
@@ -170,6 +172,9 @@ const qwenRec = (over: Partial<LocalRecommendation> = {}): LocalRecommendation =
   reasoning: null,
   ollama_pull: `hf.co/${QWEN}:Q8_0`,
   sharded_quant: false,
+  released: "2024-09",
+  replaced_by: null,
+  older: false,
   gpu_pull: { tag: QWEN_TAG, sharded: false, same_file: false },
   licence: {
     id: "apache-2.0",
@@ -318,6 +323,7 @@ function returning() {
       background_routing: "local-then-cloud",
     }),
   );
+  localServerDownloads.mockResolvedValue(null);
   listLocalLlmModels.mockResolvedValue(served(QWEN_TAG));
   localLlmStatus.mockResolvedValue(status({}, { effective: "local_then_cloud" }));
 }
@@ -587,6 +593,45 @@ describe("All models", () => {
     expect(models().querySelector(".overflow-y-auto")).toBeNull();
   });
 
+  const older = (): LocalRecommendation => ({
+    ...gemmaRec(),
+    older: true,
+    replaced_by: "Qwen3.5 2B",
+    released: "2024-07",
+  });
+
+  it("puts a model a newer one replaces behind a fold of its own, and names the newer one", async () => {
+    localModelRecommendations.mockResolvedValue(recs({ curated: [qwenRec(), older()] }));
+    await mount();
+    const fold = within(models()).getByRole("button", { name: "Show the older model" });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    const card = document.getElementById("localai-rec-bartowski-gemma-2-2b-it-gguf") as HTMLElement;
+    expect(card.textContent).toContain("newer: Qwen3.5 2B");
+    expect(card.textContent).toContain("out since July 2024");
+  });
+
+  it("keeps an older model in the list for somebody who has it", async () => {
+    const copy = {
+      name: "gemma2:2b",
+      source: "ollama" as const,
+      path: "/models/gemma2",
+      size_gb: 1.59,
+      sidecar_gb: 0,
+      quant: "Q4_K_M",
+      shards: 1,
+      matched_repo: "bartowski/gemma-2-2b-it-GGUF",
+      fit: fit(),
+    };
+    localModelRecommendations.mockResolvedValue(
+      recs({ curated: [qwenRec(), older()], on_disk: [copy] }),
+    );
+    await mount();
+    expect(within(models()).queryByRole("button", { name: "Show the older model" })).toBeNull();
+    expect(
+      document.getElementById("localai-rec-bartowski-gemma-2-2b-it-gguf")?.textContent,
+    ).toContain("newer: Qwen3.5 2B");
+  });
+
   it("marks the pick's rung while the start card offers it, and keeps the other rung's Download", async () => {
     getLocalLlmConfig.mockResolvedValue(cfg());
     await mount();
@@ -599,13 +644,21 @@ describe("All models", () => {
   });
 
   it("keeps every rung's own action when the start card isn't offering the download", async () => {
-    // LM Studio: PM can't download at all, so there is no Download to hand over.
+    // An LM Studio from before downloads, so there is no Download to hand over.
     getLocalLlmConfig.mockResolvedValue(cfg({ base_url: "http://127.0.0.1:1234" }));
     await mount();
     expect(within(models()).queryByText("PM's pick")).toBeNull();
     expect(models().textContent).toContain(
-      "PM can only download into an Ollama on its usual port (11434), and your server is LM Studio, so each model's “How to get it” has the steps instead.",
+      "PM can have LM Studio download these from its version 0.4 on. With yours, each model's “How to get it” has the steps instead.",
     );
+  });
+
+  it("asks LM Studio whether it can download, and then offers it there, too", async () => {
+    getLocalLlmConfig.mockResolvedValue(cfg({ base_url: "http://127.0.0.1:1234" }));
+    localServerDownloads.mockResolvedValue("lm_studio");
+    await mount();
+    expect(await within(models()).findByText("PM's pick")).toBeTruthy();
+    expect(models().textContent).not.toContain("from its version 0.4 on");
   });
 
   it("tells another build of a model from the card's own file, and still offers the Download", async () => {
@@ -745,7 +798,7 @@ describe("All models", () => {
         "These are for this card's rows, not PM's pick, which is sized differently — its own steps are under Your local model.",
       );
       expect(card().textContent).toContain(
-        `llama-server -hf ${GEMMA4}:Q3_K_M --ctx-size 65536 -np 1 -fa on -ctk q8_0 -ctv q8_0`,
+        `llama-server -hf ${GEMMA4}:Q3_K_M --ctx-size 65536 -np 1 -fa on -ctk q8_0 -ctv q8_0 --reasoning-budget 0`,
       );
       expect(card().textContent).not.toContain("--ctx-size 32768");
     });

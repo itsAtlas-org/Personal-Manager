@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
+use crate::filing_answers::{self, Press};
 use crate::ingest::{self, Document};
 use crate::llm_gateway::{self, Role};
 use crate::retag;
@@ -391,10 +392,12 @@ async fn propose_for(
         let mut outcome =
             review::propose_batch(&app, &plan, &docs, &projects, &tags, profile.as_deref()).await;
         let batch_error = outcome.error.clone();
-        // The served model per document, for the proposal cache's `model` column (UI/debug only).
-        // Starts as whichever model answered the batch; a retried document overwrites its own slot,
+        // The served model per document, kept with its proposal. Starts as whichever model
+        // answered the batch; a retried document overwrites its own slot,
         // since an auto-switch fallback may have served it from a different model.
-        let batch_model = outcome.usage.as_ref().and_then(|(_, m, _)| m.clone());
+        let named =
+            |m: &Option<String>| Some(m.clone().unwrap_or_else(|| plan.primary_model_id().into()));
+        let batch_model = outcome.usage.as_ref().and_then(|(_, m, _)| named(m));
         let mut served: Vec<Option<String>> = vec![batch_model; chunk.len()];
         if let Some((usage, model, meta)) = outcome.usage.take() {
             usage_rows.push((
@@ -421,7 +424,7 @@ async fn propose_for(
                 profile.as_deref(),
             )
             .await;
-            served[i] = retry.usage.as_ref().and_then(|(_, m, _)| m.clone());
+            served[i] = retry.usage.as_ref().and_then(|(_, m, _)| named(m));
             let retry_error = retry.error.clone();
             if let Some((usage, model, meta)) = retry.usage.take() {
                 usage_rows.push((
@@ -433,7 +436,8 @@ async fn propose_for(
             *slot = retry.proposals.into_iter().next().flatten().or_else(|| {
                 // Batch and retry both came back empty. Surface the call error if there was one,
                 // otherwise say plainly that the reply couldn't be read — the document stays in the
-                // queue as Unsorted for manual filing either way.
+                // queue as Unsorted for manual filing either way, and nobody suggested that.
+                served[i] = None;
                 Some(review::Proposal::fallback(
                     retry_error
                         .or_else(|| batch_error.clone())
@@ -1287,6 +1291,7 @@ pub(super) fn file_one(
     manifest_cipher: &index_only::ManifestCipher,
     d: &ReviewDecision,
     now: &str,
+    press: Press,
     out: &mut Vec<(std::path::PathBuf, Vec<u8>)>,
 ) -> Result<(Option<Filed>, bool)> {
     let title: String = tx
@@ -1297,7 +1302,13 @@ pub(super) fn file_one(
         )
         .unwrap_or_default();
     let waiting = Waiting::read(tx, d.document_id)?;
-    review::log_corrections(tx, d, &title)?;
+    let suggested = waiting
+        .as_ref()
+        .and_then(Waiting::suggested)
+        .filter(|(shown, _)| filing_answers::answers(d, shown));
+    let model = suggested.map(|(_, made)| made.model.as_str());
+    review::log_corrections(tx, d, &title, model)?;
+    let answer = filing_answers::keep(tx, d, suggested, press)?;
     let importance = review::normalize_importance(d.importance.clone());
     // Resolve the confirmed project to its entity (creating a genuinely new one), and
     // write its CANONICAL name to the vault + DB cache — never a variant (invariant #2).
@@ -1350,7 +1361,7 @@ pub(super) fn file_one(
         entities::set_confirmed(tx, entity_id)?;
     }
     let filed = waiting
-        .map(|w| w.filed(tx, d.document_id, alias))
+        .map(|w| w.filed(tx, d.document_id, alias, answer))
         .transpose()?;
     Ok((filed, batched))
 }
@@ -1385,6 +1396,7 @@ pub async fn commit_review(app: AppHandle, decisions: Vec<ReviewDecision>) -> Re
 
         let result: Result<Vec<Filed>> = (|| {
             let mut filed = Vec::with_capacity(decisions.len());
+            let press = Press::next(&tx, decisions.len())?;
             // Many files, few folders, and none of it is saved before the commit below.
             let _folders = crate::vault::FolderSync::once_at_the_end();
             for d in &decisions {
@@ -1396,6 +1408,7 @@ pub async fn commit_review(app: AppHandle, decisions: Vec<ReviewDecision>) -> Re
                     &manifest_cipher,
                     d,
                     &now,
+                    press,
                     &mut written,
                 )?;
                 deferred_manifest |= batched;
@@ -1485,7 +1498,7 @@ pub async fn set_document_metadata(
                 // which is where it decides anything.)
                 had_proposal: true,
             };
-            review::log_corrections(&tx, &decision, &title)?;
+            review::log_corrections(&tx, &decision, &title, None)?;
             // Resolve to the canonical name + entity (a typed-in new project creates one), write the
             // canonical to the vault + DB cache, and repoint `entity_id`.
             let (canonical, entity_id) = resolve_canonical(&tx, &project)?;

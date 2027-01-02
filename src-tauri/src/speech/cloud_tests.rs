@@ -381,12 +381,48 @@ fn live_words_that_are_said_anew_take_the_place_of_the_old_ones() {
 
 #[test]
 fn an_empty_passage_is_not_waited_for() {
-    let mut told = Told {
-        open: 1,
-        ..Told::default()
-    };
+    let mut told = Told::default();
+    told.close(1.0);
     told.take(Event::Empty);
     assert_eq!(told.open, 0);
+    told.close(2.0);
+    told.take(whole("a", "After it.", 0.0));
+    assert_eq!(
+        times(&told.heard(9.0)),
+        [(0.0, 2.0)],
+        "its sound goes along"
+    );
+}
+
+fn times(heard: &Heard) -> Vec<(f64, f64)> {
+    heard.done.iter().map(|p| (p.start, p.end)).collect()
+}
+
+/// The words of a passage come a moment after it was said, and so may those of two at once.
+#[test]
+fn a_passage_lasts_from_the_end_of_the_last_one_to_where_it_was_closed() {
+    let mut told = Told::default();
+    told.close(3.0);
+    told.close(5.0);
+    told.take(Event::Begun { id: "a".into() });
+    told.take(Event::Begun { id: "b".into() });
+    told.take(whole("b", "Second.", 0.0));
+    told.take(whole("a", "First.", 0.0));
+    assert_eq!(times(&told.heard(6.5)), [(0.0, 3.0), (3.0, 5.0)]);
+    // One with nothing in it has its time all the same, and one that the company ended goes to the last sound.
+    told.close(7.0);
+    told.take(whole("c", " ", 0.0));
+    told.take(whole("d", "Third.", 0.0));
+    assert_eq!(times(&told.heard(8.0)), [(7.0, 8.0)]);
+    // The second of three was empty.
+    for at in [9.0, 10.0, 11.0] {
+        told.close(at);
+    }
+    told.take(Event::Begun { id: "e".into() });
+    told.take(Event::Empty);
+    told.take(whole("e", "Fourth.", 0.0));
+    told.take(whole("f", "Fifth.", 0.0));
+    assert_eq!(times(&told.heard(12.0)), [(8.0, 9.0), (9.0, 11.0)]);
 }
 
 /// A made-up ElevenLabs hears a whole dictation: sound goes out as it comes, a pause closes a passage, the
@@ -421,6 +457,9 @@ fn a_whole_dictation_over_a_line() {
     }
     done.append(&mut live.finish().unwrap().done);
     assert_eq!(done.len(), 2, "one at the pause and one at the end");
+    let [one, two] = [&done[0], &done[1]];
+    assert!((one.start, two.end) == (0.0, 3.5) && one.end == two.start);
+    assert!((2.1..2.5).contains(&one.end), "{}", one.end);
     drop(live);
     let bills = bills.lock().unwrap();
     assert_eq!(bills.len(), 1);

@@ -8,11 +8,14 @@
 // The mod may say what they are for: a trip's booking references and towns. The documents that have one of those
 // come first, each with the word it has (`document_picks.rs`). That is for the person: the mod isn't told. As with
 // the other lists the mod's frame never sees any of this, and its button waits a moment (`useHold`).
+//
+// With `text` it is for one document, and the mod gets what is written in it (`ui.pickDocumentText`). The window says
+// so above the list, and only one can be ticked at a time.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { formatDateOnly, formatNumber } from "../../lib/format";
-import { modDocuments, modHandDocuments } from "../../lib/ipc";
+import { modDocuments, modHandDocuments, modHandDocumentText } from "../../lib/ipc";
 import type { DocumentsWanted, ModDocument } from "../../lib/modsTypes";
 import { sourceLabel } from "../../lib/sourceLabel";
 import { useHold } from "../mapData/useHold";
@@ -44,12 +47,15 @@ export function PickDocumentsWindow({
   from,
   session,
   wanted,
+  text = false,
   onClose,
 }: {
   from: ModSource;
   /** The frame that asked, which is the one that is told. */
   session: string;
   wanted: DocumentsWanted;
+  /** One document, and the mod gets its text. */
+  text?: boolean;
   onClose: () => void;
 }) {
   const name = modText(from.name);
@@ -94,6 +100,7 @@ export function PickDocumentsWindow({
     groups.flatMap(([, of]) => of.map((d) => d.key)),
     (keys, on) =>
       setTicked((was) => {
+        if (text) return new Set(on ? keys.slice(-1) : []);
         const now = new Set(was);
         for (const key of keys) {
           if (on) now.add(key);
@@ -107,7 +114,9 @@ export function PickDocumentsWindow({
     setHanding(true);
     setWrong(null);
     try {
-      if (await modHandDocuments(session, [...ticked])) {
+      const keys = [...ticked];
+      const told = text ? modHandDocumentText(session, keys[0]) : modHandDocuments(session, keys);
+      if (await told) {
         onClose();
         return;
       }
@@ -124,7 +133,7 @@ export function PickDocumentsWindow({
       open
       chrome="bar"
       widthClassName="max-w-lg"
-      title={say("Choose documents")}
+      title={text ? say("Choose a document") : say("Choose documents")}
       closeLabel={say("Cancel")}
       onClose={onClose}
       footer={
@@ -133,17 +142,22 @@ export function PickDocumentsWindow({
           disabled={held || handing || ticked.size === 0 || tooMany}
           onClick={() => void hand()}
         >
-          {ticked.size === 0
+          {text || ticked.size === 0
             ? say("Hand over")
             : say("Hand over {n}", { n: formatNumber(ticked.size) })}
         </Button>
       }
     >
       <p className="text-sm text-ink2">
-        {say(
-          "{name} gets only the titles of the ones you tick here, and can open them in PM for you. It can't read what is in them.",
-          { name },
-        )}
+        {text
+          ? say(
+              "{name} gets the title of the one you tick here and what is written in it. It can't read your other documents.",
+              { name },
+            )
+          : say(
+              "{name} gets only the titles of the ones you tick here, and can open them in PM for you. It can't read what is in them.",
+              { name },
+            )}
       </p>
       {wrong && (
         <Callout tone="danger" className="mt-3">
@@ -180,7 +194,7 @@ export function PickDocumentsWindow({
           {say("None of them has those words.")}
         </p>
       )}
-      <RunHint of={shown.length} />
+      {!text && <RunHint of={shown.length} />}
       {groups.map(
         ([title, of]) =>
           of.length > 0 && (

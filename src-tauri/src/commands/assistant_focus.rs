@@ -37,6 +37,7 @@ use crate::own_record::asked::{self, Step};
 use crate::preferences::{self, PrefContext};
 use crate::retrieval::{Citation, RetrievedChunk};
 use crate::secret::Secret;
+use crate::speech::tone::{without_tones, Piece, Tones};
 use crate::speech::Speech;
 use crate::{chat, tags, AppState};
 
@@ -171,19 +172,20 @@ pub async fn focus_talk(window: tauri::Window) -> Result<Talk> {
 }
 
 /// Answer one line, streaming the words as they come. `None` when the person stopped it: nothing is kept
-/// then. `aloud`: it was said in a talk with PM, which reads the answer to them.
+/// then. `aloud`: it was said in a talk with PM, which reads the answer to them, in the tones that come with
+/// the words.
 #[tauri::command]
 pub async fn ask_in_focus(
     window: tauri::Window,
     text: String,
     aloud: bool,
-    on_words: Channel<String>,
+    on_words: Channel<Piece>,
 ) -> Result<Option<Exchange>> {
     require_changes_window(&window)?;
     let app = window.app_handle().clone();
     let typed = focus::typed(&text)?;
-    let say = |words: &str| {
-        let _ = on_words.send(words.to_owned());
+    let say = |piece: Piece| {
+        let _ = on_words.send(piece);
     };
     let how = How {
         web: None,
@@ -245,6 +247,7 @@ struct Looked {
 struct May {
     mail: bool,
     health: bool,
+    moods: bool,
 }
 
 /// Whether an Ollama says that it hands this model on to its cloud, or to another computer. A server that doesn't
@@ -307,6 +310,7 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
 
     let (pinned, before, about_health, yes) = {
         let conn = state.conn()?;
+        let yes = HealthYes::read(&conn, &device)?;
         if !Switches::read(&conn, &device)?.on {
             return Err(Error::Other(
                 "The assistant is off on this computer. Turn it on in Settings, under Assistant."
@@ -320,8 +324,8 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
         (
             tags::resolve_mentions(&conn, &tags::parse_mentions(typed))?,
             went_before(&conn, others.map(|e| e.question.as_str()), None)?,
-            focus::is_about_health(typed, &earlier, today),
-            HealthYes::read(&conn, &device)?,
+            focus::is_about_health(typed, &earlier, today, yes.moods),
+            yes,
         )
     };
     let about_health = about_health && what_for.lets_health(&yes);
@@ -333,6 +337,7 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
     let may = May {
         mail: !matches!(what_for, Use::Web),
         health,
+        moods: health && yes.moods,
     };
     let files = retrieve_grounding(
         app,
@@ -434,7 +439,7 @@ pub(super) async fn answer(
     app: &AppHandle,
     typed: &str,
     how: How<'_>,
-    say: &(impl Fn(&str) + Send + Sync),
+    say: &(impl Fn(Piece) + Send + Sync),
 ) -> Result<Exchange> {
     let How {
         web,
@@ -443,7 +448,9 @@ pub(super) async fn answer(
     } = how;
     let state = app.state::<AppState>();
     let speech = app.state::<Speech>();
-    let voice = aloud.then(|| speech.aloud().by.company()).flatten();
+    let voice = aloud.then(|| speech.aloud());
+    let tone = voice.as_ref().is_some_and(|v| v.takes_tone());
+    let voice = voice.and_then(|v| v.by.company());
     let Looked { plan, read, chunks } = look(app, typed, Use::Answer { voice }).await?;
     let health = read.health;
     let mut turn = Turn {
@@ -452,19 +459,24 @@ pub(super) async fn answer(
         profile: read.profile.as_deref(),
         web: web.map(|(text, _)| text),
         aloud,
+        tone,
     };
     let room: Room = turn.room(llm_gateway::prompt_ceiling_for(app, &plan));
     let (beside, tokens) = focus::beside(read.plan, read.watched, focus::passages(&chunks));
     let part = read.found.cited(beside, tokens, room);
     let messages = turn.messages(&part.text);
+    // All it was given to read: a word in brackets that stands there is a quotation, and no tone.
+    let given = messages.last().map_or("", |m| m.content.as_str());
 
+    let mut tones = Tones::new(given);
     let LlmOutcome { completion, meta } =
-        llm_gateway::stream_chat(app, &plan, &messages, None, false, |delta| {
-            if let ChatDelta::Answer(words) = delta {
-                say(words);
-            }
+        llm_gateway::stream_chat(app, &plan, &messages, None, false, |delta| match delta {
+            ChatDelta::Answer(words) if tone => tones.take(words, &mut |piece| say(piece)),
+            ChatDelta::Answer(words) => say(Piece::words(words)),
+            _ => {}
         })
         .await?;
+    tones.end(&mut |piece| say(piece));
 
     let model = completion
         .model
@@ -475,7 +487,11 @@ pub(super) async fn answer(
     let _hold = state.hold_vault_async().await?;
     let conn = state.conn()?;
     log_usage(&conn, "background", Some(&model), &completion.usage, &meta);
-    let written = completion.text.trim();
+    let written = match tone {
+        true => without_tones(&completion.text, given),
+        false => completion.text.clone(),
+    };
+    let written = written.trim();
     if written.is_empty() || completion.usage.refused {
         return Err(Error::Other(format!(
             "The assistant's reply can't be used: {}.",
@@ -503,6 +519,8 @@ pub(super) async fn answer(
             about_pm: None,
             web: web.map(|(_, from)| from),
             health,
+            // A look-up doesn't know whether its question was said aloud.
+            typed: !aloud && web.is_none(),
         },
         Utc::now(),
     )
@@ -530,6 +548,7 @@ fn read(
         contacts: switches.contacts,
         mail: may.mail,
         health: may.health,
+        moods: may.moods,
     };
     let today = daily::plan_day(now, zone, daily::choices(&conn)?.hour).to_string();
     Ok(Read {
@@ -628,11 +647,16 @@ fn into_a_chat(state: &AppState, exchange: i64, now: chrono::DateTime<Utc>) -> R
         tx.commit()?;
         (chat_id, pairs)
     };
+    let last = pairs.last().map(|(_, _, message)| *message);
     for (question, answer, message) in pairs {
         // As in a chat, the rows are the backstop for a file that couldn't be written.
         if let Err(e) = chat::record_turn_pair(state, chat_id, &question, &answer, message) {
             eprintln!("chat: vault append for conversation {chat_id} failed ({e})");
         }
+    }
+    // What was typed in Focus is read by the assistant's own model only (`chat_prefs.rs`), not as part of a chat.
+    if let Some(last) = last {
+        crate::chat_prefs::came_from_focus(&*state.conn()?, chat_id, last)?;
     }
     Ok(chat_id)
 }
@@ -699,6 +723,7 @@ mod tests {
         };
         let yes = |on: bool, companies: &[Company]| HealthYes {
             on,
+            moods: false,
             companies: companies.to_vec(),
         };
         let goes = |model: &str, about: bool, yes: &HealthYes| {
@@ -721,6 +746,7 @@ mod tests {
         use crate::assistant::health_yes::Company;
         let yes = |on: bool, companies: &[Company]| HealthYes {
             on,
+            moods: false,
             companies: companies.to_vec(),
         };
         let by = |voice: Option<CloudProvider>| Use::Answer { voice };
@@ -759,6 +785,7 @@ mod tests {
                     about_pm: None,
                     web: None,
                     health: false,
+                    typed: false,
                 };
                 last = focus::keep(&conn, &new, now).unwrap().id;
             }
@@ -783,6 +810,17 @@ mod tests {
                 pair("assistant", "Nothing."),
             ]
         );
+        // Who reads chats for what is worth remembering doesn't read what was typed in Focus.
+        let unread: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM messages m JOIN chat_sessions s USING (conversation_id) \
+                  WHERE m.conversation_id = ?1 \
+                    AND m.id > IFNULL(s.prefs_covers_up_to_turn_id, 0)",
+                [chat],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(unread, 0);
         let access = crate::assistant::access::Answers::read(&conn, Some(chat)).unwrap();
         assert!(access.access().is_nothing());
         assert!(crate::chat::assert_user_turn_allowed(&conn, chat).is_ok());

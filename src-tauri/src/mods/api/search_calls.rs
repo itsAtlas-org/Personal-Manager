@@ -13,7 +13,7 @@
 //! ([`crate::connector_text`]), and carry the passage that matched. One that isn't read carries its
 //! SUMMARY, not the file's text, and says so (`indexOnly`).
 //!
-//! **What a hit tells.** `{documentId, title, heading, snippet, indexOnly}` and, with `projects.read`,
+//! **What a hit tells.** `{documentId, title, heading, snippet, indexOnly, writtenBy}` and, with `projects.read`,
 //! `project`. No score, no path (`source_path`, `vault_path`), no `source_id`/external ref, no chunk,
 //! conversation or turn id, and never a vector. Title and heading are cut at [`LABEL_MAX_CHARS`] and
 //! the snippet at [`SNIPPET_MAX_CHARS`], so one hostile row can't make a page too large. A snippet is
@@ -160,6 +160,8 @@ pub(crate) fn hit_dto(
         .field(Needs::Nothing, "snippet", snippet)
         // A summary of a connected file that couldn't be read for this search, not text of the file.
         .field(Needs::Nothing, "indexOnly", chunk.summary_only)
+        // An AI that reads a saved AI answer should know that the person didn't write it.
+        .field(Needs::Nothing, "writtenBy", chunk.written_by.word())
         // A project's name is whatever its owner typed, so it is cut like any other label.
         .field(Needs::Projects, "project", project.map(label))
         .build()
@@ -258,7 +260,7 @@ pub(crate) fn answer<H: Host>(
 }
 
 /// `documents.search({query, limit?})` → `{hits: [{documentId, title, heading, snippet, indexOnly,
-/// project?}]}`.
+/// writtenBy, project?}]}`.
 pub(super) async fn search<H: Host>(
     host: &H,
     auth: &Authorised,

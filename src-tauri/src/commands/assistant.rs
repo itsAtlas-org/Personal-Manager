@@ -4,7 +4,6 @@
 //! The personal assistant: project milestones, the tray and briefing windows, the daily
 //! briefing, flag resolution and the focus box.
 
-use rusqlite::{params, OptionalExtension};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::assistant::{events, focus, orders, Switches};
@@ -12,7 +11,7 @@ use crate::calendar;
 use crate::error::{Error, Result};
 use crate::ingest;
 use crate::llm_gateway::{self, Role};
-use crate::milestones::ops::{self, touch_milestone_project};
+use crate::milestones::ops;
 // The tests below exercise the relink step by name; the command reaches it through `ops::set_event`.
 #[cfg(test)]
 use crate::milestones::ops::relink;
@@ -532,64 +531,13 @@ fn retire_empty_day(app: &AppHandle, state: &AppState) -> Result<()> {
     Ok(())
 }
 
-/// Mark a flag done — a deliberate user assertion (card 9). Assertion outranks detection, so the flag
-/// leaves the active set the briefing/chat render (resolution is a *filter*, not a text edit) and a
-/// later re-detection can't reopen it. When the user names the satisfying artifact, its rename-stable
-/// `source_id` and current open URL are recorded, so a downstream `happening-today` on the same anchor
-/// can surface "you're prepared — file's here" (decision 3). Returns the resolved flag.
-#[tauri::command]
-pub fn resolve_flag(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    flag_id: i64,
-    artifact_source_id: Option<String>,
-) -> Result<flags::Flag> {
-    let conn = state.conn()?;
-    // The artifact's current open URL is display-only (it moves on rename, whereas source_id is the
-    // rename-survives identity). Looked up here, then handed to `assert_done` purely as stored state.
-    let artifact_url: Option<String> = match artifact_source_id.as_deref() {
-        Some(sid) => conn
-            .query_row(
-                "SELECT external_ref FROM documents WHERE source_id = ?1",
-                params![sid],
-                |r| r.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten(),
-        None => None,
-    };
-    // Assert the flag done AND write the "done" through to its milestone in one transaction — a
-    // milestone-anchored flag and its milestone are one fact (card 9 centralisation), so this keeps the
-    // project view, the governing status and future detection in step with the briefing. `assert_done`
-    // returns the milestone it ticked (if any), so we bump that project's activity like a direct
-    // milestone edit does.
-    let (flag, milestone_id) = flags::assert_done(
-        &conn,
-        flag_id,
-        artifact_source_id.as_deref(),
-        artifact_url.as_deref(),
-    )?;
-    if let Some(mid) = milestone_id {
-        touch_milestone_project(&conn, mid)?;
-    }
-    // A resolved flag leaves the active set the briefing renders, so the briefing that still names
-    // it is now wrong about the user's day — exactly the case worth re-briefing for.
-    briefing::nudge(&state);
-    drop(conn);
-    // The box that did it may be in another window than the project's card, which shows the milestone.
-    if milestone_id.is_some() {
-        tasks::announce_changed(&app);
-    }
-    Ok(flag)
-}
-
 /// Classify one line the user typed in the polymorphic focus box (card 9, decisions 6–7) and route it:
 /// mark a visible flag done, capture a durable preference, ask a (flag-grounded) question, or edit a
 /// project. With the assistant on, a question about the user's own things is the assistant's to answer in
 /// Focus (#1446, `assistant_focus.rs`). ONE background classification call over the CLOSED candidate set of active flags; the
-/// frontend then acts on the returned route — `resolve`/`prefer` on the user's confirm (those are
-/// writes), `ask`/`edit` navigate. This command itself never writes flag/preference state; a `prefer`
-/// route only carries the draft the confirm step stores. The user's line is their own request, but the
+/// frontend then acts on the returned route — `resolve`/`prefer` are asked about like any change
+/// (`assistant_orders::ask_about_focus_line`), `ask`/`edit` navigate. This command itself never writes
+/// flag/preference state; a `prefer` route only carries the draft. The user's line is their own request, but the
 /// ingested titles in the candidate list stay DATA (rule #6). Background key, no DB lock across the
 /// await (rule #4). Returns [`flags::FocusRoute::Unclear`] for blank input or an unreadable reply.
 #[tauri::command]
@@ -790,6 +738,7 @@ mod tests {
     /// (Stage-3 activity log). The direct-touch commands (add / delete / reorder) emit the same way.
     #[test]
     fn touch_milestone_project_logs_a_milestone_observation() {
+        use crate::milestones::ops::touch_milestone_project;
         const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
         let dir = tempfile::tempdir().unwrap();
         let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
@@ -833,7 +782,7 @@ mod tests {
             conn.query_row(
                 "SELECT event_uid, due_date, (SELECT COUNT(*) FROM project_activity) \
                  FROM project_milestones WHERE id = ?1",
-                params![id],
+                rusqlite::params![id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .unwrap()

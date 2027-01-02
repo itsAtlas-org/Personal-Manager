@@ -184,6 +184,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             keywords: sayToFind("help explain tips tooltips hints"),
           },
           {
+            id: "sec-general-updates",
+            label: say("Updates"),
+            hint: say("Whether PM tells you about alpha releases"),
+            keywords: sayToFind(
+              "update updates version release alpha beta early preview channel new upgrade",
+            ),
+          },
+          {
             id: "sec-general-setup",
             label: say("Run setup again"),
             hint: say("The setup steps again, or every setting in turn"),
@@ -424,7 +432,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("What it may do"),
             hint: say("On or off, contacts, health, small changes and its model"),
             keywords: sayToFind(
-              "assistant on off switch contacts health ask first just do it permission texting answers focus model",
+              "assistant on off switch contacts health mood moods diary ask first just do it permission texting answers focus model",
             ),
           },
           {
@@ -490,10 +498,10 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             id: "sec-search-files",
             label: say("Your files"),
             hint: say(
-              "Search language, scanned PDFs, Google Sheets, and what PM keeps of your files",
+              "Search language, scanned PDFs, photos, Google Sheets, and what PM keeps of your files",
             ),
             keywords: sayToFind(
-              "search language english multilingual embeddings rerank reindex index files scan scanned pdf ocr google sheets rows keep words text copy connected privacy",
+              "search language english multilingual embeddings rerank reindex index files scan scanned pdf photo picture ocr google sheets rows keep words text copy connected privacy",
             ),
           },
           {
@@ -528,6 +536,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             ),
           },
           {
+            id: "sec-voice-own",
+            label: say("Only my voice"),
+            hint: say("PM learns your voice, and leaves out what others say"),
+            keywords: sayToFind(
+              "recognise learn voice match biometrics somebody else stranger other people speaker sentences read aloud teach forget security",
+            ),
+          },
+          {
             id: "sec-voice-tidy",
             label: say("Tidy up what you said"),
             hint: say("No “um”s, and mended sentences"),
@@ -554,7 +570,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Google",
             hint: say("Calendar, Contacts, Drive, Gmail and Health"),
             keywords: sayToFind(
-              "google gmail mail email inbox calendar drive sheets docs contacts health fit fitbit steps sleep account sign in link sync",
+              "google gmail mail email inbox calendar drive sheets docs contacts health fit fitbit steps sleep account sign in link sync copies offline documents",
             ),
             by: "company",
           },
@@ -563,7 +579,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Microsoft",
             hint: say("Calendar, Contacts, OneDrive and Mail"),
             keywords: sayToFind(
-              "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar contacts people account sign in link sync",
+              "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar contacts people account sign in link sync copies offline documents",
             ),
             by: "company",
           },
@@ -588,9 +604,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.healthFiles,
             label: say("Health files"),
-            hint: say("From Strava, Whoop, Fitbit and Google Fit"),
+            hint: say("From Strava, Whoop, Fitbit, Google Fit and Daylio"),
             keywords: sayToFind(
-              "health strava whoop fitbit google fit takeout export import file zip csv steps sleep workouts",
+              "health strava whoop fitbit google fit takeout export import file zip csv steps sleep workouts daylio mood moods diary",
             ),
             by: "company",
           },
@@ -631,7 +647,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("Files and cloud storage"),
             hint: say("Drive, OneDrive, iCloud Drive and folders"),
             keywords: sayToFind(
-              "files cloud storage google drive sheets docs microsoft onedrive apple icloud folder folders local device import account sign in sync",
+              "files cloud storage google drive sheets docs microsoft onedrive apple icloud folder folders local device import account sign in sync copies offline documents",
             ),
             by: "kind",
           },
@@ -693,15 +709,23 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         hint: say("Your vault, app lock and removing data"),
         keywords: sayToFind("data security privacy safety encryption vault"),
         sections: [
+          {
+            id: "sec-data-safety",
+            label: say("Safety check"),
+            hint: say("What stands open on this computer and in PM"),
+            keywords: sayToFind(
+              "safety check security checkup guard disk encryption bitlocker filevault luks unused apps devices keys signed in accounts",
+            ),
+          },
           // Data and Vault merged into one section (#712) — the split was the incident. The id
           // is the surviving one of the two, deliberately: changing it breaks the in-rail
           // sub-nav and `scrollToSection` then silently no-ops.
           {
             id: "sec-data-data",
             label: say("Your data"),
-            hint: say("Where it is kept, export and wipe"),
+            hint: say("Where it is kept, export, wipe and clean up"),
             keywords: sayToFind(
-              "data vault passphrase encryption export wipe delete folder move share privacy recovery",
+              "data vault passphrase encryption export wipe delete clean up new key folder move share privacy recovery",
             ),
           },
           {

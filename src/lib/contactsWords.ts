@@ -56,7 +56,7 @@ export const MODE_WORDS = {
   once: {
     label: say("Copy once"),
     detail: say(
-      "PM copies your Google contacts now and then lets go of the sign-in. Nothing in PM changes Google. Contact photos and a few rare fields stay in Google.",
+      "PM copies your Google contacts now and then lets go of the sign-in. Nothing in PM changes Google. A few rare fields stay in Google.",
     ),
   },
   live: {
@@ -85,13 +85,13 @@ export const CONTACTS_BLURB = say(
 
 /** Beside the sending switch, always showing. */
 export const CONSENT_NOTE = say(
-  "Google will ask to let PM see, edit, download and permanently delete your contacts. PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies, job titles and schools, birthdays and other dates, relatives, labels, stars, notes and custom fields. Relation to you, where you met, where they are now, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from Google Contacts”, and only deletes a Google label when you delete that label in PM or merge it with another.",
+  "Google will ask to let PM see, edit, download and permanently delete your contacts. PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies, job titles and schools, birthdays and other dates, relatives, labels, stars, notes and custom fields. Relation to you, where you met, where they are now, how often to be in touch, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from Google Contacts”, and only deletes a Google label when you delete that label in PM or merge it with another.",
 );
 
 /** The same for an Apple account. Its note also says what iCloud has no box for: those are never
  *  written there as something else. */
 export const APPLE_CONSENT_NOTE = say(
-  "PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies and job titles, birthdays and other dates, relatives, notes and, while you keep lists in sync, labels. iCloud has no box for stars, schools, former names or custom fields, so those stay in PM, as do a second company or nickname, a job that has ended, when a job began, and a date with no day. Relation to you, where you met, where they are now, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from iCloud Contacts”, and only deletes an iCloud list when you delete that label in PM or merge it with another.",
+  "PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies and job titles, birthdays and other dates, relatives, notes and, while you keep lists in sync, labels. iCloud has no box for stars, schools, former names or custom fields, so those stay in PM, as do a second company or nickname, a job that has ended, when a job began, and a date with no day. Relation to you, where you met, where they are now, how often to be in touch, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from iCloud Contacts”, and only deletes an iCloud list when you delete that label in PM or merge it with another.",
 );
 
 /** The note beside the sending switch, for a provider. */
@@ -152,7 +152,7 @@ const APPLE_MODE_WORDS = {
   once: {
     label: MODE_WORDS.once.label,
     detail: say(
-      "PM copies your iCloud contacts now and then deletes its copy of the password, unless your iCloud calendars or mail use it. Nothing in PM changes iCloud. Contact photos and a few rare fields stay in iCloud.",
+      "PM copies your iCloud contacts now and then deletes its copy of the password, unless your iCloud calendars or mail use it. Nothing in PM changes iCloud. A few rare fields stay in iCloud.",
     ),
   },
   live: {
@@ -169,7 +169,7 @@ const OUTLOOK_MODE_WORDS = {
   once: {
     label: MODE_WORDS.once.label,
     detail: say(
-      "PM copies your Outlook contacts now and then lets go of the sign-in. Nothing in PM changes Outlook. Contact photos and a few rare fields stay in Outlook.",
+      "PM copies your Outlook contacts now and then lets go of the sign-in. Nothing in PM changes Outlook. A few rare fields stay in Outlook.",
     ),
   },
   live: {
@@ -1020,12 +1020,34 @@ export const conflictLine = (c: ContactConflict, provider = "google") =>
             c3: conflictSide(c, c.google),
           },
         )
-      : say("{c}: in PM {c2}, in {provider} {c3}", {
-          c: fieldWords(c),
-          c2: conflictSide(c, c.pm),
-          provider: providerName(provider),
-          c3: conflictSide(c, c.google),
-        });
+      : isFromFile(provider)
+        ? say("{c}: in PM {c2}, in the file {c3}", {
+            c: fieldWords(c),
+            c2: conflictSide(c, c.pm),
+            c3: conflictSide(c, c.google),
+          })
+        : say("{c}: in PM {c2}, in {provider} {c3}", {
+            c: fieldWords(c),
+            c2: conflictSide(c, c.pm),
+            provider: providerName(provider),
+            c3: conflictSide(c, c.google),
+          });
+
+/** A question about a contact file brought in again (Rust `contacts_sync/from_file.rs`), not about a linked
+ *  address book: there is no account, and nothing is sent. */
+export const isFromFile = (provider: string) => provider === "vcard";
+
+/** Where the other side of a question comes from, over its rows. */
+export const askedByWords = (provider: string, account: string) =>
+  isFromFile(provider)
+    ? say("From the file you imported")
+    : `${contactsBookName(provider)} (${account})`;
+
+/** The button that takes the other side's value. */
+export const takeTheirsWords = (provider: string) =>
+  isFromFile(provider)
+    ? say("Use the file's")
+    : say("Use {provider}'s", { provider: providerName(provider) });
 
 /** A stable key for a conflict: its own field, item and attribute. */
 export const conflictKey = (c: Pick<ContactConflict, "field" | "item_key" | "attribute">) =>

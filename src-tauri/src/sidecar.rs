@@ -245,11 +245,11 @@ const MAX_SIDECAR_REQUEST_LINE: usize = 48 * 1024 * 1024;
 
 /// The OPTIONAL photo-OCR component, pinned. **Not** in `requirements.txt` — the base
 /// venv stays lean and the user installs it on demand (see [`SidecarManager::install_optional_ocr`]).
-/// `rapidocr` runs OCR on the `onnxruntime` fastembed already ships (it pulls no runtime of its own)
-/// and downloads its small detection/recognition ONNX models on first use; `pi-heif` adds HEIC
-/// decoding (Pillow itself is already present via markitdown). Both — and rapidocr's image deps
-/// (opencv/shapely/pyclipper) — ship binary wheels for the bundled 3.12 release interpreter and dev
-/// 3.14, so there's no compile step.
+/// `rapidocr` is here for the three ONNX models inside its wheel and nothing else: `pm_ocr.py` runs
+/// them on the `onnxruntime` fastembed already ships, with numpy and Pillow from the base venv.
+/// None of rapidocr's own code runs, so nothing it depends on is installed (the lock is compiled
+/// `--no-deps`): OpenCV, which it wants, bundles GPL codecs (#1730). `pi-heif` adds HEIC decoding.
+/// Both ship wheels for every interpreter PM runs on, so there's no compile step.
 ///
 /// **`pi-heif`, not `pillow-heif`.** They are the same bindings by the same author, built from the
 /// same repository, and both expose the `register_heif_opener` the sidecar imports — but they are
@@ -685,38 +685,55 @@ const OPTIONAL_OCR_COMPONENT: OptionalComponent = OptionalComponent {
     marker: SidecarPaths::ocr_marker,
     lock: "requirements-ocr.lock",
     pins: OPTIONAL_OCR_PINS,
-    // rapidocr and pi-heif, the pins, plus omegaconf and colorlog, which only rapidocr brings and
-    // which the Storage row counts, so removal frees what the row showed. The heavy image libraries
-    // (opencv, shapely, pyclipper) stay for the Storage tab's cascade. `the_ocr_component_removes_
-    // what_only_it_brings` reads the locks to keep this exact.
-    //
-    // Two are retired, listed although nothing installs them any more: `pillow-heif` (before the
-    // pi-heif swap; 28 MB, with the GPL-2.0 x265 inside it) and `antlr4-python3-runtime` (omegaconf
-    // 2.4 vendors ANTLR itself). pip never prunes, so a venv that had them keeps them, and "remove
-    // photo OCR" should take them. `pip uninstall -y` skips a package that isn't installed, so this
-    // costs the common case nothing.
+    // rapidocr and pi-heif, the pins, and what earlier versions of this component installed
+    // (`superseded`): pip never prunes, so a venv that had them keeps them until the next install
+    // or this removal takes them. `pip uninstall -y` skips a package that isn't installed, so this
+    // costs the common case nothing. `the_ocr_component_removes_what_only_it_brings` reads the
+    // locks to keep this exact.
     uninstall: &[
         "rapidocr",
         "pi-heif",
         "omegaconf",
         "colorlog",
+        "opencv-python-headless",
+        "opencv-python",
+        "shapely",
+        "pyclipper",
         "pillow-heif",
         "antlr4-python3-runtime",
     ],
-    // rapidocr 3.10 depends on `opencv-python-headless` where 3.9 depended on `opencv-python`; both
-    // install `cv2/`. On an upgrade pip would add the headless build BESIDE the old one, and the
-    // Storage tab's "remove OpenCV" (or any later uninstall of one of them) would then delete the
-    // shared `cv2/` while the other's dist-info stayed: the next OCR install is a pip no-op,
-    // `import cv2` fails, and photos silently fall back to date and location only.
-    superseded: &["opencv-python"],
-    // rapidocr's three ONNX models (~31 MB), which pm_sidecar.py copies into `runtime/models/
-    // rapidocr` from rapidocr's own wheel the first time OCR runs (`_rapidocr_model_dir`).
+    // Nothing in PM uses these any more, and they are 170 MB: rapidocr's own dependencies (OpenCV
+    // under both the names it has had), `pillow-heif` (before the pi-heif swap; the GPL-2.0 x265
+    // inside it) and `antlr4-python3-runtime`. So an update takes them before it installs.
+    superseded: &[
+        "omegaconf",
+        "colorlog",
+        "opencv-python-headless",
+        "opencv-python",
+        "shapely",
+        "pyclipper",
+        "pillow-heif",
+        "antlr4-python3-runtime",
+    ],
+    // The model for Hindi, which PM fetches itself, and the copies of rapidocr's three models that
+    // older versions made here (`remove_old_ocr_models`).
     weights: Some(OCR_WEIGHTS_DIR),
 };
 
-/// The photo-OCR weights' folder under `runtime/models` (pm_sidecar.py `_rapidocr_model_dir`).
+/// The photo-OCR weights' folder under `runtime/models` (pm_sidecar.py `_ocr_model_dir`).
 /// Shared with the Storage tab, which counts it on the OCR row.
 pub(crate) const OCR_WEIGHTS_DIR: &str = "rapidocr";
+
+/// The folder under `runtime/models` of the model that describes photos, and its files as they are when
+/// they are whole (pm_sidecar.py `DESCRIBER_FILES`, which has their hashes too).
+pub(crate) const DESCRIBER_DIR: &str = "describer";
+const DESCRIBER_FILES: [(&str, u64); 5] = [
+    ("tokenizer.json", 2_297_961),
+    ("embed_tokens_int8.onnx", 39_390_433),
+    ("encoder_model_int8.onnx", 43_651_493),
+    ("vision_encoder_int8.onnx", 93_746_478),
+    ("decoder_model_merged_int8.onnx", 98_177_697),
+];
 
 /// Every optional component, so a caller that must treat them all alike can't miss one. `provision`
 /// is the reason this exists: a venv rebuild removes their markers along with the venv, and each new
@@ -1550,7 +1567,7 @@ impl SidecarManager {
     /// open. Waits for a request in flight, since each holds `proc` for its whole run.
     ///
     /// Before pip removes packages too, not only before `runtime/` goes: a worker that has read a
-    /// photo has OpenCV's native libraries loaded, and Windows refuses to delete a DLL a running
+    /// photo has pi-heif's native library loaded, and Windows refuses to delete a DLL a running
     /// process has mapped, which would leave the package half removed.
     pub(crate) fn stop_worker(&self) {
         if let Ok(mut proc) = self.proc.lock() {
@@ -2127,11 +2144,8 @@ impl SidecarManager {
     /// Analyse one image for photo ingestion: EXIF capture metadata (always) + OCR text (only when
     /// `run_ocr`). The caller sets `run_ocr` from [`optional_ocr_ready`](Self::optional_ocr_ready),
     /// so a user who declined the optional OCR component still gets dimensions + EXIF for the photo's
-    /// metadata chunk. The first OCR call copies the three models rapidocr ships inside its own
-    /// wheel into `runtime/models/rapidocr`: a confined worker may only read that folder, so it
-    /// reports a cold cache and [`Self::request`] runs the network-allowed `--fetch` helper to make
-    /// the copy, which downloads only a model that is missing there or does not match the checksum
-    /// rapidocr expects. That first call is slow; later calls are fast and fully local. Blocking,
+    /// metadata chunk. The models came with the component, so nothing is fetched, except the one
+    /// for Hindi the first time a picture seems to need it ([`Self::read_picture`]). Blocking,
     /// like every sidecar call. EXIF/OCR output is untrusted data — scored/indexed, never executed.
     ///
     /// `ocr_ran` is the reply's only signal that OCR was asked for and did not happen. Read it —
@@ -2156,6 +2170,86 @@ impl SidecarManager {
             width: dim_opt(&result["width"]),
             height: dim_opt(&result["height"]),
         })
+    }
+
+    /// What a photo shows, in a few English sentences by a model on this computer (`pm_describe.py`).
+    /// Some seconds a photo. Untrusted, as the text in a picture is: indexed, never executed.
+    pub fn describe_image(&self, path: &Path) -> Result<String> {
+        guard_input_size(path)?;
+        let result = self.request("describe_image", json!({ "path": path.to_string_lossy() }))?;
+        if result["opened"].as_bool() != Some(true) {
+            return Err(Error::Other("PM can't open this photo".into()));
+        }
+        Ok(result["description"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string())
+    }
+
+    /// The folder of the model [`Self::describe_image`] asks, and what is in it in bytes. A real folder
+    /// only, as [`Self::remove_describer`] requires.
+    pub fn describer_size(&self) -> u64 {
+        let Some(models) = self.paths.models_dir() else {
+            return 0;
+        };
+        let folder = models.join(DESCRIBER_DIR);
+        if real_dir(&models) && real_dir(&folder) {
+            crate::components::dir_size(&folder)
+        } else {
+            0
+        }
+    }
+
+    /// Whether that model is here, whole. Cheap enough to be asked for each photo.
+    pub fn describer_ready(&self) -> bool {
+        self.paths.models_dir().is_some_and(|models| {
+            DESCRIBER_FILES.iter().all(|(name, size)| {
+                std::fs::metadata(models.join(DESCRIBER_DIR).join(name))
+                    .is_ok_and(|m| m.len() == *size)
+            })
+        })
+    }
+
+    /// Empty files of the right sizes in that model's place, which take no room.
+    #[cfg(test)]
+    pub(crate) fn pretend_describer(&self) {
+        let folder = self.paths.models_dir().unwrap().join(DESCRIBER_DIR);
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, size) in DESCRIBER_FILES {
+            let file = std::fs::File::create(folder.join(name)).unwrap();
+            file.set_len(size).unwrap();
+        }
+    }
+
+    /// Fetch that model. The fetcher says nothing until it is done, so how far it is is read off the
+    /// folder it writes to.
+    pub fn install_describer(&self, on_progress: impl Fn(f32) + Send + 'static) -> Result<()> {
+        if self.describer_ready() {
+            return Ok(());
+        }
+        self.ensure_installed()?;
+        let whole: u64 = DESCRIBER_FILES.iter().map(|(_, size)| size).sum();
+        let folder = self.paths.models_dir().map(|m| m.join(DESCRIBER_DIR));
+        let (done, is_done) = std::sync::mpsc::channel::<()>();
+        let watch = std::thread::spawn(move || {
+            let every = std::time::Duration::from_millis(500);
+            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = is_done.recv_timeout(every)
+            {
+                let here = folder.as_deref().map_or(0, crate::components::dir_size);
+                on_progress((here as f32 / whole as f32).min(0.99));
+            }
+        });
+        let fetched = self.fetch_model("describe_image", &Value::Null);
+        drop(done);
+        let _ = watch.join();
+        fetched
+    }
+
+    /// Delete that model. The worker goes first: it may have it open.
+    pub fn remove_describer(&self) -> Result<()> {
+        let _install = self.install.lock().unwrap();
+        self.stop_worker();
+        self.remove_component_weights(DESCRIBER_DIR)
     }
 
     /// A request that recognises text in a picture. Where most of it was hard to read and the model for
@@ -2259,11 +2353,9 @@ impl SidecarManager {
     }
 
     /// Remove the OPTIONAL photo-OCR component (the "delete" action) — the shared
-    /// [`Self::uninstall_optional`] flow. rapidocr, pi-heif and their small OCR-only dependencies
-    /// (omegaconf, colorlog) are removed, and so are the OCR models in `runtime/models/rapidocr`:
-    /// the heavier transitive image deps (opencv / shapely / pyclipper) are LEFT in place here; the
-    /// Storage manager (components.rs) does the guarded cascade that reclaims them. Once the marker
-    /// is gone, future photos ingest EXIF-only.
+    /// [`Self::uninstall_optional`] flow. rapidocr, pi-heif and everything older
+    /// versions of the component installed are removed, and so is `runtime/models/rapidocr`. Once
+    /// the marker is gone, future photos ingest EXIF-only.
     pub fn uninstall_optional_ocr(&self) -> Result<()> {
         self.uninstall_optional(&OPTIONAL_OCR_COMPONENT)
     }
@@ -2501,8 +2593,7 @@ impl SidecarManager {
     /// the hash of the lock they were installed from.
     ///
     /// The pins alone were enough while the pins WERE the install. Now the lock is, and
-    /// regenerating it can move a component's entire transitive tree — opencv, shapely and
-    /// pyclipper for OCR — without a single pin changing. Keyed
+    /// regenerating it can move a package in it without a single pin changing. Keyed
     /// on pins only, an installed component would go on reporting Ready with the old, unhashed
     /// packages still in it: exactly the gap the base venv's `.ready` marker had before it moved
     /// onto the lock's hash.
@@ -2592,10 +2683,9 @@ impl SidecarManager {
         //
         // `--require-hashes -r <the component's lock>` rather than the bare pins. Photo OCR is the
         // case that makes this matter: it is the code that parses an untrusted image, and it used to
-        // arrive with its whole transitive tree (opencv, shapely, pyclipper) free-resolved at install
-        // time. The lock is also resolved against the BASE lock, so an on-demand install can no
-        // longer move a package the running venv depends on — pip was previously free to satisfy
-        // rapidocr by swapping the numpy that fastembed and onnxruntime are using. `--no-deps` as
+        // arrive with its whole transitive tree free-resolved at install time. The lock is also resolved against the BASE lock, so an on-demand install can no
+        // longer move a package the running venv depends on — pip was previously free to swap the
+        // numpy that fastembed and onnxruntime are using. `--no-deps` as
         // in the base install (see `provision`): the component's lock is just as complete, so
         // every lock installs by one rule — pip resolves nothing on the user's machine.
         let lock = self.paths.optional_lock(component);
@@ -2643,8 +2733,30 @@ impl SidecarManager {
             (component.marker)(&self.paths),
             self.optional_stamp(component)?,
         )?;
+        self.remove_old_ocr_models();
         on_progress(1.0);
         Ok(())
+    }
+
+    /// Older versions of PM copied the three models in rapidocr's package (31 MB) into the folder
+    /// where PM keeps the one it fetches itself. Nothing reads the copies any more. Only files
+    /// straight in that folder, and only in a real one, as in [`Self::remove_component_weights`].
+    /// Best-effort: what stays is counted on the component's Storage row and goes with it.
+    fn remove_old_ocr_models(&self) {
+        let Some(models) = self.paths.models_dir() else {
+            return;
+        };
+        let folder = models.join(OCR_WEIGHTS_DIR);
+        if !real_dir(&models) || !real_dir(&folder) {
+            return;
+        }
+        for file in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = file.path();
+            let is_file = file.file_type().is_ok_and(|t| t.is_file());
+            if is_file && path.extension().is_some_and(|e| e == "onnx") {
+                remove_leftover(&path, "photo text recognition");
+            }
+        }
     }
 
     /// Shared removal flow for an [`OptionalComponent`]. Drops the marker first — that alone
@@ -2711,7 +2823,8 @@ impl SidecarManager {
     }
 
     /// `pip uninstall -y` the given packages from the managed venv — the Storage manager's guarded
-    /// teardown of the optional OCR image libraries (OpenCV / shapely / pyclipper). The
+    /// teardown of the image libraries older versions of photo OCR left (OpenCV / shapely /
+    /// pyclipper). The
     /// caller MUST enforce the dependency cascade (see `components.rs`); this only adds a final
     /// backstop that **refuses to ever remove `numpy`** (shared with the embedder). Blocking;
     /// serialised by the install lock. Idempotent — pip skips a package that isn't installed.
@@ -4175,8 +4288,8 @@ fn pip_phase_fraction(line: &str, downloads: &mut u32) -> Option<f32> {
     if (l.starts_with("Downloading ") || l.starts_with("Using cached ")) && !l.contains(".metadata")
     {
         *downloads += 1;
-        // The OCR install pulls roughly rapidocr, pi-heif, OpenCV, shapely, pyclipper and a few small
-        // ones. An estimate is fine — the running max keeps it monotonic regardless.
+        // No component pulls more than this. An estimate is fine: the running max keeps it monotonic,
+        // and the line that says pip installs moves it on.
         const EST_PACKAGES: f32 = 6.0;
         let frac = (*downloads as f32 / EST_PACKAGES).min(1.0);
         return Some(0.28 + 0.50 * frac); // ramp 0.28 -> 0.78 across the downloads
@@ -4875,30 +4988,15 @@ Image.new("RGB", (90, 20), "white").save("a.jpg")
     }
 
     /// The photo-OCR half of the Linux confinement (issue #617 finding 1): prove the OPTIONAL OCR
-    /// component can actually run INSIDE the sandbox. Its own card could not be closed by a PR
-    /// because nothing headless could answer the question — the audit's claim was that rapidocr
-    /// fetches its models from its OWN host on first use, so the no-network worker could never
-    /// obtain them, the constructor would raise, and the F-56 guard would swallow it and commit the
-    /// photo with an empty body. A receipt would index as textless and look entirely normal.
-    ///
-    /// The fix routes rapidocr's weights under `PM_MODELS_DIR` (granted read-only in the allow-set)
-    /// and its loader through `_load_model`, so a cold cache raises `ModelNotCached` and rides the
-    /// same fetch-and-retry every other model gets. This is the check that says the fix holds on a
-    /// real kernel, and it is the ONLY one that can: the fall-open is silent by design, so a
-    /// regression here produces no error, no crash, and a green gate.
+    /// component can actually run INSIDE the sandbox. Nothing headless can answer that: when the
+    /// engine can't start, the F-56 guard commits the photo with an empty body, so a receipt indexes
+    /// as textless and looks entirely normal. The three models stand in the package that brings them
+    /// (`pm_ocr.models_dir`), which the worker may read, so there is nothing to fetch for them.
     ///
     /// Needs the live venv WITH the optional OCR component installed (Settings → the OCR download),
     /// and a Landlock-capable kernel (≥ 5.13):
     ///   PM_SANDBOX_SMOKE_VENV="$HOME/.local/share/Personal Manager/runtime/venv" \
     ///     cargo test --manifest-path src-tauri/Cargo.toml confined_worker_ocr_smoke_linux -- --ignored --nocapture
-    ///
-    /// Run it COLD too, whenever rapidocr moves: `PM_SANDBOX_SMOKE_COLD=1` with
-    /// `PM_SANDBOX_SMOKE_VENV` pointing at a SCRATCH `<root>/runtime/venv` (base + OCR locks
-    /// installed) whose `<root>/runtime/models/rapidocr` holds no `.onnx`. That walks the whole
-    /// recovery: the offline worker misses, the unconfined `--fetch` helper downloads, the retry
-    /// reads the image. The warm run alone passed on the rapidocr 3.10.0 bump that left the fetcher
-    /// with nothing to fetch (#932): only a machine that has never run OCR could see it, so a live
-    /// test on a machine that has would not have either. Never point a cold run at the live install.
     ///
     /// `PM_SANDBOX_SMOKE_HINDI` may name a picture of Hindi text: PM fetches the model that reads it the
     /// first time, and reads the picture with it in the same call.
@@ -4921,32 +5019,6 @@ Image.new("RGB", (90, 20), "white").save("a.jpg")
         ));
         let python = venv_dir.join("bin/python");
         assert!(python.exists(), "no venv at {venv_dir:?}");
-        // OCR is an OPTIONAL component, so its absence is a legitimate state of a real install —
-        // but it is also this test's entire subject, so it is an error here rather than a skip.
-        let models = venv_dir.parent().unwrap().join("models/rapidocr");
-        let onnx_count = || {
-            std::fs::read_dir(&models).map_or(0, |d| {
-                d.filter_map(|e| e.ok())
-                    .filter(|e| e.path().extension().is_some_and(|x| x == "onnx"))
-                    .count()
-            })
-        };
-        let cold = std::env::var("PM_SANDBOX_SMOKE_COLD").is_ok_and(|v| v == "1");
-        if cold {
-            assert_eq!(
-                onnx_count(),
-                0,
-                "PM_SANDBOX_SMOKE_COLD=1 needs a scratch runtime with no rapidocr weights at \
-                 {models:?} — never the live install"
-            );
-        } else {
-            assert!(
-                onnx_count() > 0,
-                "no rapidocr weights at {models:?} — install the photo-OCR component (Settings → \
-                 Storage) before running this, or run it cold (PM_SANDBOX_SMOKE_COLD=1)"
-            );
-        }
-
         // Render the fixture with the venv's OWN Pillow rather than checking a binary into a public
         // repo or adding an image crate to the build. Pillow is a pinned base requirement, so this
         // needs nothing the worker does not already have. Big type on white: the point is to prove
@@ -5003,14 +5075,6 @@ Image.new("RGB", (90, 20), "white").save("a.jpg")
 
         // The image was read at all — separates "the sandbox blocked the file" from "OCR failed".
         assert_eq!(analysis.width, Some(900), "the worker never read the image");
-        if cold {
-            // Detection, orientation and recognition: the fetcher has to have built all three.
-            assert_eq!(
-                onnx_count(),
-                3,
-                "the --fetch helper did not download every OCR model into {models:?}"
-            );
-        }
 
         // The two assertions below are deliberately separate, because they fail for different
         // reasons and the difference is the whole finding:
@@ -5190,33 +5254,18 @@ Image.new("RGB", (90, 20), "white").save("a.jpg")
         assert!(!should_reinstall_optional(false, false, false));
     }
 
-    /// A superseded package is uninstalled before its component's lock installs, so it must never be
-    /// in that lock: every install would then remove a package only to put it straight back. The
-    /// OCR entry is the reason the field exists (rapidocr 3.10 moved `opencv-python` to its
-    /// headless build), so it is pinned too.
+    /// A superseded package is uninstalled before its component's lock installs, so no lock of the
+    /// venv may hold it: in its own it would be removed only to be put straight back, and in the
+    /// base lock or another component's its removal would break that.
     #[test]
-    fn a_superseded_package_is_never_in_its_own_lock() {
+    fn a_superseded_package_is_in_no_lock() {
         for component in ALL_OPTIONAL_COMPONENTS {
-            let path = format!(
-                "{}/../sidecar/{}",
-                env!("CARGO_MANIFEST_DIR"),
-                component.lock
-            );
-            let lock = std::fs::read_to_string(&path).expect("the component lock is checked in");
-            let locked: Vec<String> = lock
-                .lines()
-                .filter_map(|l| l.split_once("=="))
-                .map(|(name, _)| name.trim().to_ascii_lowercase())
-                .collect();
+            let mut locked = locked_elsewhere(component.lock);
+            locked.extend(locked_names(component.lock));
             for gone in component.superseded {
-                assert!(
-                    !locked.contains(&gone.to_ascii_lowercase()),
-                    "{gone} is superseded yet still in {}",
-                    component.lock
-                );
+                assert!(!locked.contains(&normalised(gone)), "{gone} is locked");
             }
         }
-        assert_eq!(OPTIONAL_OCR_COMPONENT.superseded, &["opencv-python"]);
     }
 
     /// L-6: the audit-only `sidecar/requirements-optional.txt` (which `just pip-audit` scans) must list
@@ -5273,36 +5322,28 @@ Image.new("RGB", (90, 20), "white").save("a.jpg")
         names
     }
 
-    /// Photo OCR removes exactly its pins and the small packages only it brings (the heavy image
-    /// libraries stay for the Storage cascade), plus the retired ones, which no lock may install.
+    /// Photo OCR removes exactly what only its lock installs and what older versions of it did.
     #[test]
     fn the_ocr_component_removes_what_only_it_brings() {
-        const CASCADE: &[&str] = &["opencv-python-headless", "shapely", "pyclipper"];
-        const RETIRED: &[&str] = &["pillow-heif", "antlr4-python3-runtime"];
-        let elsewhere = locked_elsewhere(OPTIONAL_OCR_COMPONENT.lock);
-        let only_ocr: std::collections::BTreeSet<String> =
-            locked_names(OPTIONAL_OCR_COMPONENT.lock)
-                .difference(&elsewhere)
-                .filter(|n| !CASCADE.contains(&n.as_str()))
-                .cloned()
-                .collect();
-        let mut every_lock = elsewhere.clone();
-        every_lock.extend(locked_names(OPTIONAL_OCR_COMPONENT.lock));
-        for name in RETIRED {
-            assert!(!every_lock.contains(*name), "{name} is locked again");
+        let set = |names: &[&str]| -> std::collections::BTreeSet<String> {
+            names.iter().copied().map(normalised).collect()
+        };
+        let mut expected = locked_names(OPTIONAL_OCR_COMPONENT.lock);
+        for shared in locked_elsewhere(OPTIONAL_OCR_COMPONENT.lock) {
+            expected.remove(&shared);
         }
-        let removed: std::collections::BTreeSet<String> = OPTIONAL_OCR_COMPONENT
-            .uninstall
-            .iter()
-            .copied()
-            .map(normalised)
-            .collect();
-        let expected: std::collections::BTreeSet<String> = only_ocr
-            .into_iter()
-            .chain(RETIRED.iter().map(|n| n.to_string()))
-            .collect();
-        assert_eq!(removed, expected);
+        expected.extend(set(OPTIONAL_OCR_COMPONENT.superseded));
+        assert_eq!(set(OPTIONAL_OCR_COMPONENT.uninstall), expected);
         assert_eq!(OPTIONAL_OCR_COMPONENT.uninstall[0], "rapidocr");
+    }
+
+    /// OpenCV's packages bundle GPL codecs and an OpenSSL without fixes, so nothing PM installs may
+    /// bring it back (#1730). rapidocr asks for it, which is why its lock is compiled `--no-deps`.
+    #[test]
+    fn no_lock_brings_opencv() {
+        let mut locked = locked_elsewhere(OPTIONAL_OCR_COMPONENT.lock);
+        locked.extend(locked_names(OPTIONAL_OCR_COMPONENT.lock));
+        assert!(!locked.iter().any(|name| name.contains("opencv")));
     }
 
     /// The voice clean-up uninstalls its four packages from every venv that has an engine piece,
@@ -6607,8 +6648,16 @@ done
         let logged = || std::fs::read_to_string(&log).unwrap_or_default();
         let worker = plant_worker(&mgr);
 
+        // What older versions of PM left beside the model for Hindi: copies of the package's own.
+        let models = dir.path().join("runtime").join("models");
+        let ours = models.join(OCR_WEIGHTS_DIR);
+        put(ours.join("PP-OCRv6_det_small.onnx"), 10);
+        put(ours.join("devanagari").join("inference.onnx"), 10);
+
         assert!(!mgr.optional_ocr_ready());
         mgr.install_optional_ocr(|_| {}).unwrap();
+        assert!(!ours.join("PP-OCRv6_det_small.onnx").exists());
+        assert!(ours.join("devanagari").join("inference.onnx").exists());
         // Nothing the worker has loaded changed: the lock adds packages and moves none.
         assert!(
             worker.lock().unwrap().is_empty(),
@@ -6624,10 +6673,11 @@ done
         assert_eq!(
             logged(),
             format!(
-                "-m pip uninstall -y --disable-pip-version-check opencv-python\n{}\n",
+                "-m pip uninstall -y --disable-pip-version-check {}\n{}\n",
+                OPTIONAL_OCR_COMPONENT.superseded.join(" "),
                 install.join(" ")
             ),
-            "the superseded package first, then the lock"
+            "the superseded packages first, then the lock"
         );
         assert!(mgr.optional_ocr_ready());
 
@@ -6635,12 +6685,6 @@ done
         mgr.install_optional_ocr(|_| {}).unwrap();
         assert_eq!(logged(), "", "a current component installs nothing");
 
-        // What the first photo leaves: rapidocr's models copied beside the search model.
-        let models = dir.path().join("runtime").join("models");
-        put(
-            models.join(OCR_WEIGHTS_DIR).join("PP-OCRv6_det_small.onnx"),
-            10,
-        );
         put(models.join("fastembed").join("model.onnx"), 10);
         mgr.uninstall_optional_ocr().unwrap();
         assert!(!venv.join(".pm-ocr").exists());
