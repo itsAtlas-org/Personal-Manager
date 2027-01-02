@@ -172,8 +172,12 @@ clippy: fetch-python
 cargo-check: fetch-python
     cargo check --all-targets --tests --manifest-path {{manifest}}
 
+# PM's library is compiled twice, with its tests and without. Plain `cargo test` does both at once, which took
+# 19 GB of memory on 2 January 2027, and CI's computer has 16. One after the other, it is 12.
 rust-test: fetch-python
-    cargo test --manifest-path {{manifest}}
+    cargo test --lib --manifest-path {{manifest}}
+    cargo test --bins --manifest-path {{manifest}}
+    cargo test --doc --manifest-path {{manifest}}
     cargo test --features trial --target-dir src-tauri/target/link --manifest-path {{link}}
 
 # Local-only test coverage for spotting blind spots (needs `cargo install cargo-llvm-cov`).
