@@ -19,7 +19,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::error::{Error, Result};
 use crate::map_data::folders::{self, Fences};
 use crate::map_data::grid::{Bounds, DETAILS, MOST_SQUARES};
-use crate::map_data::lists::{ListView, Missed};
+use crate::map_data::lists::{self, ListView, Missed};
 use crate::map_data::{
     cache, parts, AreaView, Deleted, Map, Part, Place, Refusal, GLANCE, PATIENT,
 };
@@ -173,6 +173,20 @@ pub async fn download_place_lists(app: AppHandle) -> Result<MapDataInfo> {
             });
         }
         Ok(())
+    })
+    .await
+}
+
+/// Whether some of the person's photos could say their town if the list of towns were here, which it isn't.
+#[tauri::command]
+pub async fn photos_want_towns(app: AppHandle) -> Result<bool> {
+    crate::blocking::spawn_blocking_result("photo towns", move || {
+        let map = app.state::<Map>();
+        let coming = map.lists_on_their_way();
+        if map.named_towns().is_some() || coming.iter().any(|list| list == lists::TOWNS) {
+            return Ok(false);
+        }
+        crate::ingest::photo_towns::any_waits(&*app.state::<AppState>().conn()?)
     })
     .await
 }

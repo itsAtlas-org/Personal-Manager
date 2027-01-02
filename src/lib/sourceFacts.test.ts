@@ -64,12 +64,32 @@ describe("what PM knows itself", () => {
     expect(knownFacts(doc({ source_id: "note:4" })).author).toBe(YOU);
   });
 
+  it("doesn't say that a saved link is the person's own", () => {
+    const link = knownFacts(doc({ source_id: "doc:1", written_by: "other" }));
+    expect(link).toMatchObject({ author: null, modifiedBy: null, created: MADE });
+  });
+
   it("has the dates of a saved chat or a mod's document, and no author", () => {
     for (const source_id of ["note:chat-3", "mod:atlas.example:1"]) {
       expect(knownFacts(doc({ source_id }))).toMatchObject({
         author: null,
         modifiedBy: null,
         created: MADE,
+      });
+    }
+  });
+
+  it("knows the dates of a file in the cloud that became a document here, and keeps its author", () => {
+    for (const source_id of ["gdrive:robin@example.org:F1", "onedrive:robin@example.org:F1"]) {
+      const facts = knownFacts(
+        doc({ source_id, source_author: "Robin", pm_refreshed_at: EDITED, byte_size: 40 }),
+      );
+      expect(facts).toMatchObject({
+        author: "Robin",
+        modifiedBy: null,
+        created: MADE,
+        updated: EDITED,
+        size: 40,
       });
     }
   });

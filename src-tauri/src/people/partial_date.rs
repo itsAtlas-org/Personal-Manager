@@ -162,6 +162,12 @@ pub fn is_leap_day_born_on(born_on: &str) -> bool {
     PartialDate::parse(born_on).is_some_and(|d| d.month == Some(2) && d.day == Some(29))
 }
 
+/// Whether two birthdays are the same one: equal, or `other` has no year and the same month and day (it
+/// knows less, it doesn't disagree).
+pub fn same_day(have: &str, other: &str) -> bool {
+    have == other || (other.starts_with("--") && have.ends_with(&other[1..]))
+}
+
 /// The 29 February answer to store beside `born_on` (E22): the answer itself while the birthday is
 /// 29 February, nothing otherwise. Every write path runs its birthday and answer through this, so
 /// a changed or cleared date never leaves a stale answer behind.

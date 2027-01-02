@@ -80,7 +80,7 @@ afterEach(() => {
   rust.both = [];
 });
 
-describe("Settings › Devices", () => {
+describe("The linked phone on the Dev tab", () => {
   it("connects to nothing by itself, and shows a code once it is asked for", async () => {
     made([]);
     await open();

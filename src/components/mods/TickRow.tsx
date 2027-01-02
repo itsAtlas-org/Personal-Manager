@@ -3,7 +3,7 @@
 
 // One line to tick in the lists that PM shows for a mod: what it is, and a second line that says more.
 
-import type { ChangeEvent } from "react";
+import type { ChangeEvent, ReactNode } from "react";
 
 import { keepUnmarked } from "../../kit/lib/useTickRun";
 import { say } from "../../kit/lib/words";
@@ -16,11 +16,14 @@ export function TickRow({
   onTick,
   title,
   about,
+  children,
 }: {
   checked: boolean;
   onTick: (event: ChangeEvent<HTMLInputElement>, on: boolean) => void;
   title: string;
   about: string;
+  /** What stands under the line, outside of what a click ticks. */
+  children?: ReactNode;
 }) {
   return (
     <li>
@@ -36,6 +39,7 @@ export function TickRow({
           <span className="block break-words text-xs text-ink3">{about}</span>
         </span>
       </label>
+      {children}
     </li>
   );
 }

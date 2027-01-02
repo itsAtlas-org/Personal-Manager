@@ -229,6 +229,28 @@ pub fn batch_get(resources: &[&str]) -> Result<RequestPlan, PlanError> {
     ))
 }
 
+/// `people:batchGet` for the photos alone. With the person's own Google profile beside the contact, as
+/// Google Contacts shows it: most photos there are the one somebody chose for themselves. Nothing else of
+/// the profile is asked for.
+pub fn photos_of(resources: &[&str]) -> Result<RequestPlan, PlanError> {
+    if resources.len() > BATCH_GET_MAX {
+        return Err(PlanError::TooMany);
+    }
+    let mut q: Vec<(&str, &str)> = Vec::with_capacity(resources.len() + 3);
+    for r in resources {
+        q.push(("resourceNames", contact(r)?));
+    }
+    q.push(("personFields", "photos"));
+    q.push(("sources", SOURCES));
+    q.push(("sources", "READ_SOURCE_TYPE_PROFILE"));
+    Ok(plan(
+        Verb::Get,
+        Method::Get,
+        url("people:batchGet", &q),
+        None,
+    ))
+}
+
 // --- writing a contact ----------------------------------------------------------------------------
 
 /// `createContact` with `body` (see [`map::person_for_create`], which carries the `pm.uid`

@@ -19,7 +19,7 @@
 //! has said that it shows who reads them ([`Dictation::tidy`]): a user who has gone on, or a page that knows
 //! nothing of this, sends the words nowhere.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -43,6 +43,8 @@ const LOOK: Duration = Duration::from_millis(80);
 const ANSWER: Duration = Duration::from_secs(2);
 /// This much sound without a word, and PM stops listening.
 const QUIET: usize = 60 * SAMPLE_RATE;
+/// Said when there were words, and none of them the user's.
+const ONLY_OTHERS: &str = "PM stopped listening: for a minute it heard only somebody else.";
 /// This much sound without the least noise in it isn't a quiet room: a microphone that is off, or that
 /// the system keeps from PM without saying so, as macOS does.
 const NOTHING: usize = 2 * SAMPLE_RATE;
@@ -59,6 +61,11 @@ pub enum Event {
     Nothing { hint: &'static str },
     /// The passages that are done since the last time, and the one being said.
     Words { done: Vec<String>, text: String },
+    /// What is being said now, when PM only takes the user's words ([`super::whose`]) and can't tell before the
+    /// passage is over whether these are. They aren't among the words, and go nowhere.
+    Saying { text: String },
+    /// A passage that isn't among the words, because another voice said it.
+    Another { text: String },
     /// The last words are out and a model tidies them up: who reads them for that, unless that stays on
     /// this computer.
     Tidying { sent_to: Option<&'static str> },
@@ -287,7 +294,7 @@ impl Dictation {
                     })
                 }
             };
-            last_words(listener, &sound, String::new(), tell, asked)
+            last_words(listener, &sound, Before::default(), tell, asked)
         }))
     }
 
@@ -455,17 +462,19 @@ impl<T: ToString> From<T> for End {
 fn told(
     listener: &mut impl Listener,
     heard: Result<Heard, Trouble>,
-    before: &mut String,
+    before: &mut Before,
     tell: &dyn Fn(Event) -> bool,
 ) -> Result<Option<bool>, End> {
     let (heard, trouble) = match heard {
         Ok(heard) => (Some(heard), listener.trouble()),
         Err(trouble) => (None, Some(trouble)),
     };
-    let news = heard.and_then(|heard| news(heard, before));
-    let new = news.is_some();
-    if !news.is_none_or(tell) {
-        return Ok(None);
+    let news = heard.map_or_else(Vec::new, |heard| news(heard, before));
+    let new = !news.is_empty();
+    for event in news {
+        if !tell(event) {
+            return Ok(None);
+        }
     }
     match trouble {
         None => Ok(Some(new)),
@@ -484,6 +493,8 @@ struct Turn {
     /// The last words so far, and how many samples came since there were new ones.
     words: String,
     since: usize,
+    /// The last passage that is done.
+    done: String,
 }
 
 /// Words without a mark at their end may be half a sentence: so much longer PM waits for the rest.
@@ -499,6 +510,7 @@ impl Turn {
             sound: Pauses::default(),
             words: String::new(),
             since: 0,
+            done: String::new(),
         }
     }
 
@@ -508,12 +520,24 @@ impl Turn {
     }
 
     fn told(&mut self, event: &Event) {
-        if let Event::Words { done, text } = event {
-            let last = Some(text).filter(|t| !t.trim().is_empty());
-            if let Some(last) = last.or(done.last()).filter(|t| !t.trim().is_empty()) {
-                last.trim().clone_into(&mut self.words);
+        match event {
+            Event::Words { done, text } => {
+                let said = |t: &&String| !t.trim().is_empty();
+                if let Some(done) = done.last().filter(said) {
+                    done.trim().clone_into(&mut self.done);
+                }
+                if let Some(last) = Some(text).filter(said).or(done.last().filter(said)) {
+                    last.trim().clone_into(&mut self.words);
+                    self.since = 0;
+                }
+            }
+            Event::Saying { text } if !text.trim().is_empty() => {
+                text.trim().clone_into(&mut self.words);
                 self.since = 0;
             }
+            // Somebody else has said something, so the user's turn is where it was.
+            Event::Another { .. } => self.words.clone_from(&self.done),
+            _ => {}
         }
     }
 
@@ -561,12 +585,19 @@ fn listen_to<L: Listener + 'static>(
     let mut waiting: Vec<i16> = Vec::new();
     let mut quiet = 0;
     let mut nothing = Some(0);
-    let mut before = String::new();
+    let mut before = Before::default();
     let mut why = None;
     let turn = RefCell::new(turn);
+    // How much sound came since the user's last words, and whether somebody else has just said something.
+    let (not_mine, others) = (Cell::new(0), Cell::new(false));
     let tell = &|event: Event| {
         if let Some(turn) = turn.borrow_mut().as_mut() {
             turn.told(&event);
+        }
+        match &event {
+            Event::Words { .. } => not_mine.set(0),
+            Event::Another { .. } => others.set(true),
+            _ => {}
         }
         tell(event)
     };
@@ -576,6 +607,7 @@ fn listen_to<L: Listener + 'static>(
             Some([]) => {}
             Some(new) => {
                 quiet += new.len();
+                not_mine.set(not_mine.get() + new.len());
                 if !tell(Event::Level {
                     level: loudness(new),
                 }) {
@@ -621,6 +653,11 @@ fn listen_to<L: Listener + 'static>(
                 Some(true) => quiet = 0,
                 Some(false) => {}
                 None => return Ok(()),
+            }
+            // A radio would keep the microphone open for good.
+            if others.take() && not_mine.get() >= QUIET {
+                why = Some(ONLY_OTHERS);
+                break;
             }
             let turn = turn.borrow();
             if waiting.len() < LEAST && turn.as_ref().is_some_and(|t| t.is_over(listener.waits())) {
@@ -683,7 +720,7 @@ fn ready<L>(engine: &Receiver<Result<L, Trouble>>, asked: &AtomicU8) -> Result<O
 fn last_words(
     mut listener: impl Listener,
     sound: &[i16],
-    mut before: String,
+    mut before: Before,
     tell: &dyn Fn(Event) -> bool,
     asked: &AtomicU8,
 ) -> Result<(), End> {
@@ -790,17 +827,29 @@ pub fn loudness(sound: &[i16]) -> f32 {
     ((decibels + 55.0) / 40.0).clamp(0.0, 1.0) as f32
 }
 
-/// What there is to tell of `heard`, when the passage being said was `before`: what is done comes once, so
-/// anything that is done is news.
-fn news(heard: Heard, before: &mut String) -> Option<Event> {
-    if heard.done.is_empty() && heard.text == *before {
-        return None;
+/// The passage being said, as it was told last: the user's, or whosever it is.
+#[derive(Default)]
+struct Before {
+    text: String,
+    unsure: String,
+}
+
+/// What there is to tell of `heard`: what is done comes once, so anything that is done is news.
+fn news(heard: Heard, before: &mut Before) -> Vec<Event> {
+    let mut news = Vec::new();
+    if !heard.done.is_empty() || heard.text != before.text {
+        before.text.clone_from(&heard.text);
+        news.push(Event::Words {
+            done: heard.done.into_iter().map(|p| p.text).collect(),
+            text: heard.text,
+        });
     }
-    before.clone_from(&heard.text);
-    Some(Event::Words {
-        done: heard.done.into_iter().map(|p| p.text).collect(),
-        text: heard.text,
-    })
+    news.extend(heard.others.into_iter().map(|text| Event::Another { text }));
+    if heard.unsure != before.unsure {
+        before.unsure.clone_from(&heard.unsure);
+        news.push(Event::Saying { text: heard.unsure });
+    }
+    news
 }
 
 #[cfg(test)]
@@ -971,6 +1020,103 @@ mod tests {
         assert!(!turn.is_over(true) && !turn.is_noise(true));
         turn.hear(&quiet(11));
         assert!(turn.is_over(true));
+    }
+
+    #[test]
+    fn what_another_voice_said_is_told_apart_and_ends_no_turn() {
+        let words = |done: &[&str], text: &str| Event::Words {
+            done: done.iter().map(|t| (*t).into()).collect(),
+            text: text.into(),
+        };
+        let another = || Event::Another {
+            text: "Not mine.".into(),
+        };
+        let saying = |text: &str| Event::Saying { text: text.into() };
+        let heard = |done: &[&str], others: &[&str], unsure: &str| Heard {
+            done: done.iter().map(|t| Passage::of(t)).collect(),
+            others: others.iter().map(|t| (*t).into()).collect(),
+            unsure: unsure.into(),
+            ..Heard::default()
+        };
+        let mut before = Before::default();
+        assert_eq!(news(heard(&[], &[], "Not"), &mut before), [saying("Not")]);
+        assert_eq!(news(heard(&[], &[], "Not"), &mut before), []);
+        assert_eq!(
+            news(heard(&[], &["Not mine."], ""), &mut before),
+            [another(), saying("")]
+        );
+        assert_eq!(
+            news(heard(&["Mine."], &["Not mine."], "And"), &mut before),
+            [words(&["Mine."], ""), another(), saying("And")]
+        );
+
+        let quiet = vec![0; 30 * LEAST];
+        let wave = |i| (3_000.0 * (i as f64 * 0.2).sin()) as i16;
+        let tone: Vec<i16> = (0..10 * LEAST).map(wave).collect();
+        let mut turn = Turn::new(1.0);
+        turn.told(&saying("Not mine."));
+        turn.hear(&quiet);
+        assert!(turn.is_over(false));
+        turn.told(&another());
+        turn.told(&saying(""));
+        assert!(!turn.is_over(false), "the user hasn't said anything yet");
+        // What the user said before that is a turn.
+        turn.told(&words(&["Mine."], ""));
+        turn.hear(&tone);
+        turn.told(&saying("Not"));
+        turn.hear(&quiet[..12 * LEAST]);
+        assert!(!turn.is_over(false));
+        turn.told(&another());
+        assert!(turn.is_over(false));
+    }
+
+    /// Somebody else who talks on and on, and the user once, after `mine` seconds.
+    struct Radio {
+        seconds: usize,
+        mine: usize,
+    }
+
+    impl Listener for Radio {
+        fn hear(&mut self, sound: &[i16]) -> Result<Heard, Trouble> {
+            self.seconds += sound.len() / SAMPLE_RATE;
+            let (said, others) = match self.seconds == self.mine {
+                true => (vec![Passage::of("Mine.")], vec![]),
+                false => (vec![], vec!["Not mine.".into()]),
+            };
+            Ok(Heard {
+                done: said,
+                others,
+                ..Heard::default()
+            })
+        }
+
+        fn finish(&mut self) -> Result<Heard, Trouble> {
+            Ok(Heard::default())
+        }
+    }
+
+    #[test]
+    fn a_minute_of_somebody_else_closes_the_microphone() {
+        for (mine, lasts) in [(0, 60), (20, 80)] {
+            let d = Dictation::default();
+            let (mic, sound) = Microphone::scripted();
+            let (tell, told) = telling();
+            let radio = move || Ok(Radio { seconds: 0, mine });
+            d.begin(move || Ok(sound), radio, None, tell);
+            assert_eq!(next(&told), Event::Open);
+            for second in 1..=lasts {
+                mic.send(Sound::Piece(vec![3_000; SAMPLE_RATE])).unwrap();
+                let said = next(&told);
+                match second == mine {
+                    true => assert!(matches!(said, Event::Words { .. })),
+                    false => assert!(matches!(said, Event::Another { .. })),
+                }
+            }
+            let Event::Over { why, .. } = next(&told) else {
+                panic!("it goes on after {lasts} seconds");
+            };
+            assert_eq!(why.as_deref(), Some(ONLY_OTHERS));
+        }
     }
 
     #[test]

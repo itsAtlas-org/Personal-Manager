@@ -12,12 +12,12 @@
 //
 // A colour Google holds that PM doesn't know stays as the choice, named as that, until another is
 // picked. A Google Calendar label sets an event's colour in Google, and PM doesn't change labels, so
-// on a labelled event the button says so and stays off (the editor's reason line says why).
+// on a labelled event the button shows the label and stays off (the editor's reason line says why).
 // Event colours don't follow the colour-blind axis (F4): the names carry them.
 
 import { useEffect, useRef, useState } from "react";
 import type { ColourChoice } from "../../../lib/types";
-import { eventColour, PICKER_ORDER } from "../../../theme/eventPalette";
+import { eventColour, PICKER_ORDER, type EventColour } from "../../../theme/eventPalette";
 import { Button, Popover, cn } from "../../ui";
 import { say } from "../../../kit/lib/words";
 
@@ -27,6 +27,8 @@ interface Props {
   calendarColour: string;
   /** A Google Calendar label sets its colour: the button says so (and is off). */
   labelled: boolean;
+  /** That label's colour and name, when PM knows them: the button shows those. */
+  label?: EventColour | null;
   disabled: boolean;
   onChange: (next: ColourChoice) => void;
 }
@@ -66,7 +68,14 @@ function Swatch({ fill, chosen, ink }: { fill: string; chosen: boolean; ink: str
   );
 }
 
-export function EventColorPicker({ value, calendarColour, labelled, disabled, onChange }: Props) {
+export function EventColorPicker({
+  value,
+  calendarColour,
+  labelled,
+  label = null,
+  disabled,
+  onChange,
+}: Props) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -109,7 +118,7 @@ export function EventColorPicker({ value, calendarColour, labelled, disabled, on
   );
   const [active, setActive] = useState(chosenAt);
   const current = items[chosenAt];
-  const name = labelled ? SET_BY_LABEL : current.name;
+  const name = labelled ? (label?.name ?? SET_BY_LABEL) : current.name;
 
   // Off while open (a save on its way): closed for good.
   useEffect(() => {
@@ -176,7 +185,11 @@ export function EventColorPicker({ value, calendarColour, labelled, disabled, on
             toggle();
           }}
         >
-          <Swatch fill={own?.hex ?? calendarColour} chosen={false} ink={null} />
+          <Swatch
+            fill={(labelled && label?.hex) || (own?.hex ?? calendarColour)}
+            chosen={false}
+            ink={null}
+          />
           <span className="truncate">{name}</span>
         </Button>
       )}

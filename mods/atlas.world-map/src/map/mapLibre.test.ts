@@ -120,6 +120,7 @@ const scene = (over: Partial<Scene> = {}): Scene => ({
   areas: [],
   travels: null,
   saved: null,
+  own: null,
   pins: [],
   chosen: null,
   ...over,
@@ -131,7 +132,7 @@ function start(answer: () => Promise<TileAnswer> = async () => ({ status: "empty
   desk.open();
   const events = {
     ...{ moved: vi.fn(), settled: vi.fn(), stepped: vi.fn(), picked: vi.fn() },
-    pickedSaved: vi.fn(),
+    ...{ pickedSaved: vi.fn(), pickedOwn: vi.fn() },
     ...{ lost: vi.fn(), back: vi.fn() },
   };
   const container = new EventTarget();
@@ -442,6 +443,20 @@ describe("the pins", () => {
     map.fire("click", at);
     expect(events.picked.mock.calls).toEqual([[7], [null], [null]]);
     expect(events.pickedSaved.mock.calls).toEqual([[null], [3], [null]]);
+  });
+
+  it("one of their own places is found before a saved one, and only while they are shown", () => {
+    const none = { type: "FeatureCollection" as const, features: [] };
+    const { engine, events, map } = start(undefined, { scene: scene({ saved: none, own: none }) });
+    map.fire("style.load");
+    map.queryRenderedFeatures.mockImplementation((_: unknown, { layers }: { layers: string[] }) =>
+      layers === PIN_LAYERS ? [] : [{ properties: { n: layers[0] === "own-dots" ? 1 : 2 } }],
+    );
+    map.fire("click", at);
+    engine.show(scene({ saved: none }));
+    map.fire("click", at);
+    expect(events.pickedOwn.mock.calls).toEqual([[1], [null]]);
+    expect(events.pickedSaved.mock.calls).toEqual([[null], [2]]);
   });
 
   it("the pointer is a hand over one", () => {

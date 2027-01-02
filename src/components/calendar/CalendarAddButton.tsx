@@ -25,6 +25,8 @@ export interface CalendarAddProps {
   onCreate: () => void;
   onQuickCreate: () => void;
   onCreateTask: () => void;
+  /** Choose a calendar file (.ics) and bring its events in. */
+  onBringIn: () => void;
   /** Name a stretch of days as a column of its own. Given on the Runway only. */
   onNewWindow?: () => void;
   /** Open the time-zone menu over the hours. Given only where that menu is on screen. */
@@ -45,6 +47,7 @@ export function CalendarAddButton({
   onCreate,
   onQuickCreate,
   onCreateTask,
+  onBringIn,
   onNewWindow,
   onNewZone,
   zoneReason = null,
@@ -85,6 +88,12 @@ export function CalendarAddButton({
       reason: createReason,
       help: "calendar-new-event",
       ...addRowKeys("quick", letters),
+    },
+    file: {
+      label: say("Bring in a calendar file…"),
+      onSelect: onBringIn,
+      reason: createReason,
+      help: "calendar-bring-in",
     },
     window: { label: say("New window"), onSelect: () => onNewWindow?.(), help: "calendar-runway" },
     zone: {

@@ -76,8 +76,9 @@ async fn the_milestone_list_has_exactly_the_fields_the_callers_grants_allow() {
             )
             .unwrap();
             // A synced one: its source and external id are not for a mod.
+            let tx = c.unchecked_transaction().unwrap();
             crate::milestones::upsert_external(
-                c,
+                &tx,
                 "Alpha",
                 "sheets",
                 "row-77",
@@ -86,6 +87,7 @@ async fn the_milestone_list_has_exactly_the_fields_the_callers_grants_allow() {
                 Some("in_progress"),
             )
             .unwrap();
+            tx.commit().unwrap();
         });
         let v = value(call(&host, &s, "milestones.list", json!({})).await);
         let list = v["milestones"].as_array().unwrap();

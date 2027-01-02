@@ -19,12 +19,13 @@
 // opposite case.
 
 import { useEffect, useRef, type ReactNode } from "react";
-import type { MilestoneMention, TagSummary } from "../lib/types";
+import type { AccountMention, MilestoneMention, TagSummary } from "../lib/types";
 import { say } from "../kit/lib/words";
 
 export function MentionSuggest({
   items,
   milestones,
+  accounts,
   active,
   listboxId,
   optionId,
@@ -34,6 +35,8 @@ export function MentionSuggest({
   items: readonly TagSummary[];
   /** Listed under the tags, as a group of their own. Option indices run on from `items`. */
   milestones: readonly MilestoneMention[];
+  /** Listed last, under what naming one does. */
+  accounts: readonly AccountMention[];
   /** Index of the highlighted option — owned by the composer, which handles the arrow keys. */
   active: number;
   listboxId: string;
@@ -50,7 +53,7 @@ export function MentionSuggest({
       ?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  if (items.length + milestones.length === 0) return null;
+  if (items.length + milestones.length + accounts.length === 0) return null;
 
   // One option, whichever group it is in: the two differ only in what they say.
   const option = (index: number, key: string, name: string, children: ReactNode) => (
@@ -81,7 +84,7 @@ export function MentionSuggest({
       ref={listRef}
       role="listbox"
       id={listboxId}
-      aria-label={say("Tags and milestones")}
+      aria-label={say("Tags, milestones and accounts")}
       className="pm-menu absolute bottom-full left-0 z-20 mb-1 max-h-56 w-72 overflow-y-auto rounded-[var(--radius-sm)] border border-border bg-surface py-1 shadow-lg"
     >
       {items.map((t, i) =>
@@ -121,6 +124,28 @@ export function MentionSuggest({
                 </span>
                 <span className="max-w-[40%] shrink-0 truncate text-xs text-ink3">
                   {m.done ? say("{project} · done", { project: m.project }) : m.project}
+                </span>
+              </>,
+            ),
+          )}
+        </div>
+      )}
+      {accounts.length > 0 && (
+        <div role="group" aria-label={say("Only files from")}>
+          <div aria-hidden="true" className="px-2 pb-0.5 pt-1 text-xs font-semibold text-ink3">
+            {say("Only files from")}
+          </div>
+          {accounts.map((a, i) =>
+            option(
+              items.length + milestones.length + i,
+              `account:${a.name}`,
+              a.name,
+              <>
+                <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                <span className="shrink-0 text-xs text-ink3">
+                  {[a.google && "Google Drive", a.microsoft && "OneDrive"]
+                    .filter(Boolean)
+                    .join(", ")}
                 </span>
               </>,
             ),

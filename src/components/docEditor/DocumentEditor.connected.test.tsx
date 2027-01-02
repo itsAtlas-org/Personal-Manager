@@ -22,6 +22,9 @@ const ipc = vi.hoisted(() => ({
   openConnectedDocument: vi.fn(),
   saveConnectedDocument: vi.fn(),
 }));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
+}));
 vi.mock("../../lib/ipc", () => {
   const known: Record<string, unknown> = { ...ipc, getPref: vi.fn(async () => null) };
   return new Proxy(known, {

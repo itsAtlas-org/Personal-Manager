@@ -1256,7 +1256,8 @@ pub fn spawn_briefing_scheduler(app: AppHandle) {
         loop {
             tokio::time::sleep(Duration::from_secs(TICK_SECS)).await;
 
-            // What the plan is made from comes first.
+            // What the plan is made from comes first. The lists PM follows need no assistant.
+            crate::commands::read_lists_if_due(&app).await;
             crate::commands::read_sources_if_due(&app).await;
 
             // The assistant's plan of the day first: while it stands, the check below asks no model.

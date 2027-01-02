@@ -18,7 +18,6 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use tauri::AppHandle;
 
 use crate::error::{Error, Result};
 use crate::file_reading::page_of;
@@ -54,15 +53,19 @@ const BY_WORDS: usize = 3;
 /// Put the passages that matched in the place of the summary, for the connected documents worth reading
 /// for this answer. One pool for each search the answer makes (`retrieval::searches_for`), each with its
 /// text; a document that is in two of them is read once. Blocking, and off the DB lock but for short
-/// reads: called where the query was embedded, before the rerank.
-pub(crate) fn read_into(
-    app: &AppHandle,
+/// reads: called where the query was embedded, before the rerank. `read` gives a document's text, of a
+/// scan only the pages it is given.
+pub(crate) fn read_into<F>(
     state: &crate::AppState,
     counter: &dyn TokenCounter,
     searches: &[crate::retrieval::Search],
     pools: Vec<Vec<RetrievedChunk>>,
     k: usize,
-) -> Result<Vec<Vec<RetrievedChunk>>> {
+    mut read: impl FnMut(i64, Vec<usize>) -> F,
+) -> Result<Vec<Vec<RetrievedChunk>>>
+where
+    F: std::future::Future<Output = Result<String>> + Send + 'static,
+{
     let typed = searches.first().map_or("", |s| s.text.as_str());
     let pools = with_kept(&*state.conn()?, pools)?;
     let docs = worth_reading(&*state.conn()?, typed, &pools, k)?;
@@ -71,8 +74,7 @@ pub(crate) fn read_into(
     }
     let mut pages = pages_found(&docs, &pools);
     let texts = tauri::async_runtime::block_on(read_all(&docs, |id| {
-        let (app, pages) = (app.clone(), pages.remove(&id).unwrap_or_default());
-        async move { crate::commands::live_text_of(&app, id, pages).await }
+        read(id, pages.remove(&id).unwrap_or_default())
     }));
     searches
         .iter()

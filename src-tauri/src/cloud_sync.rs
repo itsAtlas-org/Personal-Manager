@@ -29,8 +29,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
-use crate::file_reading::How;
+use crate::file_reading::{self, How, NewFile};
 use crate::kept_text::Choices;
+use crate::readers::ReadText;
 use crate::vault::hold::spawn_blocking;
 use crate::{connector_sync, db, drive, index_only, onedrive, AppState};
 
@@ -230,6 +231,9 @@ trait CloudDriver: Send + Sync + Clone {
     ) -> Result<()>;
     /// The file's display name for the report/progress (falls back to the source id when absent).
     fn file_name(file: &Self::File) -> String;
+    /// How a new file is recognised before it is fetched ([`crate::file_reading::NewFile`]): its ending
+    /// (`commands::shown_ext`), and what changes when its content does.
+    fn kind_and_version(file: &Self::File) -> (Option<String>, Option<String>);
 
     /// Whether a body-fetch error is a per-ITEM access failure (the item was revoked/removed/locked
     /// for this user — a "Shared with me" grant that was pulled, a malware-flagged or Personal-Vault
@@ -273,7 +277,7 @@ trait CloudDriver: Send + Sync + Clone {
         state: &AppState,
         token_key: &str,
         file: &Self::File,
-    ) -> impl std::future::Future<Output = Result<Option<String>>> + Send;
+    ) -> impl std::future::Future<Output = Result<Option<ReadText>>> + Send;
 
     /// Build the foundation pointer for a freshly-fetched body. Drive resolves the parent-folder name
     /// (memoised in `cache`) as sorting-review context; OneDrive builds it directly (no folder tag).
@@ -282,7 +286,7 @@ trait CloudDriver: Send + Sync + Clone {
         token_key: &str,
         file: &Self::File,
         source_id: String,
-        body: String,
+        read: ReadText,
         cache: &mut Self::FolderCache,
     ) -> impl std::future::Future<Output = index_only::PointerInput> + Send;
 
@@ -405,6 +409,8 @@ enum ItemOutcome {
     Unmapped,
     /// A body was needed and the fetch produced no extractable text.
     NoText,
+    /// A photo without text. Most photos are, so it is nothing to tell the person about.
+    PhotoWithoutText,
     /// The body fetch failed. `permanent` marks a failure that will recur identically on every future
     /// pass — a per-ITEM revoke/removal/lock, or a body this build can never index (over a cap, or one
     /// the document engine refuses) — as opposed to a transient, auth, or network failure. Named for
@@ -447,6 +453,11 @@ fn item_effect(outcome: ItemOutcome) -> ItemEffect {
         // Nothing to do and nothing to tell the user about.
         ItemOutcome::Unmapped => ItemEffect {
             skipped: 1,
+            ..ItemEffect::default()
+        },
+        ItemOutcome::PhotoWithoutText => ItemEffect {
+            skipped: 1,
+            counts_against_item: true,
             ..ItemEffect::default()
         },
         // We reached the file and it held nothing indexable — worth saying, not worth failing over.
@@ -518,17 +529,6 @@ fn record_issue(issues: &mut Vec<CloudSyncIssue>, truncated: &mut bool, name: &s
 
 // --- shared fetch-body helpers (the connectors' byte-identical tails, hoisted like the types above) --
 
-/// The trimmed text, or `None` when it's empty — both connectors' "did the fetch/convert yield
-/// anything indexable?" filter.
-pub(crate) fn non_empty(s: &str) -> Option<String> {
-    let t = s.trim();
-    if t.is_empty() {
-        None
-    } else {
-        Some(t.to_string())
-    }
-}
-
 /// Stage downloaded bytes to a uniquely-named temp file tagged with the source's extension, so the
 /// sidecar (MarkItDown) picks the right converter; removed by the caller after use. `prefix` keeps
 /// each connector's temp files recognisable (`pm-drive-` / `pm-onedrive-`).
@@ -558,26 +558,38 @@ pub(crate) fn stage_temp(prefix: &str, name: &str, bytes: &[u8]) -> Result<PathB
         .map_err(|e| Error::Other(format!("staging temp file: {e}")))
 }
 
+/// The name a download is read by: with the ending its type says it should have, where its own says
+/// nothing. Phones put photos and scans in a drive without one.
+fn staged_name(name: &str, mime: &str) -> String {
+    match crate::commands::shown_ext(name, mime) {
+        Some(ext) if crate::commands::ext_of(name).as_deref() != Some(&ext) => {
+            format!("{name}.{ext}")
+        }
+        _ => name.to_string(),
+    }
+}
+
 /// The shared tail of both connectors' `FetchPlan::DownloadBinary` arms: take the download's
 /// outcome, stage the bytes to a temp file, convert via the sidecar, remove the temp, and return
-/// the non-empty markdown. Never holds the DB lock.
+/// its text, if it has any. Never holds the DB lock.
 pub(crate) async fn convert_downloaded_binary(
     state: &AppState,
     temp_prefix: &str,
     name: &str,
+    mime: &str,
     downloaded: Result<Vec<u8>>,
     how: &How,
-) -> Result<Option<String>> {
+) -> Result<Option<ReadText>> {
     let bytes = match downloaded {
         Ok(b) => b,
         // An over-cap download is a skip (kept findable via its title), not a hard error.
         Err(e) if e.to_string().contains("too large") => return Ok(None),
         Err(e) => return Err(e),
     };
+    let name = &staged_name(name, mime);
     // Removed on drop, so also when whoever asked stops waiting between two pages.
     let staged = tempfile::TempPath::try_from_path(stage_temp(temp_prefix, name, &bytes)?)?;
-    let (markdown, _title) = convert_staged(state, &staged, how).await?;
-    Ok(non_empty(&markdown))
+    convert_staged(state, &staged, how).await
 }
 
 /// Convert a staged temp file via the sidecar, retrying briefly on a transient Windows file lock.
@@ -585,12 +597,12 @@ pub(crate) async fn convert_downloaded_binary(
 /// sidecar's `open(path, "rb")` is denied with `PermissionError [Errno 13]` (#403) — a lock that
 /// clears in well under a second. A genuine conversion failure (unsupported/corrupt input) doesn't
 /// match the lock signature and surfaces on the first try. Runs off the DB lock, like its caller.
-async fn convert_staged(state: &AppState, path: &Path, how: &How) -> Result<(String, String)> {
+async fn convert_staged(state: &AppState, path: &Path, how: &How) -> Result<Option<ReadText>> {
     const MAX_ATTEMPTS: u32 = 4;
     let mut attempt = 1u32;
     loop {
         match crate::file_reading::text_of(&state.sidecar, path, how).await {
-            Ok(out) => return Ok(out),
+            Ok((read, _title)) => return Ok(read),
             Err(e) if attempt < MAX_ATTEMPTS && is_file_lock_error(&e) => {
                 // 160 / 320 / 640 ms — bounded (~1.1s total) so a genuinely stuck lock still fails fast.
                 std::thread::sleep(std::time::Duration::from_millis(80 * (1u64 << attempt)));
@@ -621,7 +633,7 @@ fn is_file_lock_error(e: &Error) -> bool {
 /// synced again. F-29 exists to prevent silent gaps; a permanent per-item failure is that same failure
 /// inverted, so the rule is narrowed here rather than widened.
 ///
-/// Three causes, all terminal: PM's own download cap (`google.rs`/`microsoft.rs` `read_capped*`), the
+/// Four causes, all terminal: PM's own download cap (`google.rs`/`microsoft.rs` `read_capped*`), the
 /// sidecar's input cap (`sidecar::check_input_size`), and the document engine ANSWERING and refusing
 /// this file.
 ///
@@ -647,17 +659,10 @@ fn is_permanently_unindexable(err: &Error) -> bool {
         return false;
     }
     let s = err.to_string();
-    s.contains("too large to index")
+    file_reading::is_photo_not_looked_at(err)
+        || s.contains("too large to index")
         || s.contains("too large to process")
         || s.contains("sidecar convert failed [unconvertible]:")
-}
-
-/// Whether the document engine answered that it can't read this photo at all.
-pub(crate) fn is_refused_photo(name: &str, err: &Error) -> bool {
-    crate::ingest::is_photo_name(name)
-        && err
-            .to_string()
-            .contains("sidecar convert failed [unconvertible]:")
 }
 
 /// Drive both cloud sync engines: the detached, single-flight, crash-resumable lifecycle around one
@@ -921,8 +926,22 @@ async fn run_cloud_pass<C: CloudDriver>(
                     index_only::Action::IngestNew { .. } | index_only::Action::ReEmbed { .. }
                 )
             });
+            // A new one that isn't worth fetching, and what to note if it turns out to have no text.
+            let (kind, version) = file.map(C::kind_and_version).unwrap_or_default();
+            let new_file = NewFile {
+                source_id: &source_id,
+                ext: kind.as_deref(),
+                version: version.as_deref(),
+            };
+            let seen = file_reading::pictures(app.state::<AppState>().inner())?;
+            let passed_over = needs_body && current.is_none() && {
+                let state = app.state::<AppState>();
+                let conn = state.conn()?;
+                file_reading::is_passed_over(&conn, &new_file, seen)?
+            };
             let fetched = if needs_body {
                 let body = match file {
+                    _ if passed_over => Ok(None),
                     Some(f) => {
                         let state = app.state::<AppState>();
                         C::fetch_body(state.inner(), &w.token_key, f).await
@@ -932,14 +951,14 @@ async fn run_cloud_pass<C: CloudDriver>(
                 match body {
                     // Build the pointer only now a body is in hand — Drive's parent-folder lookup
                     // (memoised in `folder_cache`) rides along here rather than on every attempt.
-                    Ok(Some(text)) => match file {
+                    Ok(Some(read)) => match file {
                         Some(f) => Some(
                             driver
                                 .make_pointer(
                                     &w.token_key,
                                     f,
                                     source_id.clone(),
-                                    text,
+                                    read,
                                     &mut folder_cache,
                                 )
                                 .await,
@@ -948,15 +967,23 @@ async fn run_cloud_pass<C: CloudDriver>(
                     },
                     Ok(None) => {
                         processed += 1;
-                        let eff = item_effect(ItemOutcome::NoText);
+                        let why = {
+                            let state = app.state::<AppState>();
+                            if !passed_over && current.is_none() {
+                                let conn = state.conn()?;
+                                file_reading::note_without_text(&conn, &new_file, seen)?;
+                            }
+                            file_reading::why_without_text(&state, new_file.ext)?
+                        };
+                        let eff = item_effect(match why {
+                            Some(_) => ItemOutcome::NoText,
+                            None => ItemOutcome::PhotoWithoutText,
+                        });
                         note_item_failed::<C>(app, item, eff);
                         counts.add(eff);
-                        record_issue(
-                            &mut issues,
-                            &mut issues_truncated,
-                            &name,
-                            crate::ingest::no_text_reason(&name),
-                        );
+                        if let Some(why) = why {
+                            record_issue(&mut issues, &mut issues_truncated, &name, why);
+                        }
                         emit_progress::<C>(
                             app,
                             CloudSyncEvent::Item {
@@ -969,10 +996,8 @@ async fn run_cloud_pass<C: CloudDriver>(
                     }
                     Err(e) => {
                         processed += 1;
-                        // The engine refuses a HEIC or a WebP outright, where another photo merely
-                        // comes back empty: the same reason, not its technical words.
-                        let reason = if is_refused_photo(&name, &e) {
-                            crate::ingest::no_text_reason(&name).to_string()
+                        let reason = if file_reading::is_photo_not_looked_at(&e) {
+                            e.to_string()
                         } else {
                             format!("Couldn't fetch from {}: {e}", C::PROVIDER_LABEL)
                         };
@@ -1834,6 +1859,12 @@ impl CloudDriver for DriveDriver {
     fn file_name(file: &drive::DriveFile) -> String {
         file.name.clone()
     }
+    fn kind_and_version(file: &drive::DriveFile) -> (Option<String>, Option<String>) {
+        (
+            crate::commands::shown_ext(&file.name, &file.mime_type),
+            file.content_hash(),
+        )
+    }
     fn is_item_gone(err: &Error) -> bool {
         drive::is_item_forbidden_or_missing(err)
     }
@@ -2134,7 +2165,7 @@ impl CloudDriver for DriveDriver {
         state: &AppState,
         token_key: &str,
         file: &drive::DriveFile,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<ReadText>> {
         let how = How::for_index(Choices::read(&*state.conn()?)?);
         drive::fetch_body(state, token_key, file, &how).await
     }
@@ -2144,13 +2175,13 @@ impl CloudDriver for DriveDriver {
         token_key: &str,
         file: &drive::DriveFile,
         source_id: String,
-        body: String,
+        read: ReadText,
         cache: &mut DriveFolderCache,
     ) -> index_only::PointerInput {
         // Snapshot the parent-folder name and the trail above it (both cached per pass) alongside the
         // body — plain context, resolved off the file's first `parents` entry, never chunked.
         let (folder_name, folder_path) = drive_folder_context(token_key, file, cache).await;
-        file.pointer(source_id, body, folder_name, folder_path)
+        file.pointer(source_id, read, folder_name, folder_path)
     }
 
     async fn refresh_facts(
@@ -2358,6 +2389,12 @@ impl CloudDriver for OneDriveDriver {
     fn file_name(file: &onedrive::DriveItem) -> String {
         file.name.clone()
     }
+    fn kind_and_version(file: &onedrive::DriveItem) -> (Option<String>, Option<String>) {
+        (
+            crate::commands::shown_ext(&file.name, &file.mime_type),
+            file.content_hash(),
+        )
+    }
     fn is_item_gone(err: &Error) -> bool {
         onedrive::is_item_unfetchable(err)
     }
@@ -2512,7 +2549,7 @@ impl CloudDriver for OneDriveDriver {
         state: &AppState,
         token_key: &str,
         file: &onedrive::DriveItem,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<ReadText>> {
         let how = How::for_index(Choices::read(&*state.conn()?)?);
         onedrive::fetch_body(state, token_key, file, &how).await
     }
@@ -2522,10 +2559,10 @@ impl CloudDriver for OneDriveDriver {
         _token_key: &str,
         file: &onedrive::DriveItem,
         source_id: String,
-        body: String,
+        read: ReadText,
         _cache: &mut (),
     ) -> index_only::PointerInput {
-        file.pointer(source_id, body)
+        file.pointer(source_id, read)
     }
 
     async fn refresh_facts(
@@ -2769,13 +2806,22 @@ mod tests {
     }
 
     #[test]
-    fn only_a_photo_the_engine_refuses_counts_as_a_photo_left_out() {
-        let refused = Error::Other("sidecar convert failed [unconvertible]: cannot handle".into());
-        let broken = Error::Other("sidecar convert failed: No module named 'markitdown'".into());
-        assert!(is_refused_photo("IMG_1.HEIC", &refused));
-        // The engine being broken is still a failure, and another file isn't a photo.
-        assert!(!is_refused_photo("IMG_1.HEIC", &broken));
-        assert!(!is_refused_photo("notes.xyz", &refused));
+    fn a_download_is_read_by_what_its_name_or_its_type_says() {
+        assert_eq!(staged_name("IMG_1.HEIC", "image/heif"), "IMG_1.HEIC");
+        assert_eq!(staged_name("Scan 12", "application/pdf"), "Scan 12.pdf");
+        assert_eq!(
+            staged_name("20260312_0941", "image/jpeg"),
+            "20260312_0941.jpg"
+        );
+        assert_eq!(staged_name("Plan v1.2", "image/png"), "Plan v1.2.png");
+        assert_eq!(staged_name("old.doc", "application/msword"), "old.doc");
+    }
+
+    #[test]
+    fn a_photo_without_text_is_neither_a_failure_nor_worth_a_line() {
+        let eff = item_effect(ItemOutcome::PhotoWithoutText);
+        assert_eq!((eff.skipped, eff.failed), (1, 0));
+        assert!(!eff.records_issue && !eff.fails_account);
     }
 
     #[test]

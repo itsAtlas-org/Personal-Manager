@@ -778,6 +778,22 @@ const conflictChange = (over: Partial<Extract<ContactChange, { kind: "conflicts"
   }) satisfies ContactChange;
 
 describe("Changes to check on a record", () => {
+  it("words a question about an imported file as one, and never offers to send", async () => {
+    const file = conflictChange({ provider: "vcard", account: "" });
+    await record(person(), contactsOf({ changes: [file] }));
+    const section = within(screen.getByRole("region", { name: "Changes to check (2)" }));
+    expect(section.getByText("Notes: in PM “Likes tea”, in the file “Likes coffee”")).toBeTruthy();
+    expect(section.queryByText(/Google/)).toBeNull();
+    expect(section.queryByText(/sending|sends/i)).toBeNull();
+    fireEvent.click(section.getAllByRole("button", { name: "Use the file's" })[0]);
+    await act(async () => {});
+    expect(ipc.answerContactsConflict).toHaveBeenCalledWith(
+      7,
+      { field: "notes", item_key: undefined, attribute: undefined },
+      "use_google",
+    );
+  });
+
   it("lists the person's conflicts and answers each by its own field", async () => {
     await record(person({ sources: [source()] }), contactsOf({ changes: [conflictChange()] }));
     const section = within(screen.getByRole("region", { name: "Changes to check (2)" }));

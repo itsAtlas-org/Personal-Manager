@@ -93,7 +93,7 @@ export function PlaceLists({
       <SectionLabel as="h3">{say("Postcodes and towns")}</SectionLabel>
       <p className="mt-2 text-xs text-ink3">
         {say(
-          "PM needs these lists to put people's pins on the map, also while you stream the map. They cover the whole world, and they're no map themselves. Once they're here, placing people works without the internet.",
+          "PM needs these lists to put people's pins on the map, also while you stream the map. They also tell PM which town a photo was taken in, so you can ask for it by the town. They cover the whole world, and they're no map themselves. Once they're here, both work without the internet.",
         )}
       </p>
       <p className="mt-2 text-xs text-ink3">
