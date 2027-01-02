@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.493.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "On a touchscreen, hold an event and drag it to move it or change its length.",
+      "Quick create has a description.",
+      "Click a link in an event's description to open, change or remove it there.",
+    ],
+  },
+  {
     version: "3.492.0-alpha",
     date: "2027-01-01",
     highlights: [
