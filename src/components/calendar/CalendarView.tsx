@@ -231,12 +231,14 @@ import { CalendarsPopover } from "./CalendarsPopover";
 import { DeleteEventDialog } from "./edit/DeleteEventDialog";
 import { EventEditor } from "./edit/EventEditor";
 import { NewEventEditor, type CopyOf, type CreateHandover } from "./edit/NewEventEditor";
+import { CalendarFileDialog } from "./edit/CalendarFileDialog";
 import { CopyOpening } from "./edit/CopyOpening";
 import { QuickCreatePopover, type LeftDraft } from "./edit/QuickCreatePopover";
 import { WriteNotices } from "./edit/WriteNotices";
 import { MoveFlow } from "./edit/MoveFlow";
 import { useMoveDrops } from "./edit/useMoveDrops";
 import {
+  chooseFile,
   dropMilestone,
   noteSeriesNotice,
   undoLatest,
@@ -245,6 +247,7 @@ import {
   useEventWrites,
   useMilestones,
   useMirrorReads,
+  type PickedFile,
 } from "./edit/useEventWrites";
 import { overlayShown, sayAgain, useCalendarGesture } from "./useCalendarGesture";
 import { useEventMenu } from "./useEventMenu";
@@ -1077,6 +1080,17 @@ export function CalendarView({
   // with one but no calendar to take an event, what offers it says why.
   const targets = useMemo(() => (overview ? createTargets(overview) : null), [overview]);
   const canTakeEvents = overview?.accounts.some((a) => isEditableProvider(a.provider)) ?? false;
+  // A calendar file being brought in (#1493): picked first, in the system's own window, so nothing of
+  // PM's shows behind it and a pick called off leaves no trace.
+  const [fileIn, setFileIn] = useState<PickedFile | null>(null);
+  const choosingFile = useRef(false);
+  const bringInFile = useCallback(async () => {
+    if (choosingFile.current) return;
+    choosingFile.current = true;
+    const picked = await chooseFile();
+    choosingFile.current = false;
+    if (picked && aliveRef.current) setFileIn(picked);
+  }, []);
   // What the zone strip needs to offer a column (keep home): the saved zones, this computer's, and
   // "home" from the first Google account's primary calendar. The tab draws only a skeleton until
   // the first read of the calendar list lands, so the offer never names the zone left and then the
@@ -2426,6 +2440,7 @@ export function CalendarView({
           createReason,
           onCreate: () => startCreate("full"),
           onQuickCreate: () => startCreate("quick"),
+          onBringIn: () => void bringInFile(),
           onCreateTask: () => setTaskEditing({ defaults: newTaskDefaults(dayToAddOn(new Date())) }),
           onNewWindow: runwayShown ? () => setWindowEdit({ window: null }) : undefined,
           onNewZone: zoneColumnsDrawn ? openZoneMenu : undefined,
@@ -2649,6 +2664,21 @@ export function CalendarView({
           role={overview?.calendars.find((c) => c.id === copying.calendar_id)?.access_role ?? null}
           onReady={(copy) => onCopyReady(copying, copy)}
           onClose={() => setCopying(null)}
+        />
+      )}
+      {fileIn && targets && (
+        <CalendarFileDialog
+          first={fileIn}
+          targets={targets}
+          calendarId={defaultTarget(targets, readLastCreate())?.calendar.id ?? null}
+          hidden={hidden}
+          colorOf={colorOf}
+          shapeOf={shapeOf}
+          onBroughtIn={() => void onRefresh()}
+          onClose={() => {
+            setFileIn(null);
+            focusBackToCreate();
+          }}
         />
       )}
       {creating?.mode === "full" && overview && targets && (

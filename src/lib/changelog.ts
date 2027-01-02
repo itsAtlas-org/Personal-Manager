@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.492.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Bring in a calendar file (.ics) from the arrow beside New event. PM shows what is in it first, invites nobody, and never adds the same event twice.",
+    ],
+  },
+  {
     version: "3.491.0-alpha",
     date: "2027-01-01",
     highlights: ["At the Everything level, a meeting's details show its phone number and PIN."],

@@ -19,6 +19,7 @@
 //!   back, so every rule here covers all three.
 //! - [`plan`]: the requests themselves, ids percent-encoded and `sendUpdates` always explicit.
 //! - [`reconcile`]: keeping a just-saved event on screen until a sync shows it.
+//! - [`incoming`]: the events of a calendar file, as new events to make (#1493).
 //! - [`rsvp`]: replying to an invitation, by changing only the user's own entry on its guest list
 //!   (C14).
 //! - [`series`]: changing a repeating event, its occurrence, the rest of it from one on, or all of
@@ -35,6 +36,7 @@ pub mod description;
 pub mod dto;
 pub mod gate;
 pub mod icloud;
+pub mod incoming;
 pub mod outlook;
 pub mod patch;
 pub mod plan;

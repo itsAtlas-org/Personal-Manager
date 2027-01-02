@@ -4894,6 +4894,45 @@ export interface CalendarSynced {
   calendar_ids: string[];
 }
 
+/** One event of a calendar file, as the list shows it. */
+export interface CalendarFileEvent {
+  title: string;
+  start: string;
+  all_day: boolean;
+  /** How it repeats, in words. */
+  repeats: string | null;
+  /** How many of its dates were changed or taken out on their own. */
+  changed: number;
+}
+
+/** What is in a calendar file (.ics) the user picked. */
+export interface CalendarFile {
+  token: string;
+  name: string;
+  /** The first of them, by when they start. */
+  events: CalendarFileEvent[];
+  total: number;
+  left_out: { title: string; why: "time" | "repeat" | "cancelled" | "from_then_on" }[];
+  left_out_total: number;
+  /** How many have guests, who aren't brought along. */
+  with_guests: number;
+  /** How many name a time zone PM doesn't know. */
+  unknown_zones: number;
+  /** The file ends in the middle, or has more than PM reads. */
+  cut_short: boolean;
+}
+
+/** What came of bringing a calendar file in, all its runs into one calendar together. */
+export interface FileBroughtIn {
+  added: number;
+  there: number;
+  not_added: { title: string; why: string }[];
+  not_added_total: number;
+  /** Still to do: it was stopped, or stopped by itself (`problem`). */
+  waiting: number;
+  problem: string | null;
+}
+
 /** What a change check of the Google calendars did (`check_google_calendars`). */
 export interface CalendarCheck {
   /** Google calendars asked about. */

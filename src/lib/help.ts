@@ -1423,6 +1423,13 @@ export const HELP: Record<string, HelpEntry> = {
       "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. With Google Meet on, or the guest box open, PM suggests who: the people expected, from earlier meetings and the title, then those you meet most. Nobody is emailed unless you add guests and send. Type @ in the title to put a contact on it: only PM keeps the link. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Shift+C uses the time under your mouse, or the hour from the next quarter. Clicking away closes it only while it has no title. Birthdays come from Google Calendar or Contacts.",
     ),
   },
+  // Behind the add button's arrow, and the window it opens.
+  "calendar-bring-in": {
+    title: say("Bring in a calendar file"),
+    body: say(
+      "Reads a calendar file (.ics), as other calendars export, tickets have and invitations carry, and shows what is in it before anything is added. Then it makes those events in the calendar you pick. Nobody is invited or emailed: guests in the file aren't brought along. Repeating events keep their changed and removed dates. An event that is in that calendar already is left alone, so the same file can be brought in again, and one that was stopped goes on where it was.",
+    ),
+  },
   // New task on the add button, and the Event | Task switch in the quick box. Its own entry: the
   // event's has no room left.
   "calendar-new-task": {
