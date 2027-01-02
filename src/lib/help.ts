@@ -1896,6 +1896,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Looks at a few things that people often leave open: whether this computer's disk is encrypted, whether PM locks, how old your last backup is, and apps, linked devices and keys that haven't been used for a while. It also lists the accounts PM is signed in to. It looks when you open this page, changes nothing and sends nothing. 'That's fine for me' keeps a point quiet until something about it changes. It says what it saw, never that you are safe.",
     ),
   },
+  "settings-alpha-releases": {
+    title: say("Alpha and beta releases"),
+    body: say(
+      "From version 4.0.0 on, everybody is offered PM's beta releases. Alpha releases come out more often, with the newest things in them, and have been tried out less. Switch this on to be offered those too: PM then tells you about whichever is newest. If you switch it off while you have an alpha, you keep it until a newer beta is out, because PM never goes back to an older version. It counts for this computer only.",
+    ),
+  },
   "settings-app-lock": {
     title: say("App lock"),
     body: say(

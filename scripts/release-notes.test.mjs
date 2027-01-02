@@ -26,6 +26,12 @@ describe("the release page", () => {
     );
   });
 
+  it("says alpha or beta, as its version does", () => {
+    const stage = version.split("-")[1]?.split(".")[0];
+    const said = page.match(/^PM is an? \*\*(alpha|beta)\*\*/m)?.[1];
+    expect(said).toBe(stage);
+  });
+
   it("links only to sections the README has", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     const anchors = [...readme.matchAll(/^#+ (.+)$/gm)].map((m) =>

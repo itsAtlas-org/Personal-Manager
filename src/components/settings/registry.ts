@@ -184,6 +184,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             keywords: sayToFind("help explain tips tooltips hints"),
           },
           {
+            id: "sec-general-updates",
+            label: say("Updates"),
+            hint: say("Whether PM tells you about alpha releases"),
+            keywords: sayToFind(
+              "update updates version release alpha beta early preview channel new upgrade",
+            ),
+          },
+          {
             id: "sec-general-setup",
             label: say("Run setup again"),
             hint: say("The setup steps again, or every setting in turn"),

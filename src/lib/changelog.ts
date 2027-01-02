@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.531.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Once PM has betas, a switch under Settings › General › Updates tells you about alpha releases too. It is off at first.",
+    ],
+  },
+  {
     version: "3.530.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -131,6 +131,11 @@ release remain the open post-v1 work.
     `commands/` + `commands_dev.rs` (the `#[tauri::command]` surface; `commands/mod.rs` is
     an index of per-surface submodules it glob re-exports, so every command is still
     named `commands::<name>`), `error.rs`, `paths.rs`, `clock.rs`.
+  - **Updates** — the page looks once at each start (`src/lib/useUpdater.ts`, `UpdateBanner.tsx`), through
+    Tauri's updater. An alpha after 4.0.0-beta is a pre-release on GitHub and only offered to who asked for it
+    (`alpha_releases.rs`, `src/lib/alphaReleases.ts`, `scripts/release-channel.mjs`; RELEASING.md says who gets
+    what). Nothing says "alpha" or "beta" by hand: `release_stage.rs` and `src/lib/releaseStage.ts` read the
+    version.
   - **Store** — `db/` (`open()` = SQLCipher key + sqlite-vec + FTS5 + migrations;
     `migrations.rs` additive + `user_version`-based, the version pinned to the migration
     count by a test in that file, and a store past that count refused untouched, INVARIANTS.md
