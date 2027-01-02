@@ -3273,6 +3273,32 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (source, name)
     ) WITHOUT ROWID;
     "#,
+    // v121: moods entered in PM itself (`health/diary.rs`, I-51): what a day can be given, and the words for the
+    // five steps. The entries are rows of v106's `mood_entries` with the source `pm`; their `activities` are ids
+    // of this table, and their `name` is empty, because the word is the step's. PM's own groups and activities are
+    // in the code, and have a row only for what the person changed. Three new tables, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mood_groups (
+        id          TEXT PRIMARY KEY,           -- random, or PM's own: the same on every device
+        name        TEXT,                       -- NULL = PM's own, in PM's language
+        ordinal     INTEGER NOT NULL,
+        hidden      INTEGER NOT NULL DEFAULT 0
+    ) WITHOUT ROWID;
+    CREATE TABLE mood_activities (
+        id          TEXT PRIMARY KEY,           -- as above, and what an entry holds
+        group_id    TEXT NOT NULL,              -- of `mood_groups`, or one of PM's own that has no row
+        name        TEXT,                       -- NULL = PM's own, in PM's language
+        ordinal     INTEGER NOT NULL,
+        hidden      INTEGER NOT NULL DEFAULT 0, -- no longer offered; the days that have it still say it
+        was         TEXT                        -- its word in the files of the app it came from
+    ) WITHOUT ROWID;
+    CREATE TABLE mood_words (
+        step        INTEGER PRIMARY KEY,        -- 1 the lowest to 5 the best
+        name        TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3409,6 +3435,9 @@ mod tests {
              DROP TABLE file_copies;
              DROP TABLE mood_entries;
              DROP TABLE mood_names;
+             DROP TABLE mood_groups;
+             DROP TABLE mood_activities;
+             DROP TABLE mood_words;
              DROP TABLE health_records;
              DROP TABLE health_days;
              DROP TABLE health_sources;
@@ -3760,7 +3789,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 120,
+            version, 121,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3814,7 +3843,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118, the links a person saved v119, moods v120)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118, the links a person saved v119, moods v120, moods entered in PM v121)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7401,6 +7430,19 @@ mod tests {
             .expect("the step is there")
             .to_uppercase();
         assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        for forbidden in ["UPDATE ", "ALTER ", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    #[test]
+    fn the_diary_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mood_groups"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 3);
         for forbidden in ["UPDATE ", "ALTER ", "DROP ", "RENAME ", "INSERT "] {
             assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }

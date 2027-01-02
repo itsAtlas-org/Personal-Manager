@@ -2962,13 +2962,22 @@ taught to `linked/crossing.rs` and `linked/markdown.rs` too, both ways.
 
 ### I-51 · Health data is only read, holds no place, and nobody but the person sees it unless they say so — **Enforced**
 
-PM keeps steps, sleep, workouts, a few body figures and the moods of an app that logs them
-(`src-tauri/src/health/`), wherever they came from, and:
+PM keeps steps, sleep, workouts, a few body figures and the person's moods (`src-tauri/src/health/`), wherever they
+came from, and:
 
 - **One way in.** Every source hands `store::take` a `Batch`: Google Health, an export file, the phone's Health
   Connect. The same batch twice changes nothing, a day's total is replaced and never added to, a record is
   changed only by a newer one, and a source can say that something was deleted. Nothing else writes the three
-  tables. Moods have two tables and a way in of their own, `moods::take_in`, which keeps the same promises.
+  tables. Moods from another app have two tables and a way in of their own, `moods::take_in`, which keeps the same
+  promises.
+- **A mood is also entered in PM itself, and only the person enters one.** `health/diary.rs` writes it, as one more
+  source (`SourceKind::Pm`), into the table the imported ones are in, so there is one history and every rule here holds
+  for both. It writes no other source's entries, and an import never touches PM's. What can be picked and what the
+  five moods are called is in three tables of its own, `mood_groups`, `mood_activities` and `mood_words`. An entry
+  holds the id of what was picked and never its name, and what some day has can't be deleted, only hidden, so no
+  change to the list changes a day gone by. The day is the one the person's clock showed, kept in words and never
+  moved by a time zone. Only the main window writes (`commands/mood_diary.rs`); no mod, no model and no other app
+  can.
 - **A file is read here, and only after a look.** `health/files/` reads the exports of Strava, Whoop, Google Fit,
   Fitbit and Daylio on this computer, with no network. It opens the tables it knows by their first lines and nothing else: no
   recording with a route, no journal. Choosing files keeps nothing until the person has seen what is in them. PM

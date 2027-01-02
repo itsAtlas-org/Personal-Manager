@@ -30,10 +30,10 @@ const DAY_BY_DAY_MOST: i64 = 31;
 const NAMED_MOST: usize = 8;
 
 /// PM's own words above the lines.
-const NOTE: &str = "Moods the user logged in an app, in their own words, each on one of five steps they gave it, \
+const NOTE: &str = "Moods the user logged in PM or in another app, in their own words, each on one of five steps they gave it, \
 5 the best. PM has made the averages: take them as they are. Say what they logged and how it changed. Give no \
 cause for a mood and no diagnosis, use no medical words, and don't praise or scold. What they wrote in an entry \
-isn't here: it is in the Health tab. If the user isn't well, be kind, and say that somebody they trust or a \
+isn't here: it is in the Moods tab. If the user isn't well, be kind, and say that somebody they trust or a \
 doctor can help";
 
 /// What PM has for `asked`, or for the last thirty days.
@@ -55,7 +55,7 @@ pub fn look(conn: &Connection, asked: Option<Span>, today: NaiveDate) -> Result<
         return Ok(Figures {
             items: Vec::new(),
             others: 0,
-            note: "The user logged no mood on these days, or hasn't brought them into PM yet",
+            note: "The user logged no mood on these days",
         });
     }
     let long = u64::try_from(span.days()).unwrap_or(1);

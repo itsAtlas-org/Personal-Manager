@@ -338,7 +338,7 @@ fn health(_: &Look<'_>) -> Result<Vec<String>> {
 }
 
 fn moods(_: &Look<'_>) -> Result<Vec<String>> {
-    Ok(vec!["the moods the user logged in an app".into()])
+    Ok(vec!["the moods the user logged".into()])
 }
 
 fn learned(_: &Look<'_>) -> Result<Vec<String>> {

@@ -66,6 +66,7 @@ export const sourceName = (kind: HealthSource): string =>
     daylio: "Daylio",
     whoop: "Whoop",
     google_export: say("Google Fit and Fitbit"),
+    pm: "PM",
   })[kind];
 
 /** What keeping a file would change, before the person says yes. */

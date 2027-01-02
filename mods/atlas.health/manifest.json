@@ -1,8 +1,8 @@
 {
   "id": "atlas.health",
   "name": "Health",
-  "description": "Your night and day beside what is usual for you, your steps, sleep, workouts and body figures by week, month and year, and your moods from Daylio, from the services and files you linked in Settings, and beside your trips if you want. It shows what they say and changes nothing.",
-  "version": "1.6.0",
+  "description": "Your night and day beside what is usual for you, your steps, sleep, workouts and body figures by week, month and year, and your moods, from the services and files you linked in Settings, and beside your trips if you want. It shows what they say and changes nothing.",
+  "version": "1.7.0",
   "apiVersion": {
     "min": "1.24",
     "target": "1.24"

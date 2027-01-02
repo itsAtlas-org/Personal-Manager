@@ -135,6 +135,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["meeting-names", "tab/documents"],
   ["track-rows", "tab/documents"],
   ["mail-", "tab/mail"],
+  ["mood-", "tab/moods"],
   ["zone-travel", "tab/calendar"],
   ["focus-", "tab/focus"],
   ["event-reminders", "tab/focus"],

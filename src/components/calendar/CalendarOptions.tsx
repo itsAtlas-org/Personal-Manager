@@ -244,7 +244,7 @@ export function CalendarOptions(props: CalendarOptionsProps) {
               checked={props.showMoods === true}
               onToggle={props.onToggleMoods}
               title={say(
-                "The average of a day's moods from Daylio: the stronger the colour, the better the day. Days without a mood have none.",
+                "The average of a day's moods: the stronger the colour, the better the day. Days without a mood have none.",
               )}
               help="calendar-filters"
             />

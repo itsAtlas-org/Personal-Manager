@@ -31,6 +31,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { TaskEditor } from "./components/tasks/TaskEditor";
 import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
 import { MeetingsView } from "./components/meetings/MeetingsView";
+import { MoodsView } from "./components/moods/MoodsView";
 import { MailView } from "./components/mail/MailView";
 import { PeopleView } from "./components/people/PeopleView";
 import { HandedPageDialog } from "./components/imports/SaveLinkDialog";
@@ -1626,6 +1627,10 @@ export default function App() {
                       }
                       onOpenVoice={() => openSettings("voice")}
                     />
+                  </main>
+                ) : view === "moods" ? (
+                  <main className="flex h-full min-w-0 flex-1 flex-col">
+                    <MoodsView />
                   </main>
                 ) : view === "mail" ? (
                   <main className="flex h-full min-w-0 flex-1 flex-col">

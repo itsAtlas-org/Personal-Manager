@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.514.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "A new tab, Moods: choose how your day was from five moods, tick what you did, and see every day in a calendar. Moods from Daylio are in the same calendar.",
+    ],
+  },
+  {
     version: "3.513.0-alpha",
     date: "2027-01-01",
     highlights: [
