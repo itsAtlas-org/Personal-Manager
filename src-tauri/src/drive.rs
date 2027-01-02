@@ -29,11 +29,12 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::cloud_sync::{convert_downloaded_binary, non_empty, stage_temp};
+use crate::cloud_sync::{convert_downloaded_binary, stage_temp};
 use crate::error::{Error, Result};
 use crate::file_reading::How;
 use crate::google::{self, Token};
 use crate::index_only::{self, ChangeEvent, ItemState};
+use crate::readers::{ReadText, Reader};
 use crate::{connector_sync, secrets, AppState};
 
 const DRIVE_API: &str = "https://www.googleapis.com/drive/v3";
@@ -1930,7 +1931,7 @@ impl DriveFile {
     pub fn pointer(
         &self,
         source_id: String,
-        body: String,
+        read: ReadText,
         folder_name: Option<String>,
         folder_path: Option<Vec<String>>,
     ) -> index_only::PointerInput {
@@ -1941,7 +1942,8 @@ impl DriveFile {
             external_ref: self.web_view_link.clone(),
             source_modified_at: facts.modified_at,
             source_content_hash: self.content_hash(),
-            body,
+            body: read.text,
+            read_by: Some(read.by),
             source_parent_folder_id: facts.parent_folder_id,
             source_parent_folder_name: facts.parent_folder_name,
             source_folder_path: facts.folder_path,
@@ -3165,22 +3167,23 @@ pub async fn fetch_body(
     token_key: &str,
     file: &DriveFile,
     how: &How,
-) -> Result<Option<String>> {
+) -> Result<Option<ReadText>> {
+    let google = |text: String| ReadText::of(&text, &[Reader::Google]);
     // A link-shared ("Shared with me") item may need its resourceKey replayed on the download/export.
     let keys = resource_key_header(file);
     match fetch_plan(&file.mime_type) {
         FetchPlan::Skip => Ok(None),
         FetchPlan::Export { .. } if how.formatted && file.mime_type == GOOGLE_DOC_MIME => {
             match export_text(token_key, file, "text/markdown").await {
-                Ok(text) => Ok(non_empty(&bare_markdown(&text))),
+                Ok(text) => Ok(google(bare_markdown(&text))),
                 // Not offered for this one: its bare text is better than nothing.
-                Err(e) if e.technical().contains("(400") => Ok(non_empty(
-                    &export_text(token_key, file, "text/plain").await?,
-                )),
+                Err(e) if e.technical().contains("(400") => {
+                    Ok(google(export_text(token_key, file, "text/plain").await?))
+                }
                 Err(e) => Err(e),
             }
         }
-        FetchPlan::Export { mime } => Ok(non_empty(&export_text(token_key, file, mime).await?)),
+        FetchPlan::Export { mime } => Ok(google(export_text(token_key, file, mime).await?)),
         FetchPlan::DownloadText => {
             let url = format!(
                 "{DRIVE_API}/files/{}?alt=media&supportsAllDrives=true",
@@ -3193,7 +3196,10 @@ pub async fn fetch_body(
                 keys.as_deref(),
             )
             .await?;
-            Ok(non_empty(&String::from_utf8_lossy(&bytes)))
+            Ok(ReadText::of(
+                &String::from_utf8_lossy(&bytes),
+                &[Reader::Plain],
+            ))
         }
         FetchPlan::DownloadBinary => {
             let url = format!(
@@ -3209,20 +3215,26 @@ pub async fn fetch_body(
             .await;
             convert_downloaded_binary(state, "pm-drive-", &file.name, downloaded, how).await
         }
-        FetchPlan::Sheet if how.sheet_rows => {
-            match fetch_sheet_rows(state, token_key, file).await {
-                Ok(Some(rows)) => Ok(Some(rows)),
-                // An empty one, or one Google doesn't write out: too large, or not for this account.
-                Ok(None) => fetch_sheet_metadata(token_key, file).await,
+        FetchPlan::Sheet => {
+            let rows = if how.sheet_rows {
+                fetch_sheet_rows(state, token_key, file).await
+            } else {
+                Ok(None)
+            };
+            match rows {
+                Ok(Some(rows)) => Ok(ReadText::of(&rows, &[Reader::Rows])),
                 Err(e)
-                    if is_item_forbidden_or_missing(&e) || e.to_string().contains("too large") =>
+                    if !is_item_forbidden_or_missing(&e)
+                        && !e.to_string().contains("too large") =>
                 {
-                    fetch_sheet_metadata(token_key, file).await
+                    Err(e)
                 }
-                Err(e) => Err(e),
+                // An empty one, or one Google doesn't write out: too large, or not for this account.
+                _ => Ok(fetch_sheet_metadata(token_key, file)
+                    .await?
+                    .and_then(google)),
             }
         }
-        FetchPlan::Sheet => fetch_sheet_metadata(token_key, file).await,
     }
 }
 
@@ -3386,9 +3398,12 @@ pub async fn text_of(
     mime: &str,
     bytes: Vec<u8>,
     how: &How,
-) -> Result<Option<String>> {
+) -> Result<Option<ReadText>> {
     match fetch_plan(mime) {
-        FetchPlan::DownloadText => Ok(non_empty(&String::from_utf8_lossy(&bytes))),
+        FetchPlan::DownloadText => Ok(ReadText::of(
+            &String::from_utf8_lossy(&bytes),
+            &[Reader::Plain],
+        )),
         _ => convert_downloaded_binary(state, "pm-drive-", name, Ok(bytes), how).await,
     }
 }

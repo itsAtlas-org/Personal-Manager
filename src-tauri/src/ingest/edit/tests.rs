@@ -323,6 +323,7 @@ fn import_into(state: &AppState, title: &str, ext: &str, text: &str) -> i64 {
     let text = text.trim();
     let now = iso_now(&state.conn().unwrap()).unwrap();
     let import = ImportedText {
+        read_by: "convert 1".into(),
         source_path: if cfg!(windows) {
             format!("C:\\Users\\ramit\\Documents\\{title}.{ext}")
         } else {
@@ -811,7 +812,11 @@ fn a_save_leaves_the_filing_and_the_other_dates_alone() {
             let header = raw.split("\n---").next().unwrap().to_string();
             header
                 .lines()
-                .filter(|l| !l.starts_with("content_hash:") && !l.starts_with("last_activity:"))
+                .filter(|l| {
+                    // What goes with the text and not with the filing.
+                    let own = ["content_hash:", "last_activity:", "read_by:"];
+                    !own.iter().any(|line| l.starts_with(line))
+                })
                 .map(String::from)
                 .collect::<Vec<_>>()
         };

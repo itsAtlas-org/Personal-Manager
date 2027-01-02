@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.495.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM keeps which reader made a document's text, so that a better one later only reads the files it changes.",
+    ],
+  },
+  {
     version: "3.494.0-alpha",
     date: "2027-01-01",
     highlights: [

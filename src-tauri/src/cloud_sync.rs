@@ -31,6 +31,7 @@ use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
 use crate::file_reading::How;
 use crate::kept_text::Choices;
+use crate::readers::ReadText;
 use crate::vault::hold::spawn_blocking;
 use crate::{connector_sync, db, drive, index_only, onedrive, AppState};
 
@@ -273,7 +274,7 @@ trait CloudDriver: Send + Sync + Clone {
         state: &AppState,
         token_key: &str,
         file: &Self::File,
-    ) -> impl std::future::Future<Output = Result<Option<String>>> + Send;
+    ) -> impl std::future::Future<Output = Result<Option<ReadText>>> + Send;
 
     /// Build the foundation pointer for a freshly-fetched body. Drive resolves the parent-folder name
     /// (memoised in `cache`) as sorting-review context; OneDrive builds it directly (no folder tag).
@@ -282,7 +283,7 @@ trait CloudDriver: Send + Sync + Clone {
         token_key: &str,
         file: &Self::File,
         source_id: String,
-        body: String,
+        read: ReadText,
         cache: &mut Self::FolderCache,
     ) -> impl std::future::Future<Output = index_only::PointerInput> + Send;
 
@@ -518,17 +519,6 @@ fn record_issue(issues: &mut Vec<CloudSyncIssue>, truncated: &mut bool, name: &s
 
 // --- shared fetch-body helpers (the connectors' byte-identical tails, hoisted like the types above) --
 
-/// The trimmed text, or `None` when it's empty — both connectors' "did the fetch/convert yield
-/// anything indexable?" filter.
-pub(crate) fn non_empty(s: &str) -> Option<String> {
-    let t = s.trim();
-    if t.is_empty() {
-        None
-    } else {
-        Some(t.to_string())
-    }
-}
-
 /// Stage downloaded bytes to a uniquely-named temp file tagged with the source's extension, so the
 /// sidecar (MarkItDown) picks the right converter; removed by the caller after use. `prefix` keeps
 /// each connector's temp files recognisable (`pm-drive-` / `pm-onedrive-`).
@@ -560,14 +550,14 @@ pub(crate) fn stage_temp(prefix: &str, name: &str, bytes: &[u8]) -> Result<PathB
 
 /// The shared tail of both connectors' `FetchPlan::DownloadBinary` arms: take the download's
 /// outcome, stage the bytes to a temp file, convert via the sidecar, remove the temp, and return
-/// the non-empty markdown. Never holds the DB lock.
+/// its text, if it has any. Never holds the DB lock.
 pub(crate) async fn convert_downloaded_binary(
     state: &AppState,
     temp_prefix: &str,
     name: &str,
     downloaded: Result<Vec<u8>>,
     how: &How,
-) -> Result<Option<String>> {
+) -> Result<Option<ReadText>> {
     let bytes = match downloaded {
         Ok(b) => b,
         // An over-cap download is a skip (kept findable via its title), not a hard error.
@@ -576,8 +566,7 @@ pub(crate) async fn convert_downloaded_binary(
     };
     // Removed on drop, so also when whoever asked stops waiting between two pages.
     let staged = tempfile::TempPath::try_from_path(stage_temp(temp_prefix, name, &bytes)?)?;
-    let (markdown, _title) = convert_staged(state, &staged, how).await?;
-    Ok(non_empty(&markdown))
+    convert_staged(state, &staged, how).await
 }
 
 /// Convert a staged temp file via the sidecar, retrying briefly on a transient Windows file lock.
@@ -585,12 +574,12 @@ pub(crate) async fn convert_downloaded_binary(
 /// sidecar's `open(path, "rb")` is denied with `PermissionError [Errno 13]` (#403) — a lock that
 /// clears in well under a second. A genuine conversion failure (unsupported/corrupt input) doesn't
 /// match the lock signature and surfaces on the first try. Runs off the DB lock, like its caller.
-async fn convert_staged(state: &AppState, path: &Path, how: &How) -> Result<(String, String)> {
+async fn convert_staged(state: &AppState, path: &Path, how: &How) -> Result<Option<ReadText>> {
     const MAX_ATTEMPTS: u32 = 4;
     let mut attempt = 1u32;
     loop {
         match crate::file_reading::text_of(&state.sidecar, path, how).await {
-            Ok(out) => return Ok(out),
+            Ok((read, _title)) => return Ok(read),
             Err(e) if attempt < MAX_ATTEMPTS && is_file_lock_error(&e) => {
                 // 160 / 320 / 640 ms — bounded (~1.1s total) so a genuinely stuck lock still fails fast.
                 std::thread::sleep(std::time::Duration::from_millis(80 * (1u64 << attempt)));
@@ -932,14 +921,14 @@ async fn run_cloud_pass<C: CloudDriver>(
                 match body {
                     // Build the pointer only now a body is in hand — Drive's parent-folder lookup
                     // (memoised in `folder_cache`) rides along here rather than on every attempt.
-                    Ok(Some(text)) => match file {
+                    Ok(Some(read)) => match file {
                         Some(f) => Some(
                             driver
                                 .make_pointer(
                                     &w.token_key,
                                     f,
                                     source_id.clone(),
-                                    text,
+                                    read,
                                     &mut folder_cache,
                                 )
                                 .await,
@@ -2134,7 +2123,7 @@ impl CloudDriver for DriveDriver {
         state: &AppState,
         token_key: &str,
         file: &drive::DriveFile,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<ReadText>> {
         let how = How::for_index(Choices::read(&*state.conn()?)?);
         drive::fetch_body(state, token_key, file, &how).await
     }
@@ -2144,13 +2133,13 @@ impl CloudDriver for DriveDriver {
         token_key: &str,
         file: &drive::DriveFile,
         source_id: String,
-        body: String,
+        read: ReadText,
         cache: &mut DriveFolderCache,
     ) -> index_only::PointerInput {
         // Snapshot the parent-folder name and the trail above it (both cached per pass) alongside the
         // body — plain context, resolved off the file's first `parents` entry, never chunked.
         let (folder_name, folder_path) = drive_folder_context(token_key, file, cache).await;
-        file.pointer(source_id, body, folder_name, folder_path)
+        file.pointer(source_id, read, folder_name, folder_path)
     }
 
     async fn refresh_facts(
@@ -2512,7 +2501,7 @@ impl CloudDriver for OneDriveDriver {
         state: &AppState,
         token_key: &str,
         file: &onedrive::DriveItem,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<ReadText>> {
         let how = How::for_index(Choices::read(&*state.conn()?)?);
         onedrive::fetch_body(state, token_key, file, &how).await
     }
@@ -2522,10 +2511,10 @@ impl CloudDriver for OneDriveDriver {
         _token_key: &str,
         file: &onedrive::DriveItem,
         source_id: String,
-        body: String,
+        read: ReadText,
         _cache: &mut (),
     ) -> index_only::PointerInput {
-        file.pointer(source_id, body)
+        file.pointer(source_id, read)
     }
 
     async fn refresh_facts(

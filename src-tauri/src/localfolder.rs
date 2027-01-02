@@ -2470,7 +2470,8 @@ fn walk_entry(
 /// The sidecar's conversion of a file, as [`adopted_state`] takes it.
 fn sidecar_text(state: &AppState, path: &Path) -> Result<String> {
     let how = How::for_index(Choices::read(&*state.conn()?)?);
-    Ok(text_of_blocking(&state.sidecar, path, &how)?.0)
+    let (read, _) = text_of_blocking(&state.sidecar, path, &how)?;
+    Ok(read.map(|r| r.text).unwrap_or_default())
 }
 
 /// Run `f` with the app's state on the blocking pool: the routes' synchronous halves stat, walk and
@@ -3451,11 +3452,10 @@ async fn build_local_pointer(
     })
     .await
     .map_err(|e| Error::Other(format!("local convert task panicked: {e}")))?;
-    let ((markdown, title), props) = converted?;
-    let markdown = markdown.trim().to_string();
-    if markdown.is_empty() {
+    let ((read, title), props) = converted?;
+    let Some(read) = read else {
         return Ok(None);
-    }
+    };
     let title = if title.trim().is_empty() {
         file.abs_path
             .file_name()
@@ -3475,7 +3475,8 @@ async fn build_local_pointer(
         external_ref: Some(file.abs_path.to_string_lossy().to_string()),
         source_modified_at: facts.modified_at,
         source_content_hash: Some(hash.to_string()),
-        body: markdown,
+        body: read.text,
+        read_by: Some(read.by),
         source_parent_folder_id: facts.parent_folder_id,
         source_parent_folder_name: facts.parent_folder_name,
         source_folder_path: facts.folder_path,

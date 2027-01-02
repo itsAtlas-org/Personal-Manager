@@ -473,6 +473,8 @@ struct VaultText {
     /// What the header says of the text it was written with, and the title it gives.
     header_hash: Option<String>,
     header_activity: Option<String>,
+    /// The header has a line that says who read its file ([`READ_BY`]).
+    was_read: bool,
     header_title: String,
     /// The body's hash as an import takes it. An imported file's text is stored as it came, so this, not
     /// the canonical text's, is the hash it was given.
@@ -536,6 +538,7 @@ fn read_document(
     let text = canonical_text(body);
     let found = VaultText {
         header_hash: fields.get("content_hash").cloned(),
+        was_read: fields.contains_key(READ_BY),
         header_activity: fields
             .get("last_activity")
             .filter(|v| !v.is_empty())
@@ -921,6 +924,11 @@ fn write_save(
         lines.push(("title", title.as_str()));
     }
     lines.extend(activity.map(|at| ("last_activity", at)));
+    // The text is the person's from here on, and no reader's to make again.
+    let written = !plan.same_text && plan.found.was_read;
+    if written {
+        lines.push((READ_BY, ""));
+    }
     let new_file = with_new_text(&plan.found.raw, &lines, text)
         .ok_or_else(|| Error::Other("vault file missing front-matter".into()))?;
     // Committed on its own, before the file: if PM dies between the file and the rows, a Rebuild that is
@@ -942,6 +950,7 @@ fn write_save(
         tx.execute(
             "UPDATE documents SET content_hash = ?2, pm_refreshed_at = ?3, \
                     last_activity = COALESCE(?4, last_activity), title = COALESCE(?5, title), \
+                    read_by = CASE WHEN ?7 THEN read_by END, \
                     byte_size = CASE WHEN source_id IS NULL THEN byte_size ELSE ?6 END \
              WHERE id = ?1",
             params![
@@ -950,7 +959,8 @@ fn write_save(
                 now,
                 activity,
                 title,
-                text.len() as i64
+                text.len() as i64,
+                plan.same_text
             ],
         )?;
         // The home project only, as every other touch. Unsorted is the inbox, not a project. The activity
@@ -1208,6 +1218,7 @@ fn write_new(
             external_ref: None,
             versions: crate::versions::VersionLinks::default(),
             written_by,
+            read_by: None,
         };
         cipher.write_to(&vault_file, &render_markdown(&front, text))?;
         let doc_id = insert_document_row(
@@ -1227,6 +1238,7 @@ fn write_new(
                 importance,
                 reviewed: filed,
                 last_activity: Some(now.clone()),
+                read_by: None,
                 source: SourceMeta {
                     source_id: Some(new.source_id.clone()),
                     written_by,

@@ -83,6 +83,10 @@ A link from one document to another (`version_key:` / `replaced_by:`, #1452) nam
 carries, never its path or source id, which change. When a delete changes a link, the row is right at
 once and the older document's file is owed (`versions::owed`) until `carry_owed_versions` writes it.
 
+Who made a document's text out of its file is such a key too (`read_by:`, `readers.rs`, #1703), and the
+manifest has it for a connected file. Code that turns a file into text says which readers took part. An edit
+blanks it, because the text is then the person's and no better reader may make it again.
+
 ### I-43 · A stored document's text is overwritten in one place, and only where the policy says so — **Held**
 
 `ingest::edit` is the only code that writes what the document editor saves over a document's text, and

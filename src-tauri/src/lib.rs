@@ -249,6 +249,7 @@ mod preferences;
 mod project_activity;
 mod projects;
 mod python_fetch;
+mod readers;
 mod region;
 mod region_format;
 mod registry;

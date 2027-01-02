@@ -152,6 +152,8 @@ pub(super) fn turn_with(
         external_ref: item.external_ref.as_deref(),
         versions: item.versions,
         written_by: WrittenBy::of(&conn, id)?,
+        // It is a text people edit from now on, so no better reader may make it again.
+        read_by: None,
     };
     let tx = conn.transaction()?;
     let result = (|| -> Result<Document> {
@@ -166,7 +168,8 @@ pub(super) fn turn_with(
                     source_parent_folder_name = NULL, source_folder_path = NULL, \
                     source_modified_at = NULL, source_content_hash = NULL, \
                     source_last_modified_by = NULL, source_created_at = NULL, \
-                    source_size_bytes = NULL, created_at = ?10, pm_refreshed_at = ?8, ingested_at = ?8, last_activity = ?8, source_id = ?9 \
+                    source_size_bytes = NULL, created_at = ?10, pm_refreshed_at = ?8, ingested_at = ?8, last_activity = ?8, source_id = ?9, \
+                    read_by = NULL \
              WHERE id = ?1",
             params![
                 id,
