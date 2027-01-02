@@ -1701,6 +1701,7 @@ mod tests {
              DROP TABLE tracked_rows; \
              DROP TABLE tracked_sources; \
              DROP TABLE filing_answers; \
+             DROP TABLE saved_links; \
              ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
@@ -2010,6 +2011,7 @@ mod tests {
              DROP TABLE tracked_rows; \
              DROP TABLE tracked_sources; \
              DROP TABLE filing_answers; \
+             DROP TABLE saved_links; \
              ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \

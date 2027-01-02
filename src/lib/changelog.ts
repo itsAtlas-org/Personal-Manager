@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.507.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Save a link in Documents. Paste a video, a post or an article, add a note, and PM keeps it as a document you can file and search.",
+    ],
+  },
+  {
     version: "3.506.0-alpha",
     date: "2027-01-01",
     highlights: [

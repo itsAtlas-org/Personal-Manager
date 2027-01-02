@@ -353,6 +353,9 @@ import type {
   SnapchatPreview,
   ImportedChat,
   WhatsappOrder,
+  LinkToSave,
+  ReadLink,
+  SavedLink,
   WhatsappPreview,
   PeopleMergePreview,
   PeopleSort,
@@ -2211,6 +2214,12 @@ export const addWhatsappChat = (
 /** Forget the chosen chats: their window is closed. */
 export const discardWhatsappChats = (previewId: string) =>
   invoke<void>("discard_whatsapp_chats", { previewId });
+
+/** Find the link in `text` and ask its site what it is. Nothing is saved. */
+export const readLink = (text: string) => invoke<ReadLink>("read_link", { text });
+
+/** Save a link as a document. A link that is saved already only takes the note. */
+export const saveLink = (link: LinkToSave) => invoke<SavedLink>("save_link", { link });
 
 /** Write people as a vCard file, and with `timeline` their timeline as a spreadsheet beside it. The
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */

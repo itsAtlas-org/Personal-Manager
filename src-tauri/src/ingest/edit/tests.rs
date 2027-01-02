@@ -190,7 +190,15 @@ impl World {
         text: &str,
         of: Option<i64>,
     ) -> Result<DocumentWrite> {
-        answer(create_with(&self.state, engine, title, project, text, of))
+        answer(create_with(
+            &self.state,
+            engine,
+            title,
+            project,
+            text,
+            WrittenBy::NotKnown,
+            of,
+        ))
     }
 
     fn create(&self, title: &str, project: &str, text: &str, of: Option<i64>) -> Document {

@@ -261,6 +261,10 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (
+        Left("which document has which saved link; what the link says is in the document"),
+        &["saved_links"],
+    ),
+    (
         Left("copies and edits of connected files, on their way to where the file lives"),
         &["file_copies", "document_edits", "document_versions"],
     ),

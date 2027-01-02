@@ -7313,6 +7313,38 @@ export interface WhatsappPreview {
   others: number;
 }
 
+/** Why a site said nothing of a link (`saved_links::look::Trouble`). */
+export type LinkTrouble = "unreachable" | "not_there" | "refused" | "not_a_page";
+
+/** What PM found out about a link (`commands::saved_links::ReadLink`). Other people's words. */
+export interface ReadLink {
+  url: string;
+  site: "youtube" | "instagram" | "closed" | "page";
+  title: string | null;
+  by: string | null;
+  text: string | null;
+  trouble: LinkTrouble | null;
+  /** The document that has this link already. */
+  saved: { document_id: number; title: string } | null;
+}
+
+/** A link to save (`commands::saved_links::LinkToSave`). */
+export interface LinkToSave {
+  url: string;
+  title: string;
+  by: string;
+  note: string;
+  text: string;
+  from: "paste" | "share" | "browser";
+}
+
+/** What became of it (`commands::saved_links::SavedLink`). */
+export interface SavedLink {
+  document_id: number;
+  title: string;
+  done: "saved" | "note_added" | "already_there";
+}
+
 /** A person PM kept its own values for, and which (`people::import::KeptNote`). */
 export interface PeopleImportKept {
   name: string;

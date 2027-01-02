@@ -3234,6 +3234,19 @@ const MIGRATIONS: &[&str] = &[
         look TEXT PRIMARY KEY                       -- of the file's address, its version and who looked
     ) WITHOUT ROWID;
     "#,
+    // v119: the links the person saved (`saved_links/`, #1691): which document has which link, so that the
+    // same one isn't kept twice. What the link says is in the document, and nothing of it here.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE saved_links (
+        id         TEXT PRIMARY KEY,      -- random, so that it can mean the same on another device
+        url        TEXT NOT NULL UNIQUE,  -- as `saved_links::link` writes it: one address for one thing
+        came_from  TEXT NOT NULL,         -- 'paste', 'share' or 'browser'
+        document   TEXT NOT NULL,         -- documents.source_id; the document may be gone
+        saved_at   INTEGER NOT NULL       -- unix seconds
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3359,6 +3372,7 @@ mod tests {
              DROP TABLE tracked_rows;
              DROP TABLE tracked_sources;
              DROP TABLE filing_answers;
+             DROP TABLE saved_links;
              ALTER TABLE corrections DROP COLUMN model;
              ALTER TABLE document_proposals DROP COLUMN pipeline_version;
              ALTER TABLE document_proposals DROP COLUMN known_project;
@@ -3718,7 +3732,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 118,
+            version, 119,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3772,7 +3786,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118, the links a person saved v119)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
