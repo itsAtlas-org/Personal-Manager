@@ -183,6 +183,15 @@ export function scan(root) {
           `regenerate the catalogue`,
       );
     }
+    if (
+      entry.released !== row.released ||
+      (entry.replaced_by ?? null) !== (row.replaced_by ?? null)
+    ) {
+      problems.push(
+        `${CATALOGUE_FILE}: ${entry.repo}'s \`released\` or \`replaced_by\` isn't what ${LEDGER_FILE} ` +
+          `records — regenerate the catalogue`,
+      );
+    }
     const expected = terms[row.licence];
     if (!expected) continue; // already reported above
     if (!entry.licence) {

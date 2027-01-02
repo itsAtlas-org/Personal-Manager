@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.532.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Newer models for your own computer: Qwen3.5 0.8B and 2B, Qwen4 35B and Muse Glimmer 1.5 30B. PM suggests an older model only where the newer one doesn't fit.",
+    ],
+  },
+  {
     version: "3.531.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -14,13 +14,13 @@
 // Pure Node built-ins, ESM, no dependencies (INVARIANTS.md I-18). `resolve` needs `uv` on PATH.
 
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { normalise, parseEntries, scan } from "./check-requirements-lock.mjs";
 import { LOCKS } from "./check-sidecar-licences.mjs";
+import { keepOneIssue } from "./one-issue.mjs";
 import { ddmmyyyy, realGh } from "./provider-checks/report.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -143,43 +143,20 @@ function issueBody(changes, fingerprint, date) {
 
 /** Bring the one issue in line with what the resolving job found. Returns what it did. */
 export function report({ env, gh, now = new Date() }) {
-  const repo = env.GITHUB_REPOSITORY;
-  if (!repo) throw new Error("sidecar-lock-drift: GITHUB_REPOSITORY is not set");
   const changes = parseChanges(env.CHANGES);
   const date = ddmmyyyy(now);
-  // By label, which only somebody with write access can set, then by the body's marker.
-  const open = JSON.parse(
-    gh(["api", `repos/${repo}/issues?labels=${LABEL}&state=open&per_page=5`]),
-  ).find((i) => !i.pull_request && i.body?.includes(MARKER));
-  const onIssue = (verb, args, input) =>
-    gh(["issue", verb, String(open.number), "--repo", repo, ...args], input && { input });
-  const comment = (text) => onIssue("comment", ["--body-file", "-"], text);
-
-  if (!changes.length) {
-    if (!open) return "clear (no issue open)";
-    comment(`Nothing is out of date as of ${date}.`);
-    onIssue("close", ["--reason", "completed"]);
-    return "clear (issue closed)";
-  }
-  const fingerprint = `<!-- fp:${createHash("sha256").update(changes.join("\n")).digest("hex")} -->`;
-  const body = issueBody(changes, fingerprint, date);
-  if (open) {
-    if (open.body.includes(fingerprint)) return "issue already open, unchanged";
-    onIssue("edit", ["--body-file", "-"], body);
-    comment(`Changed as of ${date}: the list in the description is current.`);
-    return "issue updated";
-  }
-  const about = ["--description", "Opened by the monthly document engine check"];
-  gh(["label", "create", LABEL, "--repo", repo, "--force", "--color", "5319e7", ...about]);
-  gh(
-    [
-      ...["issue", "create", "--repo", repo, "--body-file", "-"],
-      ...["--title", "Document engine: newer packages to take in"],
-      ...["--assignee", "BBYU26", "--label", LABEL],
-    ],
-    { input: body },
-  );
-  return "issue opened";
+  return keepOneIssue({
+    env,
+    gh,
+    label: LABEL,
+    marker: MARKER,
+    title: "Document engine: newer packages to take in",
+    description: "Opened by the monthly document engine check",
+    found: changes,
+    body: (fingerprint) => issueBody(changes, fingerprint, date),
+    clear: `Nothing is out of date as of ${date}.`,
+    changed: `Changed as of ${date}: the list in the description is current.`,
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

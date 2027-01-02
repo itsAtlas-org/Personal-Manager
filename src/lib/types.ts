@@ -5924,6 +5924,12 @@ export interface LocalRecommendation {
   /** Which of the languages PM speaks beside English (`de`, `hi`, `zh`) its publisher says it was made
    *  for. Empty: English only, or no other named. */
   languages: string[];
+  /** The month its publisher brought it out, `2026-08`. */
+  released: string;
+  /** The name of the model in PM's list that replaces it, or null. */
+  replaced_by: string | null;
+  /** That newer model runs on this computer, so this one waits behind "Show older models". */
+  older: boolean;
   parameters_b: number;
   active_parameters_b: number;
   context_length: number;

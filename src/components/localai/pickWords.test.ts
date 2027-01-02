@@ -154,6 +154,9 @@ const rec = (over: Partial<LocalRecommendation> = {}): LocalRecommendation => ({
   reasoning: null,
   ollama_pull: `hf.co/${QWEN}:Q8_0`,
   sharded_quant: false,
+  released: "2024-09",
+  replaced_by: null,
+  older: false,
   gpu_pull: null,
   licence: {
     id: "apache-2.0",

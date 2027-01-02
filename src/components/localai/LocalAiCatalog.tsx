@@ -10,7 +10,7 @@ import type {
   LocalRecommendations,
   PullProgress,
 } from "../../lib/types";
-import { formatBytes, formatGib } from "../../lib/format";
+import { formatBytes, formatGib, monthAndYear } from "../../lib/format";
 import { useDepth } from "../../theme";
 import { IngestProgress } from "../IngestProgress";
 import type { RunnerName } from "../../lib/workbenchGuide";
@@ -60,6 +60,8 @@ export function LocalAiCatalog({
   pickProgressShown = false,
   open,
   onOpenChange,
+  olderOpen,
+  onOlderOpenChange,
   onCadence,
   error,
 }: {
@@ -82,6 +84,9 @@ export function LocalAiCatalog({
    *  knows whether a card's progress can be seen. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The "Show older models" fold inside it, held by the tab for the same reason. */
+  olderOpen: boolean;
+  onOlderOpenChange: (open: boolean) => void;
   onCadence: (cadence: string) => void;
   /** Something in this section went wrong — a download it asked for, the cadence — said here
    *  rather than at the top of the tab. */
@@ -103,6 +108,37 @@ export function LocalAiCatalog({
       : (recs?.curated.find((r) => r.ollama_pull === pulling || r.gpu_pull?.tag === pulling) ??
         null);
   const progressAboveFold = progressHere && (!open || pulledRec === null);
+  // A model a newer one replaces on this computer waits in a fold of its own, unless the person has
+  // it, is fetching it, or PM's pick is the copy they have.
+  const onDisk = new Set((recs?.on_disk ?? []).map((m) => m.matched_repo));
+  const waits = (rec: LocalRecommendation) =>
+    rec.older &&
+    !installedRepos.has(rec.repo) &&
+    !onDisk.has(rec.repo) &&
+    pulledRec?.repo !== rec.repo &&
+    !(pick && pick.kind !== "nothing" && pick.repo === rec.repo);
+  const older = recs?.curated.filter(waits) ?? [];
+  const current = recs?.curated.filter((r) => !waits(r)) ?? [];
+  const card = (rec: LocalRecommendation) => (
+    <RecommendationCard
+      key={rec.repo}
+      rec={rec}
+      installed={rec.ollama_pull != null && servedTags.has(rec.ollama_pull.toLowerCase())}
+      otherBuild={recs && otherBuild(rec, recs, servedTags, installedRepos)}
+      canPull={configured && isOllama}
+      pullingTag={pulling}
+      pullProg={pullProg}
+      startedAt={pull.startedAt}
+      progressHere={progressHere && !progressAboveFold}
+      onPull={(tag) => pull.requestPull(rec, tag, "models")}
+      servedTags={servedTags}
+      onCancel={pull.cancel}
+      busy={pulling !== null}
+      pickTag={pickDownloadTag}
+      pickFit={pick?.kind === "catalogue" && pick.repo === rec.repo ? pick.fit : null}
+      band={bandLine(rec, pick)}
+    />
+  );
   // Never folded: why the list offers no Download is a gating hint, and the doctrine never folds
   // those.
   const gating = !configured
@@ -189,28 +225,21 @@ export function LocalAiCatalog({
         >
           {/* No inner scroller: one scrolling pane, so the wheel moves the
               whole tab. */}
-          <div className="mt-2 space-y-2">
-            {recs.curated.map((rec) => (
-              <RecommendationCard
-                key={rec.repo}
-                rec={rec}
-                installed={rec.ollama_pull != null && servedTags.has(rec.ollama_pull.toLowerCase())}
-                otherBuild={otherBuild(rec, recs, servedTags, installedRepos)}
-                canPull={configured && isOllama}
-                pullingTag={pulling}
-                pullProg={pullProg}
-                startedAt={pull.startedAt}
-                progressHere={progressHere && !progressAboveFold}
-                onPull={(tag) => pull.requestPull(rec, tag, "models")}
-                servedTags={servedTags}
-                onCancel={pull.cancel}
-                busy={pulling !== null}
-                pickTag={pickDownloadTag}
-                pickFit={pick?.kind === "catalogue" && pick.repo === rec.repo ? pick.fit : null}
-                band={bandLine(rec, pick)}
-              />
-            ))}
-          </div>
+          <div className="mt-2 space-y-2">{current.map(card)}</div>
+          {older.length > 0 && (
+            <Collapsible
+              title={sayCount(older.length, "Show the older model", "Show {n} older models")}
+              defaultOpen={false}
+              open={olderOpen}
+              onOpenChange={onOlderOpenChange}
+              className="mt-3"
+            >
+              <p className="text-xs text-ink4">
+                {say("A newer model in the list above does the same job better on this computer.")}
+              </p>
+              <div className="mt-2 space-y-2">{older.map(card)}</div>
+            </Collapsible>
+          )}
         </Collapsible>
       ) : (
         <p className="mt-3 text-xs text-ink4">{say("No catalog models to show.")}</p>
@@ -732,6 +761,14 @@ function RecommendationCard({
               </span>
             )}
             <span className="text-[0.625rem] text-ink4">{languagesLine(rec.languages)}</span>
+            <span className="text-[0.625rem] text-ink4">
+              {say("out since {month}", { month: monthAndYear(new Date(`${rec.released}-15`)) })}
+            </span>
+            {rec.replaced_by && (
+              <span className="text-[0.625rem] text-ink4">
+                {say("newer: {model}", { model: rec.replaced_by })}
+              </span>
+            )}
             {/* Every row says what its weights are under, in the same quiet ink: a restricted
                 licence is said in words beside the link, not by colouring the link like an error. */}
             <span className="text-[0.625rem] text-ink4">
