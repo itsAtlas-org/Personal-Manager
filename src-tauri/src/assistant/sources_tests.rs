@@ -59,7 +59,7 @@ fn each_place_reads_what_it_did() {
                     Health,
                     Mood,
                 ],
-                &[Watched, Plan, Guide, Here, Public, Maker],
+                &[Watched, Plan, Guide, Here, Troubles, Public, Maker],
             ]
             .concat(),
         ),
