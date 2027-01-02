@@ -11,12 +11,20 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Document, DocumentWrite } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
+  listDocumentDrafts: vi.fn(async () => ({ store: "here", drafts: [] })),
+  // Nothing can be written down here, so everything that would lose the text asks (Drafts.test.tsx has
+  // the other half).
+  keepDocumentDraft: vi.fn(async () => Promise.reject(new Error("The vault is changing."))),
   documentEditText: vi.fn(),
   saveDocumentText: vi.fn(),
+  joinDocumentText: vi.fn(async () => null),
   createDocument: vi.fn(),
   setUnsavedText: vi.fn(async () => {}),
   answerQuit: vi.fn<(goOn: boolean) => Promise<void>>(async () => {}),
   onQuitHeld: vi.fn<(heard: () => void) => Promise<() => void>>(async () => () => {}),
+}));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));
 vi.mock("../../lib/ipc", () => {
   const known: Record<string, unknown> = {
@@ -132,7 +140,7 @@ beforeEach(async () => {
     <ThemeProvider>
       <CapabilityProvider>
         <ReaderProvider view="documents">
-          <DocumentEditorHost />
+          <DocumentEditorHost view="documents" onView={() => {}} />
           <LeftSaving />
         </ReaderProvider>
       </CapabilityProvider>
@@ -171,7 +179,7 @@ it("keeps the text of a save that failed, and opens it again as it was", async (
   expect(leftSaving()).toEqual([]);
   // It is an unsaved document like any other again.
   fireEvent.click(button(/^Close$/));
-  expect(screen.getByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
+  expect(await screen.findByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
 });
 
 it("asks about what was typed after Save, and only about that", async () => {
@@ -183,7 +191,7 @@ it("asks about what was typed after Save, and only about that", async () => {
   fireEvent.click(button("Save"));
   type("Later. ");
   fireEvent.click(button(/^Close$/));
-  const question = screen.getByRole("dialog", { name: "Discard changes?" });
+  const question = await screen.findByRole("dialog", { name: "Discard changes?" });
   expect(question.textContent).toMatch(/goes on saving “Notes”.*since you pressed Save/);
   fireEvent.click(within(question).getByRole("button", { name: "Discard" }));
   expect(editorShown().state).toBe("closed");
@@ -200,6 +208,7 @@ it("stays open when the save fails before that question is answered", async () =
   fireEvent.click(button("Save"));
   type("Later. ");
   fireEvent.click(button(/^Close$/));
+  await screen.findByRole("dialog", { name: "Discard changes?" });
   await act(async () => give(STALE));
   fireEvent.click(button("Discard"));
   expect(session().text()).toBe("Later. Mine. Hello there");
@@ -224,13 +233,16 @@ it("says it over another document, and asks about that one before going back", a
   type("Two. ");
   await give(STALE);
   const other = screen.getByRole("dialog", { name: "Other" });
-  const back = () => within(other).getByRole("button", { name: "Open “Notes”" });
+  const back = () =>
+    act(async () => {
+      fireEvent.click(within(other).getByRole("button", { name: "Open “Notes”" }));
+    });
   // Both would be lost with PM.
   expect(unsavedText()).toBe("Two. Hello there\n\nMine. Hello there");
-  fireEvent.click(back());
+  await back();
   fireEvent.click(button("Keep editing"));
   expect(session().title).toBe("Other");
-  fireEvent.click(back());
+  await back();
   fireEvent.click(button("Discard"));
   expect(session().title).toBe("Notes");
   expect((await onScreen()).textContent).toBe("Mine. Hello there");

@@ -76,8 +76,9 @@ export function speechProblems(list) {
   const problems = [];
   const models = [...(list.models ?? [])];
   if (models.length === 0) problems.push(`${SPEECH_FILE}: lists no model`);
-  // The one that tells a meeting's voices apart, and those that read aloud, are fetched the same way.
-  if (list.speakers) models.push(list.speakers);
+  // The one that tells a meeting's voices apart, the one that knows the user's own, and those that read aloud
+  // are fetched the same way.
+  models.push(...[list.speakers, list.own_voice].filter(Boolean));
   models.push(...(list.voices ?? []));
   const seen = new Set();
   for (const m of models) {
@@ -180,6 +181,15 @@ export function scan(root) {
       problems.push(
         `${CATALOGUE_FILE}: ${entry.repo}'s \`languages\` are not the ones ${LEDGER_FILE} records — ` +
           `regenerate the catalogue`,
+      );
+    }
+    if (
+      entry.released !== row.released ||
+      (entry.replaced_by ?? null) !== (row.replaced_by ?? null)
+    ) {
+      problems.push(
+        `${CATALOGUE_FILE}: ${entry.repo}'s \`released\` or \`replaced_by\` isn't what ${LEDGER_FILE} ` +
+          `records — regenerate the catalogue`,
       );
     }
     const expected = terms[row.licence];

@@ -132,6 +132,65 @@ fn a_question_is_asked_with_what_fits_it_and_every_page_by_name() {
     assert_eq!(none, Some(How::NotThere));
 }
 
+#[test]
+fn a_question_why_is_asked_with_what_went_wrong_and_where_the_record_is() {
+    let (mut guide, here) = (guide(), here());
+    guide.parts.push(part(
+        "What PM records",
+        "PM notes what failed.",
+        Some((RECORD, "Settings → Data & Security → What PM records")),
+    ));
+    let troubles = Troubles::default();
+    let request =
+        asked("why did the backup fail? SBX-4102", &[], &guide, &here).why(&troubles, None);
+    check::assert_follows_the_prompt(&why_shape(), &request.messages);
+    let content = &request.messages[1].content;
+    assert!(content.contains("## What went wrong in PM lately\n- The code SBX-4102 means: Linux: "));
+    assert!(
+        content.contains("Automatic backups (in: Settings"),
+        "{content}"
+    );
+    assert!(
+        content.contains("What PM records: PM notes what failed."),
+        "{content}"
+    );
+    let request = asked("why is it slow?", &[], &guide, &here).why(&troubles, None);
+    assert!(request.messages[1]
+        .content
+        .contains("lately\n(not known: the person turned"));
+
+    let reply = r#"{"found": true, "answer": "It isn't indexed.", "missing": "insurance letter"}"#;
+    check::assert_fits(&why_shape(), reply);
+    assert_eq!(read_missing(reply).unwrap(), "insurance letter");
+    assert_eq!(
+        read_how(reply, &[]),
+        Some(How::Answer("It isn't indexed.".into()))
+    );
+    for none in ["null", "\"null\"", "\" \""] {
+        let reply = format!(r#"{{"found": true, "answer": "x", "missing": {none}}}"#);
+        assert_eq!(read_missing(&reply), None, "{none}");
+    }
+}
+
+#[test]
+fn a_question_about_nothing_in_particular_gets_what_every_tab_is_for() {
+    let (mut guide, here) = (guide(), here());
+    guide.parts.push(part(
+        "Chats",
+        "Ask in plain words.",
+        Some(("tab/chat", "Chats tab")),
+    ));
+    guide.parts.push(part(
+        "Teach",
+        "Your project names.",
+        Some(("tab/teach", "Teach tab")),
+    ));
+    let request = asked("what can you do for me?", &[], &guide, &here).how(None);
+    let content = &request.messages[1].content;
+    assert!(content.contains("Ask in plain words.") && content.contains("Your project names."));
+    assert!(!content.contains("Brave"), "{content}");
+}
+
 /// A mod's name, an issue's title and what the person told PM are between the fences, on one line each, and no
 /// title can wear an id or close the fence.
 #[test]
@@ -284,6 +343,7 @@ fn pm_is_the_app_and_not_the_time_of_day() {
         assert!(!names_pm(no), "{no}");
     }
     assert!(is_about_pm("what's coming to PM next?"));
+    assert!(is_about_pm("what does sbx-2104 mean?"));
     for no in [
         "what does a PM do?",
         "who is the PM of Canada?",
@@ -405,6 +465,8 @@ fn write_the_requests_for_a_trial() {
     let say = |messages: Vec<ChatMessage>, shape: ReplyShape| json!({"messages": messages, "schema": shape.schema});
     let out: Vec<serde_json::Value> = file("PM_TRY_LINES")
         .lines()
+        // What is behind a tab is for whoever reads the outcome.
+        .map(|line| line.split('\t').next().unwrap_or(line))
         .map(|line| {
             let asked = asked(line, &[], &guide, &here);
             let ceiling = Some(3_500);
@@ -417,6 +479,8 @@ fn write_the_requests_for_a_trial() {
             };
             json!({
                 "line": line,
+                "fits": guide.fitting(line).iter().map(|p| &p.name).collect::<Vec<_>>(),
+                "why": say(asked.why(&Troubles::default(), ceiling).messages, why_shape()),
                 "route": say(crate::flags::render_route_request(line, &[], &["Garden".into()], today(), None), crate::flags::route_shape()),
                 "how": say(asked.how(ceiling).messages, how_shape()),
                 "idea_user": say(asked.idea(&public, &[], ceiling).messages, idea_shape()),

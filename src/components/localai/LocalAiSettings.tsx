@@ -8,6 +8,7 @@ import {
   dismissLocalBetterFit,
   getLocalLlmConfig,
   listLocalLlmModels,
+  localServerDownloads,
   localAiSettingsAreDefault,
   localBetterFitNotice,
   localHardwareScan,
@@ -27,6 +28,7 @@ import type {
   LocalBetterFit,
   LocalLlmConfig,
   LocalLlmStatus,
+  PullInto,
   LocalRecommendations,
   LocalRescanCadence,
   LocalServedModel,
@@ -45,7 +47,14 @@ import { LocalAiRoles } from "./LocalAiRoles";
 import { LocalAiStart } from "./LocalAiStart";
 import { recCardId, TUNING_ID, type LocalAiTarget } from "./locate";
 import { defaultModel, inTheCloud, measurable, whyNot } from "./measureWords";
-import { runnerOf, shownPick, steps, type AssignPlan, type ReadinessInput } from "./readiness";
+import {
+  asTag,
+  runnerOf,
+  shownPick,
+  steps,
+  type AssignPlan,
+  type ReadinessInput,
+} from "./readiness";
 import { LocateProvider } from "./SectionLink";
 import { TermsDialog } from "./TermsDialog";
 import { useMeasure } from "./useMeasure";
@@ -217,6 +226,7 @@ function LocalAiTab({
   const [lifecycleOpen, setLifecycleOpen] = useState(false);
   /** The "Show all … models" fold under All models, held here for the same reason. */
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [olderOpen, setOlderOpen] = useState(false);
   /** A role was written in this mount, and the endpoint hasn't changed since — what makes "send a
    *  test message" the next step rather than an optional one. */
   const [justAssigned, setJustAssigned] = useState(false);
@@ -262,8 +272,10 @@ function LocalAiTab({
       setCatalogOpen(true);
       id = "sec-localai-models";
     } else if (target.startsWith("rec:")) {
+      const repo = target.slice("rec:".length);
       setCatalogOpen(true);
-      id = recCardId(target.slice("rec:".length));
+      if (recs?.curated.some((r) => r.repo === repo && r.older)) setOlderOpen(true);
+      id = recCardId(repo);
     }
     requestAnimationFrame(() => {
       if (onLocate) onLocate(id);
@@ -273,11 +285,22 @@ function LocalAiTab({
 
   const configured = !!config?.base_url;
   const anyLocalRoleWithModel = anyLocalRole(config);
-  // Whether the connected endpoint is an Ollama server (the only runner with a one-click pull API).
-  // By its port, parsed rather than matched (`runnerOf`). An Ollama on a custom port degrades
-  // honestly to the copy-paste command; anything else on 11434 gets a button whose pull fails with
-  // a clear error. A real flavour probe is the better gate if this ever grows another consumer.
-  const isOllama = runnerOf(config?.base_url) === "Ollama";
+  // What the connected server can download with. An Ollama always can, and is known by its port at once;
+  // any other is asked, again once it answers: it may have been off, or started in another way.
+  const baseUrl = config?.base_url ?? null;
+  const [canFetch, setCanFetch] = useState<{ url: string; into: PullInto | null } | null>(null);
+  useEffect(() => {
+    if (!baseUrl || !servedLoaded || runnerOf(baseUrl) === "Ollama") return;
+    let gone = false;
+    localServerDownloads()
+      .then((into) => !gone && setCanFetch({ url: baseUrl, into }))
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [baseUrl, servedLoaded]);
+  const asked = canFetch?.url === baseUrl ? (canFetch?.into ?? null) : null;
+  const pullInto: PullInto | null = runnerOf(baseUrl) === "Ollama" ? "ollama" : asked;
 
   async function reloadConfig() {
     // Called after the server, its token or a role has changed — Disconnect and Forget token among
@@ -622,7 +645,7 @@ function LocalAiTab({
   // under the very tag it was pulled with (measured against a live Ollama 0.33), so a card can match
   // a RUNG exactly instead of matching the repo — which reported "Installed" for a quant that was
   // neither of the two the card offers.
-  const servedTags = new Set(served.map((m) => m.id.toLowerCase()));
+  const servedTags = new Set(served.map((m) => asTag(m.id)));
 
   const prog = pull.pullProg;
   const input: ReadinessInput = {
@@ -642,6 +665,7 @@ function LocalAiTab({
           ? Math.min(100, Math.round((100 * (prog.completed_bytes ?? 0)) / prog.total_bytes))
           : null,
     },
+    pullInto,
     lastPulledTag: pull.lastPulledTag,
     tests: {
       // The start card's own test is of Chat's or Background's model.
@@ -765,7 +789,7 @@ function LocalAiTab({
           recs={recs}
           loading={loading}
           configured={configured}
-          isOllama={isOllama}
+          into={pullInto}
           runner={runnerOf(config?.base_url)}
           servedTags={servedTags}
           installedRepos={installedRepos}
@@ -773,6 +797,8 @@ function LocalAiTab({
           pickDownloadTag={pickDownloadTag}
           pickProgressShown={stepTwo.progress}
           open={catalogOpen}
+          olderOpen={olderOpen}
+          onOlderOpenChange={setOlderOpen}
           onOpenChange={setCatalogOpen}
           onCadence={(c) => void changeCadence(c)}
           error={errors.models}

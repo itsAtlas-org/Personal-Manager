@@ -120,7 +120,13 @@ mod note_tests;
 mod overlay_calls;
 #[cfg(test)]
 mod overlay_tests;
+mod own_place_calls;
+#[cfg(test)]
+mod own_place_tests;
 pub mod people_mark;
+mod people_pick_calls;
+#[cfg(test)]
+mod people_pick_tests;
 pub mod permissions;
 mod pick_calls;
 #[cfg(test)]
@@ -157,6 +163,12 @@ mod task_tests;
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
+mod thing_calls;
+#[cfg(test)]
+mod thing_tests;
+pub(crate) mod trip_calls;
+#[cfg(test)]
+mod trip_tests;
 mod voice_calls;
 #[cfg(test)]
 mod voice_tests;
@@ -171,14 +183,17 @@ use tauri::ipc::InvokeResponseBody;
 use tauri::{AppHandle, Manager};
 
 pub use booking_calls::{hand_bookings, Booked, BookedAbout, BookedStop};
-pub use document_calls::hand_documents;
+pub use document_calls::{hand_document_text, hand_documents};
 pub use error::{Code, ModError};
 pub use file_calls::{data, file_name as data_name};
 pub use limits::Calls;
+pub use own_place_calls::who_offers;
+pub use people_pick_calls::{hand_people, ToldFact, ToldPerson};
 pub use pick_calls::hand_events;
 pub use picture_calls::{file_name as picture_name, picture};
 pub use place_calls::show_place;
 pub use sync_calls::{calendar_sync_changed, may_sync_calendar};
+pub use thing_calls::assistant_asked;
 pub use voice_calls::{tell_heard, voice_changed};
 
 #[cfg(test)]
@@ -231,6 +246,8 @@ pub trait Host: Clone + Send + Sync + 'static {
     fn engine_sealed(&self) -> bool;
     /// Whether PM is locked now. An error means the store is closed, which refuses the same way.
     fn app_locked(&self) -> crate::error::Result<bool>;
+    /// Whether this account is the vault's owner, and not one that joined a vault somebody shares.
+    fn owns_vault(&self) -> bool;
 
     /// The network edge `net.fetch` goes through: the real one resolves, screens and pins; a test
     /// scripts it (`netfetch::fake`), so the fetch's rules run with no network.
@@ -351,6 +368,10 @@ impl Host for AppHandle {
         crate::settings::app_locked_for_mods(self.store())
     }
 
+    fn owns_vault(&self) -> bool {
+        crate::commands::owns_vault(self)
+    }
+
     fn settle(&self, aftermath: Aftermath) {
         aftermath.finish(self.store(), self);
     }
@@ -376,7 +397,10 @@ impl Host for AppHandle {
         query: &str,
         limit: usize,
     ) -> Result<Vec<crate::retrieval::RetrievedChunk>, ModError> {
-        search_calls::search_store(self.store(), query, limit)
+        search_calls::search_store(self.store(), query, limit, |id, pages| {
+            let app = self.clone();
+            async move { crate::commands::live_text_of(&app, id, pages).await }
+        })
     }
 
     fn open_link(&self, url: &str) -> bool {
@@ -448,6 +472,17 @@ pub enum PageAction {
     /// `documents.picked`.
     #[serde(rename = "ui.pickDocuments")]
     UiPickDocuments,
+    /// The same list, for one document whose text the mod gets (`ui.pickDocumentText`): it comes as `document.text`.
+    #[serde(rename = "ui.pickDocumentText")]
+    UiPickDocumentText,
+    /// PM's own list of people, those at an event first, where the person ticks what the mod gets to know of them
+    /// (`ui.pickPeople`); it comes as `people.picked`.
+    #[serde(rename = "ui.pickPeople")]
+    UiPickPeople,
+    /// PM's own list of the places a mod offers (`places.offer`), where the person ticks the ones PM keeps. The page
+    /// answers at once, and the mod is told nothing more.
+    #[serde(rename = "places.offer")]
+    PlacesOffer,
     /// The system's own window for saving a picture the mod drew (`ui.savePicture`). The page answers once the person
     /// has said where it goes, or closed the window.
     #[serde(rename = "ui.savePicture")]
@@ -459,6 +494,9 @@ pub enum PageAction {
     /// (`ui.openCalendarSync`).
     #[serde(rename = "ui.openCalendarSync")]
     UiOpenCalendarSync,
+    /// Where the frame stands: in the mod's tab, or in its panel on Focus and by which line (`ui.where`).
+    #[serde(rename = "ui.where")]
+    UiWhere,
     /// PM listens to what the person says into a text box of the mod's page (`voice.start`). Only the page
     /// knows whether the person has just pressed something, which is when it may begin.
     #[serde(rename = "voice.start")]
@@ -470,7 +508,7 @@ pub enum PageAction {
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 15] = [
+    pub const ALL: [PageAction; 19] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
@@ -481,9 +519,13 @@ impl PageAction {
         Self::UiPickCalendarEvents,
         Self::UiPickBookings,
         Self::UiPickDocuments,
+        Self::UiPickDocumentText,
+        Self::UiPickPeople,
+        Self::PlacesOffer,
         Self::UiSavePicture,
         Self::UiSaveFile,
         Self::UiOpenCalendarSync,
+        Self::UiWhere,
         Self::VoiceStart,
         Self::VoiceStop,
     ];
@@ -501,9 +543,13 @@ impl PageAction {
             Self::UiPickCalendarEvents => "ui.pickCalendarEvents",
             Self::UiPickBookings => "ui.pickBookings",
             Self::UiPickDocuments => "ui.pickDocuments",
+            Self::UiPickDocumentText => "ui.pickDocumentText",
+            Self::UiPickPeople => "ui.pickPeople",
+            Self::PlacesOffer => "places.offer",
             Self::UiSavePicture => "ui.savePicture",
             Self::UiSaveFile => "ui.saveFile",
             Self::UiOpenCalendarSync => "ui.openCalendarSync",
+            Self::UiWhere => "ui.where",
             Self::VoiceStart => "voice.start",
             Self::VoiceStop => "voice.stop",
         }

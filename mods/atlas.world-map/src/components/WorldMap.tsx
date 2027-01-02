@@ -12,7 +12,7 @@ import { Button, cn } from "../../../../src/kit";
 import type { FrameThemeStore } from "../frame/theme";
 import { noticeFor, whyNobody, type Notice } from "../lib/notice";
 import { findSpot, type Spot } from "../lib/people";
-import { TOWN_ZOOM } from "../lib/pm";
+import { TOWN_ZOOM, type OwnPlace } from "../lib/pm";
 import type { SavedPlace } from "../lib/saved";
 import { downloaded, isUndecided, mustChoose, type MapStore } from "../lib/store";
 import type { MapEngine, StartEngine } from "../map/engine";
@@ -22,7 +22,7 @@ import { Passing, useWish } from "./keyboard";
 import { MapButtons } from "./MapButtons";
 import { PeoplePanel, type Unplaced } from "./PeoplePanel";
 import { GroupCard, PlaceCard } from "./PlaceCard";
-import { SavedCard } from "./SavedCard";
+import { OwnCard, SavedCard } from "./SavedCard";
 import { SavedDialog } from "./SavedDialog";
 import { useCard, type Card } from "./useCard";
 import { useIsWide } from "./useIsWide";
@@ -168,6 +168,13 @@ export function WorldMap({
   const one = pickedSaved === null || !showSaved || card || isListOver ? null : saved[pickedSaved];
   const savedCard = one && (savedList === null || one.list === savedList) ? one : null;
 
+  /** The one of their own places that was pressed, by its id: the list may change while its card is open. */
+  const [pickedOwn, setPickedOwn] = useState<string | null>(null);
+  const ownCard =
+    card || savedCard || isListOver
+      ? null
+      : (state.own?.find(({ id }) => id === pickedOwn) ?? null);
+
   const { holder, engine, picture, isFurthest, failures, drawAgain, pins, step } = useMapEngine(
     store,
     theme,
@@ -177,6 +184,8 @@ export function WorldMap({
       chosen: card?.spot?.n ?? card?.members[0].n ?? null,
       chosenSaved: savedCard && pickedSaved,
       onPickedSaved: setPickedSaved,
+      chosenOwn: ownCard && (state.own?.indexOf(ownCard) ?? null),
+      onPickedOwn: (n) => setPickedOwn(n === null ? null : (state.own?.[n]?.id ?? null)),
       onPicked: (members) => {
         store.doneAsking();
         press(members);
@@ -224,6 +233,12 @@ export function WorldMap({
     store.setShowTravels(change);
   };
 
+  const onShowOwn = (showOwn: boolean) => {
+    if (store.endsPrivate({ showOwn })) leaveStreets();
+    setPickedOwn(null);
+    store.setShowOwn(showOwn);
+  };
+
   const showList = () => {
     listWish.make();
     setListChoice(true);
@@ -240,6 +255,11 @@ export function WorldMap({
   const goToSaved = (place: SavedPlace) => {
     const zoom = zoomToSaved(place, status, hasPieces);
     engine()?.goTo({ lng: place.lon, lat: onMap(place.lat), zoom });
+  };
+  const goToOwn = ({ at: [lon, lat], exact }: OwnPlace) => {
+    const precision = exact === "spot" ? "building" : exact;
+    const zoom = zoomToward({ lon, lat, precision }, status, hasPieces);
+    engine()?.goTo({ lng: lon, lat: onMap(lat), zoom });
   };
   const pickSaved = (n: number) => {
     setIsSavedOpen(false);
@@ -271,6 +291,7 @@ export function WorldMap({
   const show = useCallback(
     (spot: Spot, row?: Element | null) => {
       setPickedSaved(null);
+      setPickedOwn(null);
       openSpot(spot, row);
       goTo(spot);
       // Over the map the list has done its work; beside it, it stays.
@@ -360,6 +381,7 @@ export function WorldMap({
           if (event.key !== "Escape") return;
           if (card) close();
           else if (savedCard) setPickedSaved(null);
+          else if (ownCard) setPickedOwn(null);
           else if (isListOver) hideList();
         }}
       >
@@ -379,6 +401,7 @@ export function WorldMap({
                 onOpenHere={openHere}
                 onShowPeople={onShowPeople}
                 onShowTravels={onShowTravels}
+                onShowOwn={onShowOwn}
                 onOpenSaved={() => setIsSavedOpen(true)}
                 onShowList={showPeople && !isListOpen ? showList : undefined}
               />
@@ -397,7 +420,8 @@ export function WorldMap({
               ) : (
                 isChoosing &&
                 !card &&
-                !savedCard && (
+                !savedCard &&
+                !ownCard && (
                   <Passing key="choice" engine={engine}>
                     <Choices
                       onStream={() => {
@@ -428,6 +452,19 @@ export function WorldMap({
                     engine={engine}
                     onGo={isDrawn ? () => goToSaved(savedCard) : undefined}
                     onClose={() => setPickedSaved(null)}
+                  />
+                </div>
+              </Passing>
+            )}
+            {ownCard && (
+              <Passing key={`own ${ownCard.id}`} engine={engine}>
+                <div className="flex min-h-0 shrink px-2 pt-2">
+                  <OwnCard
+                    place={ownCard}
+                    wish={savedWish}
+                    engine={engine}
+                    onGo={isDrawn ? () => goToOwn(ownCard) : undefined}
+                    onClose={() => setPickedOwn(null)}
                   />
                 </div>
               </Passing>

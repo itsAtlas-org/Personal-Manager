@@ -335,8 +335,10 @@ fn the_size_tolerance_tells_every_two_neighbouring_builds_apart() {
         // Rounded to a hundredth, which is at most half of one out.
         assert!(0.005 / sizes[0] < SIZE_TOLERANCE, "{}", entry.repo);
     }
-    assert_eq!(smallest.1, GEMMA_MOE);
-    assert!((smallest.0 - 0.087).abs() < 0.0005, "{smallest:?}");
+    // A small file, whose size in the catalogue is rounded the most.
+    // The smallest files, whose sizes a hundredth says least exactly.
+    assert_eq!(smallest.1, "unsloth/Qwen3.5-0.8B-GGUF");
+    assert!((smallest.0 - 0.083).abs() < 0.0005, "{smallest:?}");
     assert!(SIZE_TOLERANCE < smallest.0 / 2.0);
 }
 

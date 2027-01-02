@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use chrono_tz::Tz;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::calendar::CalendarEvent;
 use crate::error::Result;
@@ -118,7 +118,7 @@ pub fn due(conn: &Connection, today: &str, zone: Tz) -> Result<Vec<DueReminder>>
 // --- a merge ------------------------------------------------------------------------------------------
 
 /// One row of `event_people`, less whose it is.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct EventRow {
     uid: String,
     start: String,

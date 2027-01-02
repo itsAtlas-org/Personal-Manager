@@ -1,0 +1,17 @@
+{
+  "name": {
+    "message": "保存到 PM"
+  },
+  "description": {
+    "message": "把你正在看的页面交给这台电脑上的 PM。"
+  },
+  "save": {
+    "message": "保存到 PM"
+  },
+  "save_link": {
+    "message": "把此链接保存到 PM"
+  },
+  "not_a_page": {
+    "message": "只能保存网络上的页面"
+  }
+}

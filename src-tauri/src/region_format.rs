@@ -11,6 +11,18 @@ pub async fn os_region_format() -> Option<String> {
     tag_of(&read()?)
 }
 
+/// Whether the person writes the month before the day in a date of numbers: they chose the American format, or
+/// this computer has it and they chose none. For reading somebody's dates; PM writes its own day first.
+pub(crate) fn month_first(chosen: Option<&str>) -> bool {
+    match chosen {
+        Some("american") => true,
+        None | Some("computer") => read()
+            .and_then(|name| tag_of(&name))
+            .is_some_and(|tag| tag.ends_with("-US")),
+        Some(_) => false,
+    }
+}
+
 /// The C library's rule for times: the first of these that is set decides.
 #[cfg(not(any(windows, target_os = "macos")))]
 fn read() -> Option<String> {
@@ -94,6 +106,13 @@ mod tests {
         ] {
             assert_eq!(tag_of(name).as_deref(), Some(tag), "{name}");
         }
+    }
+
+    #[test]
+    fn the_persons_own_choice_says_which_number_is_the_month() {
+        assert!(month_first(Some("american")));
+        assert!(!month_first(Some("british")));
+        assert!(!month_first(Some("german")));
     }
 
     #[test]

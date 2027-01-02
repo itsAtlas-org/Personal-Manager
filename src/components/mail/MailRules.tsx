@@ -351,7 +351,7 @@ function Form(p: {
       if (asks && account) {
         if (account.provider === "gmail")
           await linkGoogleMail({ reconnect: account.owner, rules: true });
-        else await linkOutlookMail(account.owner, false, true);
+        else await linkOutlookMail({ reconnect: account.owner, rules: true });
         p.onMade();
       }
       let folder = form.place === "folder" ? form.folder : null;
@@ -463,17 +463,13 @@ function Form(p: {
         <legend className="mb-2 text-sm font-medium text-ink">{say("What happens to it")}</legend>
         {!moves && (
           <p className="text-xs text-ink3">
-            {account?.provider === "outlook"
+            {account?.provider === "server"
               ? say(
-                  "PM can’t move Outlook mail yet, so a rule that runs in PM can only put a tag on it.",
+                  "This mailbox’s server can’t move mail in one step, so a rule can only put a tag on it.",
                 )
-              : account?.provider === "server"
-                ? say(
-                    "This mailbox’s server can’t move mail in one step, so a rule can only put a tag on it.",
-                  )
-                : say(
-                    "To move this account’s mail or mark it as read from PM, turn on filing for it first: the button is under any open mail.",
-                  )}
+              : say(
+                  "To move this account’s mail or mark it as read from PM, turn on filing for it first: the button is under any open mail.",
+                )}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">

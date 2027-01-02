@@ -4,9 +4,11 @@
 // What the page holds: the days it shows, what PM said of them, how it is looked at, and what went wrong. The figures
 // live here as long as the page is open and are stored nowhere; what is kept is how it is looked at alone.
 
-import type { HealthAnswer } from "../../../../src/kit/healthData";
+import { MAX_HEALTH_DAYS, type HealthAnswer } from "../../../../src/kit/healthData";
+import type { TripsOfMod } from "../../../../src/kit/tripData";
 import { say } from "../../../../src/kit/lib/words";
-import { CODE, PmError, getStored, readHealth, setStored } from "../lib/pm";
+import { CODE, PmError, getStored, readHealth, readTrips, setStored } from "../lib/pm";
+import { awayOf, beforeTrip, type Away } from "./away";
 import { addDays, dayOf, movedBy, stretchOf, type Span, type Stretch } from "./days";
 import { BODY, hasAnything, MOVEMENT, type Body, type Movement } from "./figures";
 import { DAYS_NEEDED, dayToShow } from "./usual";
@@ -16,12 +18,15 @@ export interface Settings {
   as: "chart" | "table";
   movement: Movement;
   body: Body;
+  /** Whether the person wants their trips beside the figures. Until they do, PM is asked for none. */
+  trips: boolean;
 }
 const DEFAULTS: Settings = {
   span: "day",
   as: "chart",
   movement: "steps",
   body: "resting_heart_rate",
+  trips: false,
 };
 
 export interface HealthState {
@@ -34,6 +39,10 @@ export interface HealthState {
   answer: { span: Span; of: Stretch; said: HealthAnswer } | null;
   /** Why the figures can't be shown, or not as they are now. */
   problem: { text: string; permission: boolean } | null;
+  /** When they were away, as their other mods say; null while it isn't wanted or not known yet. */
+  away: Away | null;
+  /** Why it can't be shown. */
+  awayProblem: string | null;
 }
 
 /** What was kept, read as anything at all: an older or a later version may have written it. */
@@ -49,6 +58,7 @@ export function readSettings(value: unknown): Settings {
     as: one(kept.as, ["chart", "table"], DEFAULTS.as),
     movement: one(kept.movement, MOVEMENT, DEFAULTS.movement),
     body: one(kept.body, BODY, DEFAULTS.body),
+    trips: kept.trips === true,
   };
 }
 
@@ -57,6 +67,7 @@ export type HealthStore = ReturnType<typeof createHealthStore>;
 export function createHealthStore(
   read: (from: string, to: string) => Promise<HealthAnswer> = readHealth,
   now: () => Date = () => new Date(),
+  trips: () => Promise<readonly TripsOfMod[]> = readTrips,
 ) {
   const today = dayOf(now());
   let state: HealthState = {
@@ -65,6 +76,8 @@ export function createHealthStore(
     shown: stretchOf(DEFAULTS.span, today),
     answer: null,
     problem: null,
+    away: null,
+    awayProblem: null,
   };
   const listeners = new Set<() => void>();
   const set = (next: Partial<HealthState>) => {
@@ -80,6 +93,40 @@ export function createHealthStore(
    *  what is usual. */
   const askedFrom = (span: Span, shown: Stretch) =>
     span === "day" ? addDays(shown.from, -DAYS_NEEDED) : movedBy(span, shown, -1).from;
+  /** The days PM is asked for. A trip that some of the page's days are in is asked for whole, with the days before it
+   *  that it is put beside, as far as one answer goes. */
+  function asked(span: Span, shown: Stretch): Stretch {
+    let [from, to] = [askedFrom(span, shown), shown.to];
+    for (const trip of state.away?.trips ?? []) {
+      if (trip.from >= shown.to || trip.to < shown.from) continue;
+      const first = span === "day" ? beforeTrip(trip).from : trip.from;
+      const last = addDays(trip.to, 1);
+      if (last > to && last <= addDays(from, MAX_HEALTH_DAYS)) to = last;
+      if (first < from && first >= addDays(to, -MAX_HEALTH_DAYS)) from = first;
+    }
+    return { from, to };
+  }
+
+  /** Ask for the trips, when they are wanted. */
+  async function findTrips(): Promise<void> {
+    if (!state.settings.trips) {
+      set({ away: null, awayProblem: null });
+      return;
+    }
+    try {
+      const away = awayOf(await trips());
+      // It may have been turned off while PM answered.
+      if (state.settings.trips) set({ away, awayProblem: null });
+    } catch (error) {
+      const text =
+        error instanceof PmError && error.code === CODE.permissionOff
+          ? say("Health isn't allowed to read your trips. You can allow it in PM's Mods tab.")
+          : error instanceof Error
+            ? error.message
+            : say("PM didn't answer.");
+      if (state.settings.trips) set({ away: null, awayProblem: text });
+    }
+  }
 
   /** Ask PM about the days on the page, and those before them. Something that changes while it answers is one more
    *  question afterwards, not a second at once. */
@@ -93,7 +140,8 @@ export function createHealthStore(
       again = false;
       const { shown, settings } = state;
       try {
-        const said = await read(askedFrom(settings.span, shown), shown.to);
+        const { from, to } = asked(settings.span, shown);
+        const said = await read(from, to);
         // Before the watch has handed anything over, a morning begins with the day before.
         if (opening && settings.span === "day" && said.last !== null && !hasAnything(said, shown)) {
           opening = false;
@@ -147,6 +195,7 @@ export function createHealthStore(
       } catch {
         // It is looked at as at first, and is again the next time.
       }
+      await findTrips();
       await refresh();
     },
     /** One week, month or year on, or back for less than 0. */
@@ -156,6 +205,8 @@ export function createHealthStore(
       const settings = { ...state.settings, ...next };
       const { shown, today } = state;
       set({ settings });
+      // With them, more days may be asked for.
+      if (next.trips !== undefined) void findTrips().then(refresh);
       if (next.span !== undefined) {
         // A year back to a week is the week of today where that is in it, and else its last one.
         const inIt = today >= shown.from && today < shown.to;

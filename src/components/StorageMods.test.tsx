@@ -94,6 +94,7 @@ const preview = (extra: Partial<UninstallPreview> = {}): UninstallPreview => ({
     navTab: null,
     calendarOverlay: null,
     focusPanel: null,
+    assistantThings: null,
     voiceInput: false,
     voiceMeetings: false,
   },

@@ -154,6 +154,9 @@ const rec = (over: Partial<LocalRecommendation> = {}): LocalRecommendation => ({
   reasoning: null,
   ollama_pull: `hf.co/${QWEN}:Q8_0`,
   sharded_quant: false,
+  released: "2024-09",
+  replaced_by: null,
+  older: false,
   gpu_pull: null,
   licence: {
     id: "apache-2.0",
@@ -412,7 +415,7 @@ describe("settingsLine — what the server has to be set to", () => {
     );
     // No command on screen to point at: say what the server needs instead.
     expect(settingsLine(fit({ kv: "f16" }), server({ runner: "llama-server" }))).toBe(
-      "PM sized this for a 32k context; your server needs that setting too, or the model may not fit.",
+      "PM sized this for a 32k context. Start llama-server with --ctx-size 32768 too, or the model may not fit.",
     );
     expect(settingsLine(fit(), server({ runner: null }))).toBe(
       "PM sized this for a 32k context with a compressed (q8_0) cache; your server needs both settings too, or the model may not fit.",

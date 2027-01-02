@@ -22,25 +22,40 @@ const macosVersion = vi.fn<() => Promise<string | null>>();
 /** The feed as the updater received it; a test sets the minimum macOS it states. */
 let rawJson: Record<string, unknown> = {};
 
-vi.mock("@tauri-apps/plugin-updater", () => ({
-  check: vi.fn(async () => ({
-    version: "3.140.0-alpha",
-    rawJson,
-    download: () => download(),
-    install: () => install(),
-  })),
-}));
+const close = vi.fn<(version: string) => Promise<void>>(async () => undefined);
+/** What `check_alpha_releases` answers. */
+let alpha: { rid: number; version: string } | null = null;
+/** What the plugin's own check finds, which is never an alpha once they are apart. */
+let ordinary: string | null = "3.140.0-alpha";
+
+vi.mock("@tauri-apps/plugin-updater", () => {
+  class Update {
+    version: string;
+    rawJson = rawJson;
+    constructor(metadata: { version: string }) {
+      this.version = metadata.version;
+    }
+    download = () => download();
+    install = () => install();
+    close = () => close(this.version);
+  }
+  return { Update, check: vi.fn(async () => ordinary && new Update({ version: ordinary })) };
+});
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: () => relaunch() }));
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn(async () => "3.139.4-alpha") }));
 vi.mock("./ipc", () => ({
   smartAppControlState: vi.fn(async () => "off"),
   packageManagedLinux: vi.fn(async () => false),
   macosVersion: () => macosVersion(),
+  checkAlphaReleases: vi.fn(async () => alpha),
   showMainWindow: () => showMainWindow(),
   suspendModFrames: (reason: string) => suspendModFrames(reason),
 }));
 
 import { answerUnsavedAsk, closeEditor, editorShown, newDocument } from "./docEditor/shown";
+import { check } from "@tauri-apps/plugin-updater";
+import { setAlphaReleases } from "./alphaReleases";
+import { checkAlphaReleases } from "./ipc";
 import { useUpdater } from "./useUpdater";
 
 beforeEach(() => {
@@ -50,6 +65,8 @@ beforeEach(() => {
   showMainWindow.mockResolvedValue(undefined);
   macosVersion.mockResolvedValue(null);
   rawJson = {};
+  alpha = null;
+  ordinary = "3.140.0-alpha";
 });
 afterEach(() => {
   cleanup();
@@ -153,6 +170,7 @@ describe("useUpdater restart", () => {
     expect(install).not.toHaveBeenCalled();
     expect(localStorage.getItem("pm.update.attemptedVersion")).toBeNull();
     act(() => result.current.restart());
+    await act(async () => {});
     act(() => answerUnsavedAsk(true));
     await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
   });
@@ -168,6 +186,7 @@ describe("useUpdater restart", () => {
     act(() => answerUnsavedAsk(false));
     expect(relaunch).not.toHaveBeenCalled();
     act(() => result.current.restart());
+    await act(async () => {});
     act(() => answerUnsavedAsk(true));
     await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
     expect(install).toHaveBeenCalledTimes(1);
@@ -210,5 +229,61 @@ describe("useUpdater and the update's minimum macOS", () => {
     const second = await staged();
     expect(second.result.current.macosBlock).toBeNull();
     expect(download).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("alpha releases", () => {
+  const page = "https://github.com/itsAtlas-org/Personal-Manager/releases";
+
+  it("never asks for them unless they were asked for", async () => {
+    const { result } = await staged();
+    expect(checkAlphaReleases).not.toHaveBeenCalled();
+    expect(result.current.releasesUrl).toBe(`${page}/tag/v3.140.0-alpha`);
+  });
+
+  it("offers the newest release of all, and its own page", async () => {
+    alpha = { rid: 7, version: "4.1.0-alpha" };
+    setAlphaReleases(true);
+    const { result } = await staged();
+    expect(check).not.toHaveBeenCalled();
+    expect(result.current.version).toBe("4.1.0-alpha");
+    // `latest` passes over an alpha, so a package install would be sent to the wrong files.
+    expect(result.current.releasesUrl).toBe(`${page}/tag/v4.1.0-alpha`);
+  });
+
+  it("looks again when the switch is changed, and lets go of what it had", async () => {
+    ordinary = "4.0.0-beta";
+    alpha = { rid: 7, version: "4.1.0-alpha" };
+    const { result } = await staged();
+    act(() => result.current.dismiss());
+
+    act(() => setAlphaReleases(true));
+    await waitFor(() => expect(result.current.version).toBe("4.1.0-alpha"));
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(close).toHaveBeenCalledWith("4.0.0-beta");
+    expect(result.current.dismissed).toBe(false);
+
+    // Off again, on an alpha no beta is newer than: nothing is offered.
+    ordinary = null;
+    act(() => setAlphaReleases(false));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    await waitFor(() => expect(close).toHaveBeenCalledWith("4.1.0-alpha"));
+    expect(result.current.version).toBeNull();
+    expect(result.current.releasesUrl).toBe(`${page}/latest`);
+  });
+
+  it("keeps an update that is being put in place", async () => {
+    let done!: () => void;
+    install.mockImplementation(() => new Promise<void>((resolve) => (done = resolve)));
+    const { result } = await staged();
+    act(() => result.current.restart());
+    await waitFor(() => expect(install).toHaveBeenCalled());
+
+    act(() => setAlphaReleases(true));
+    expect(close).not.toHaveBeenCalled();
+    expect(result.current.status).toBe("installing");
+    await act(async () => done());
+    await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
+    expect(checkAlphaReleases).not.toHaveBeenCalled();
   });
 });

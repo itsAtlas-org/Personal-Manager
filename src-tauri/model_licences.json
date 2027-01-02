@@ -17,6 +17,13 @@
     "English only, or that the page names no other. It says what a model was made for, not how well it",
     "does: nobody has measured that here. Read 2026-12-31; Qwen3.6's page says nothing and has Qwen3.5's.",
     "",
+    "`released` and `replaced_by` are written BY HAND too: the month the publisher brought the model out,",
+    "and the model in this list that does the same job better on the same computers. PM puts a replaced",
+    "model behind \"Show older models\", unless the person has it or the newer one doesn't fit here.",
+    "",
+    "`looked.on` is the day a person last went through the new models people download a lot, and",
+    "`left_out` says why the ones worth naming aren't here. The weekly check names only newer ones.",
+    "",
     "`models` is also the generator's SEED: the set of repos it fetches. One list, so a model cannot",
     "be catalogued without a licence row, and the offline gate needs no access to the generator (which",
     "imports an npm package the hygiene CI job has no node_modules for).",
@@ -25,6 +32,18 @@
     "disclosure, not enforcement — which is why `terms[].summary` is written to be read by a person."
   ],
   "version": 1,
+  "looked": {
+    "on": "2027-01-01",
+    "left_out": {
+      "thinkingmachines/Inkling-2-Mini": "Muse Glimmer 1.5 30B does better at the same size, in other languages too.",
+      "Qwen/Qwen3.8-Flash-Next": "Under its own licence, and too big for most computers.",
+      "google/gemma-4-E2B-it, google/gemma-4-E4B-it": "Qwen3.5 2B and 4B do the same job at the same size.",
+      "nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B": "English only, no small files, and llama.cpp can't run it yet.",
+      "LiquidAI/LFM2.5-24B-A2B": "Under its own licence, and no Q4_K_M file.",
+      "mistralai/NemoChonk-Nano-95B-A7B-Preview": "A preview.",
+      "openbmb/MiniCPM-o-5_5": "Made for live speech; Qwen3.6 35B A3B is the same size."
+    }
+  },
   "terms": {
     "apache-2.0": {
       "name": "Apache License 2.0",
@@ -67,6 +86,8 @@
     "bartowski/Llama-3.2-1B-Instruct-GGUF": {
       "role": "background",
       "languages": ["de", "hi"],
+      "released": "2024-09",
+      "replaced_by": "unsloth/Qwen3.5-0.8B-GGUF",
       "licence": "llama3.2",
       "stamp": "f63cf7e1588463d2d906386034794f6a",
       "evidence": {
@@ -80,6 +101,8 @@
     "ggml-org/gemma-3-1b-it-GGUF": {
       "role": "background",
       "languages": [],
+      "released": "2025-03",
+      "replaced_by": "unsloth/Qwen3.5-0.8B-GGUF",
       "licence": "gemma",
       "stamp": "59bbc4ca6c9055ce87d2c0b2a1e8f6fd",
       "evidence": {
@@ -93,6 +116,8 @@
     "bartowski/gemma-2-2b-it-GGUF": {
       "role": "background",
       "languages": [],
+      "released": "2024-07",
+      "replaced_by": "unsloth/Qwen3.5-2B-GGUF",
       "licence": "gemma",
       "stamp": "59bbc4ca6c9055ce87d2c0b2a1e8f6fd",
       "evidence": {
@@ -106,6 +131,8 @@
     "bartowski/Llama-3.2-3B-Instruct-GGUF": {
       "role": "background",
       "languages": ["de", "hi"],
+      "released": "2024-09",
+      "replaced_by": "unsloth/Qwen3.5-2B-GGUF",
       "licence": "llama3.2",
       "stamp": "f63cf7e1588463d2d906386034794f6a",
       "evidence": {
@@ -119,6 +146,8 @@
     "bartowski/Phi-3.5-mini-instruct-GGUF": {
       "role": "background",
       "languages": ["de", "zh"],
+      "released": "2024-08",
+      "replaced_by": "unsloth/Qwen3.5-4B-GGUF",
       "licence": "mit",
       "stamp": "c1cf745fee3624c962c7d14823c65f77",
       "evidence": {
@@ -132,6 +161,7 @@
     "unsloth/Qwen3.5-4B-GGUF": {
       "role": "background",
       "languages": ["de", "hi", "zh"],
+      "released": "2026-03",
       "licence": "apache-2.0",
       "stamp": "2e1585b4748f82ca9c9d566032ae32cc",
       "evidence": {
@@ -145,6 +175,8 @@
     "ggml-org/gemma-3-4b-it-GGUF": {
       "role": "chat",
       "languages": ["de", "hi", "zh"],
+      "released": "2025-03",
+      "replaced_by": "unsloth/Qwen3.5-4B-GGUF",
       "licence": "gemma",
       "stamp": "59bbc4ca6c9055ce87d2c0b2a1e8f6fd",
       "evidence": {
@@ -158,6 +190,8 @@
     "bartowski/Qwen2.5-7B-Instruct-GGUF": {
       "role": "chat",
       "languages": ["de", "zh"],
+      "released": "2024-09",
+      "replaced_by": "unsloth/Qwen3.5-9B-GGUF",
       "licence": "apache-2.0",
       "stamp": "be055d475e364b9ba64a7a34dae5ad1f",
       "evidence": {
@@ -171,6 +205,8 @@
     "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF": {
       "role": "chat",
       "languages": ["de", "hi"],
+      "released": "2024-07",
+      "replaced_by": "unsloth/Qwen3.5-9B-GGUF",
       "licence": "llama3.1",
       "stamp": "296d2cb26670c3cf6d3a253b4b34db40",
       "evidence": {
@@ -184,6 +220,7 @@
     "unsloth/Qwen3.5-9B-GGUF": {
       "role": "chat",
       "languages": ["de", "hi", "zh"],
+      "released": "2026-03",
       "licence": "apache-2.0",
       "stamp": "ae764fd4ae24a87901d587345bafa8ac",
       "evidence": {
@@ -197,6 +234,7 @@
     "unsloth/gemma-4-12b-it-GGUF": {
       "role": "chat",
       "languages": ["de", "hi", "zh"],
+      "released": "2026-06",
       "licence": "apache-2.0",
       "stamp": "7f6ab4a4b6fe68b42a495f13b4ef8300",
       "evidence": {
@@ -211,6 +249,8 @@
     "bartowski/Qwen2.5-14B-Instruct-GGUF": {
       "role": "chat",
       "languages": ["de", "zh"],
+      "released": "2024-09",
+      "replaced_by": "unsloth/gemma-4-12b-it-GGUF",
       "licence": "apache-2.0",
       "stamp": "76d91277da3a2a37f6825cc1c9914bf5",
       "evidence": {
@@ -224,6 +264,7 @@
     "ggml-org/gpt-oss-20b-GGUF": {
       "role": "chat",
       "languages": [],
+      "released": "2025-08",
       "licence": "apache-2.0",
       "stamp": "814fd6b7875fbf571f05c7fc5735e0bc",
       "evidence": {
@@ -238,6 +279,8 @@
     "unsloth/Qwen3.6-27B-GGUF": {
       "role": "chat",
       "languages": ["de", "hi", "zh"],
+      "released": "2026-04",
+      "replaced_by": "unsloth/Qwen3.8-27B-GGUF",
       "licence": "apache-2.0",
       "stamp": "c72a495840f7957c8cbace6039011ea5",
       "evidence": {
@@ -251,6 +294,7 @@
     "unsloth/Qwen3.8-27B-GGUF": {
       "role": "chat",
       "languages": ["de", "hi", "zh"],
+      "released": "2026-08",
       "licence": "apache-2.0",
       "stamp": "814fd6b7875fbf571f05c7fc5735e0bc",
       "evidence": {
@@ -265,6 +309,7 @@
     "unsloth/Qwen3.6-35B-A3B-GGUF": {
       "role": "chat",
       "languages": ["de", "hi", "zh"],
+      "released": "2026-04",
       "licence": "apache-2.0",
       "stamp": "82d15e31ecd4d3fa39941a7b35837119",
       "evidence": {
@@ -278,6 +323,7 @@
     "unsloth/gemma-4-26B-A4B-it-GGUF": {
       "role": "chat",
       "languages": ["de", "hi", "zh"],
+      "released": "2026-04",
       "licence": "apache-2.0",
       "stamp": "7f6ab4a4b6fe68b42a495f13b4ef8300",
       "evidence": {
@@ -292,6 +338,7 @@
     "unsloth/gemma-4-31B-it-GGUF": {
       "role": "chat",
       "languages": ["de", "hi", "zh"],
+      "released": "2026-04",
       "licence": "apache-2.0",
       "stamp": "7f6ab4a4b6fe68b42a495f13b4ef8300",
       "evidence": {
@@ -306,6 +353,8 @@
     "bartowski/Qwen2.5-72B-Instruct-GGUF": {
       "role": "chat",
       "languages": ["de", "zh"],
+      "released": "2024-09",
+      "replaced_by": "bartowski/Muse-Glimmer-1.5-30B-GGUF",
       "licence": "qwen",
       "stamp": "2e26466512d3b6be3e155bc354981851",
       "evidence": {
@@ -320,6 +369,7 @@
     "bartowski/DeepSeek-V4-Flash-GGUF": {
       "role": "chat",
       "languages": [],
+      "released": "2026-04",
       "licence": "mit",
       "stamp": "54ede1ca7221036bf23c27527acff12e",
       "evidence": {
@@ -334,6 +384,8 @@
     "ggml-org/SmolVLM-500M-Instruct-GGUF": {
       "role": "background",
       "languages": [],
+      "released": "2025-01",
+      "replaced_by": "unsloth/Qwen3.5-0.8B-GGUF",
       "licence": "apache-2.0",
       "stamp": "814fd6b7875fbf571f05c7fc5735e0bc",
       "evidence": {
@@ -343,6 +395,64 @@
         "gated": false,
         "tags": ["license:apache-2.0"]
       }
+    },
+    "unsloth/Qwen3.5-0.8B-GGUF": {
+      "role": "background",
+      "languages": ["de", "hi", "zh"],
+      "released": "2026-03",
+      "licence": "apache-2.0",
+      "stamp": "e80d0e15b56d189f7761a6fe6c8983be",
+      "evidence": {
+        "license": "apache-2.0",
+        "license_name": null,
+        "license_link": "https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/LICENSE",
+        "gated": false,
+        "tags": ["license:apache-2.0"]
+      }
+    },
+    "unsloth/Qwen3.5-2B-GGUF": {
+      "role": "background",
+      "languages": ["de", "hi", "zh"],
+      "released": "2026-03",
+      "licence": "apache-2.0",
+      "stamp": "3dced78c958f3323861358152941eff3",
+      "evidence": {
+        "license": "apache-2.0",
+        "license_name": null,
+        "license_link": "https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/LICENSE",
+        "gated": false,
+        "tags": ["license:apache-2.0"]
+      }
+    },
+    "bartowski/Muse-Glimmer-1.5-30B-GGUF": {
+      "role": "chat",
+      "languages": ["de", "hi", "zh"],
+      "released": "2026-12",
+      "licence": "apache-2.0",
+      "stamp": "814fd6b7875fbf571f05c7fc5735e0bc",
+      "evidence": {
+        "license": "apache-2.0",
+        "license_name": null,
+        "license_link": null,
+        "gated": false,
+        "tags": ["license:apache-2.0"]
+      },
+      "note": "Meta's own repo (meta-models/Muse-Glimmer-1.5-30B) declares `apache-2.0` and its card links the licence, read 2027-01-01. Its usage policy is a page of its own. The languages are from Muse Glimmer 1.0's page (\"more than 100 languages\"); 1.5's names none."
+    },
+    "bartowski/Qwen4-35B-A3B-GGUF": {
+      "role": "chat",
+      "languages": ["de", "hi", "zh"],
+      "released": "2026-12",
+      "licence": "apache-2.0",
+      "stamp": "814fd6b7875fbf571f05c7fc5735e0bc",
+      "evidence": {
+        "license": "apache-2.0",
+        "license_name": null,
+        "license_link": null,
+        "gated": false,
+        "tags": ["license:apache-2.0"]
+      },
+      "note": "Qwen's own repo declares `apache-2.0`, read 2027-01-01. bartowski's build, because unsloth's and ggml-org's are split files, which Ollama can't fetch. Its page names no languages; Qwen3.5's names 201."
     }
   }
 }

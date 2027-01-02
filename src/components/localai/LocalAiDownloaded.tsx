@@ -15,7 +15,7 @@ import { useDepth } from "../../theme";
 import { CommandLine } from "./CommandLine";
 import { downloadedState, type DownloadedState } from "./downloadedState";
 import { ConfigRow, FitBadge } from "./fitDisplay";
-import { onDiskHow } from "./readiness";
+import { onDiskHow, thinkingOffNote } from "./readiness";
 import { SectionLink } from "./SectionLink";
 import { sectionHelp, sectionLabel } from "./sections";
 import { Button, Callout, Collapsible, SectionInfo, SectionLabel } from "../ui";
@@ -364,7 +364,12 @@ function OnDiskCard({
         </p>
       ))}
       <p className="mt-1 text-xs text-ink3">{say("To use it here: {line}", { line: how.line })}</p>
-      {how.command && <CommandLine command={how.command} />}
+      {how.command && (
+        <>
+          <CommandLine command={how.command} />
+          <p className="mt-1 text-xs text-ink4">{thinkingOffNote()}</p>
+        </>
+      )}
     </div>
   );
 }

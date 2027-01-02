@@ -55,7 +55,7 @@ export const SCOPE_CHOICES: readonly Choice[] = [
     // Starts OFF, with its own plain line: it sends text from the person's documents.
     id: "documents.text",
     label: say("Documents search"),
-    detail: say("Sends text from your documents."),
+    detail: say("Sends text from your documents, also from the files in your connected accounts."),
     on: false,
   },
 ];
@@ -120,6 +120,10 @@ const ALL_CHOICES = [...SCOPE_CHOICES, ...DO_CHOICES, ...REPORT_CHOICES];
 
 /** The scopes ticked when the form opens. */
 export const DEFAULT_SCOPES: readonly McpScope[] = ALL_CHOICES.filter((s) => s.on).map((s) => s.id);
+
+/** What the documents tick sends. The list says it too: an app may have had the tick since before PM
+ *  read the files in connected accounts for a search. */
+export const DOCUMENTS_DETAIL = SCOPE_CHOICES.find((s) => s.id === "documents.text")!.detail;
 
 /** A scope's name as the list shows it. */
 export const SCOPE_LABEL: Record<string, string> = Object.fromEntries(
