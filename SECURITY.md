@@ -337,7 +337,11 @@ what needs it.
   invitations, and replies to invitations, in its name. "Turn off editing" in PM stops PM using it at once but
   doesn't narrow what Google granted. Disconnecting the account removes the grant at Google only when nothing
   else in PM uses that account; while Google Drive, backups or Contacts still do, the calendar write permission
-  stays granted until you remove PM at myaccount.google.com/permissions. An Outlook account's token is the same
+  stays granted until you remove PM at myaccount.google.com/permissions. If you also let PM make and share
+  calendars, a permission asked for separately the first time you use it and together with the rest by "Link
+  everything", that token can make, rename, share and delete whole calendars (`calendar.calendars`,
+  `calendar.calendarlist`, `calendar.acls`). PM itself never deletes one, and shares one only after you said yes
+  to who gets to see what. An Outlook account's token is the same
   (`Calendars.ReadWrite`): Outlook emails guests by itself. It also reads the mailbox's settings
   (`MailboxSettings.Read`), of which PM asks for the category names and colours alone. The calendars others shared
   with it are asked for separately (`Calendars.ReadWrite.Shared`). You take the access back at account.live.com or

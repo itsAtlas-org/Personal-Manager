@@ -50,7 +50,8 @@ download can be a little behind it. What each version brought is in the app, und
 ### Your calendar, mail and people
 
 - **Calendar.** Google, Outlook, iCloud and iCal calendars in one view. PM only reads them until you
-  turn on editing for an account. Without a connection you can still change your own events: PM sends it later.
+  turn on editing for an account. Without a connection you can still change your own events: PM sends it later. Google calendars
+  can be made, named and shared from PM too.
 - **Mail.** Gmail, Outlook, iCloud and other mailboxes side by side, with who is waiting for whom,
   rules in your own words, and help with writing. Sending is off until you turn it on, and nothing
   goes before you press Send on a last look at it.
