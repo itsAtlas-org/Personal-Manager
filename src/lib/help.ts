@@ -332,7 +332,7 @@ export const HELP: Record<string, HelpEntry> = {
   "people-record": {
     title: say("A person's record"),
     body: say(
-      "Everything PM holds about this person, in sections you can fold. Empty sections are hidden; Add details opens one in the editor. Star and labels change straight away. A photo comes from a linked account, and PM only reads it. Sources shows where the details came from. For each synced account, turning off In Google Contacts or In iCloud Contacts stops PM sending and receiving for this person; turning it on needs an account PM is sending for. If something isn't kept everywhere, PM says where it is, like In PM and Google, not iCloud. Show on map appears while a map mod that can show your people is running.",
+      "Everything PM holds about this person, in sections you can fold. Empty sections are hidden; Add details opens one in the editor. Star and labels change straight away. A photo comes from a linked account or a contact file, and PM only reads it. Sources shows where the details came from. For each synced account, turning off In Google Contacts or In iCloud Contacts stops PM sending and receiving for this person; turning it on needs an account PM is sending for. If something isn't kept everywhere, PM says where it is, like In PM and Google, not iCloud. Show on map appears while a map mod that can show your people is running.",
     ),
   },
   "people-time": {
@@ -398,13 +398,13 @@ export const HELP: Record<string, HelpEntry> = {
   "people-import": {
     title: say("Importing people"),
     body: say(
-      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. Import the same file again and PM takes what changed in it, and asks where you changed the same thing. What a file leaves out stays in PM, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out. From a LinkedIn, Instagram or Snapchat export, only who you choose becomes a contact or gets a link. Instagram gives no names, so you say who somebody is. Snapchat's saved chats can become documents.",
+      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. Import the same file again and PM takes what changed in it, and asks where you changed the same thing. What a file leaves out stays in PM, and matches in Trash come back. Photos come along, but one that is only a web address is never opened. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out. From a LinkedIn, Instagram or Snapchat export, only who you choose becomes a contact or gets a link. Instagram gives no names, so you say who somebody is. Snapchat's saved chats can become documents.",
     ),
   },
   "people-export": {
     title: say("Exporting people"),
     body: say(
-      "Saves people to a vCard (.vcf) file, where you choose. Export everyone from the header, a label's people from the label, or ticked people from the selection bar. Include the timeline also saves people-timeline.csv. Trash and relation to you are left out. Re-importing the file into PM adds nobody twice. Copy as table writes no file: it copies the ticked people, or those shown, to paste into a spreadsheet, document or note.",
+      "Saves people to a vCard (.vcf) file, where you choose. Export everyone from the header, a label's people from the label, or ticked people from the selection bar. Include photos puts PM's copy of each photo in the file. Include the timeline also saves people-timeline.csv. Trash and relation to you are left out. Re-importing the file into PM adds nobody twice. Copy as table writes no file: it copies the ticked people, or those shown, to paste into a spreadsheet, document or note.",
     ),
   },
   "people-timeline": {

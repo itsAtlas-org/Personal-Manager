@@ -7406,7 +7406,9 @@ export interface PeopleImportPreview {
   no_name: number;
   /** Cards that repeated an earlier card's id. */
   repeated: number;
-  photos_skipped: boolean;
+  /** People whose photo comes along, and people whose photo PM leaves out. */
+  photos: number;
+  photos_left: number;
   /** False when the file was cut short or hit a limit. */
   complete: boolean;
   warnings: { kind: PeopleImportWarningKind; count: number }[];

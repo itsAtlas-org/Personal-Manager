@@ -261,7 +261,18 @@ export function previewLines(p: PeopleImportPreview): PreviewLine[] {
       "warn",
     );
   }
-  if (p.photos_skipped) add("photos", say("Photos are skipped."));
+  if (p.photos > 0)
+    add("photos", sayCount(p.photos, "{n} photo comes along.", "{n} photos come along."));
+  if (p.photos_left > 0)
+    add(
+      "photos-left",
+      sayCount(
+        p.photos_left,
+        "{n} photo is left out: it is only a web address, which PM never opens from a file, or nothing PM can read.",
+        "{n} photos are left out: they are only web addresses, which PM never opens from a file, or nothing PM can read.",
+      ),
+      "warn",
+    );
   const ignored = ignoredLine(p.ignored);
   if (ignored) add("ignored", ignored);
   return lines;

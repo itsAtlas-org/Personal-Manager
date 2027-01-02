@@ -44,8 +44,9 @@ use super::dupes::{phone_group, phone_keys, phones_match, DupeInput, Reason};
 use super::fold::{digits_key, email_key, value_key};
 use super::merge::{plan_details, DetailFacts, Fate};
 use super::partial_date;
+use super::photos::{self, FilePhoto};
 use super::sources::{merged_ident_owners, person_for_own_ident, person_for_source};
-use super::vcard::{network_of_url, VcfParse, Warning, FILE_CAP};
+use super::vcard::{network_of_url, parse_vcf, text_of, VcfParse, Warning, FILE_CAP};
 use super::{
     create_person_in, ensure_label_in, get_person_core, in_touch, in_tx, labels, new_ident, now,
     refuse, require_transaction, restore_people_in, update_person_in, DetailDraft, PersonDraft,
@@ -99,6 +100,7 @@ pub struct HeldCard {
     /// The person the user said this card is (`from_snapchat`), when no id says so. A vCard file never
     /// sets it.
     pub onto: Option<i64>,
+    pub photo: Option<FilePhoto>,
 }
 
 /// A parse, ready to preview and hold.
@@ -109,6 +111,21 @@ pub struct ParsedFile {
     pub ignored: BTreeMap<String, usize>,
     /// How many cards repeated an earlier card's id.
     pub repeated: usize,
+    /// How many cards have a photo PM leaves out.
+    pub photos_left: usize,
+}
+
+/// Read a contact file: its people and their photos.
+pub fn read(bytes: &[u8]) -> ParsedFile {
+    let parse = parse_vcf(bytes);
+    let places = parse.photos.clone();
+    let photos = photos::of_file(&text_of(bytes), &places);
+    let mut file = prepare(parse);
+    for ((held, photo), place) in file.cards.iter_mut().zip(photos).zip(places) {
+        file.photos_left += usize::from(place.is_some() && photo.is_none());
+        held.photo = photo;
+    }
+    file
 }
 
 /// Mark the repeated ids of a parse.
@@ -130,6 +147,7 @@ pub fn prepare(parse: VcfParse) -> ParsedFile {
                 card,
                 repeated: again,
                 onto: None,
+                photo: None,
             }
         })
         .collect();
@@ -139,6 +157,7 @@ pub fn prepare(parse: VcfParse) -> ParsedFile {
         warnings: parse.warnings,
         ignored: parse.ignored,
         repeated,
+        photos_left: 0,
     }
 }
 
@@ -408,7 +427,10 @@ pub struct ImportPreview {
     pub no_name: usize,
     /// Cards that repeated an earlier card's id.
     pub repeated: usize,
-    pub photos_skipped: bool,
+    /// People whose photo comes along.
+    pub photos: usize,
+    /// People whose photo doesn't: it is only an address, which PM never follows, or nothing it can draw.
+    pub photos_left: usize,
     /// False when the file was cut short or hit a limit.
     pub complete: bool,
     pub warnings: Vec<WarningCount>,
@@ -440,7 +462,8 @@ impl ImportPreview {
             look_alike: counts.look_alike,
             no_name: parsed.warnings.get(&Warning::NoName).copied().unwrap_or(0),
             repeated: parsed.repeated,
-            photos_skipped: parsed.ignored.contains_key("PHOTO"),
+            photos: parsed.cards.iter().filter(|c| c.photo.is_some()).count(),
+            photos_left: parsed.photos_left,
             complete: parsed.complete,
             warnings: parsed
                 .warnings
@@ -1032,7 +1055,11 @@ fn commit_as(
                 labelled.push((id, label));
             }
         }
-        if labelled.len() > had && counted_unchanged {
+        let seen = match &held.photo {
+            Some(photo) => photos::keep_from_file(tx, id, card.ident.as_deref(), photo)?,
+            None => false,
+        };
+        if (seen || labelled.len() > had) && counted_unchanged {
             result.unchanged -= 1;
             result.updated += 1;
         }

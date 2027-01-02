@@ -188,6 +188,7 @@ pub(super) fn add(
             card.family_name = String::new();
         }
         cards.push(HeldCard {
+            photo: None,
             card,
             repeated: false,
             onto: pick.onto,

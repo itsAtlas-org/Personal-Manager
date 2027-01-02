@@ -856,7 +856,7 @@ pub async fn pick_vcard_and_preview(
     let app2 = app.clone();
     let (parsed, counts, epoch) = spawn_blocking_result("contacts file", move || {
         let bytes = people::import::read_capped(&path)?;
-        let parsed = people::import::prepare(people::vcard::parse_vcf(&bytes));
+        let parsed = people::import::read(&bytes);
         let state = app2.state::<AppState>();
         let conn = state.conn()?;
         let epoch = state.store_epoch();
@@ -934,7 +934,7 @@ pub fn discard_vcard_preview(
     Ok(())
 }
 
-/// Write people as a vCard 3.0 file, and with `timeline` their timeline as a spreadsheet beside it
+/// Write people as a vCard 3.0 file, with their photos if `photos`, and with `timeline` their timeline as a spreadsheet beside it
 /// (spec 5.3). The backend opens the save dialog (rule L-5: decrypted data is never written to a
 /// path the webview names). People in Trash are never written. A cancelled dialog answers `None`.
 #[tauri::command]
@@ -944,13 +944,14 @@ pub async fn export_people(
     state: State<'_, AppState>,
     scope: ExportScope,
     timeline: bool,
+    photos: bool,
 ) -> Result<Option<ExportDone>> {
     use tauri_plugin_dialog::DialogExt;
     require_people_main_window(&window)?;
     identity::confirm(&app, What::Export).await?;
     let exported = {
         let conn = state.conn()?;
-        people::export::build(&conn, &scope, timeline)?
+        people::export::build(&conn, &scope, timeline, photos)?
     };
     let app2 = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {

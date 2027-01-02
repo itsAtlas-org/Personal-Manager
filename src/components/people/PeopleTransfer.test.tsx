@@ -69,7 +69,8 @@ function preview(over: Partial<PeopleImportPreview> = {}): PeopleImportPreview {
     look_alike: 0,
     no_name: 0,
     repeated: 0,
-    photos_skipped: false,
+    photos: 0,
+    photos_left: 0,
     complete: true,
     warnings: [],
     ignored: [],
@@ -184,7 +185,8 @@ describe("the import dialog's preview", () => {
         look_alike: 2,
         no_name: 12,
         repeated: 1,
-        photos_skipped: true,
+        photos: 5,
+        photos_left: 1,
       }),
     );
     await importDialog();
@@ -193,7 +195,8 @@ describe("the import dialog's preview", () => {
       "2 look like people you have. You can merge them after the import.",
       "12 cards had no name, email or phone and were skipped.",
       "1 card repeated an earlier card's id, so it was added as a new person.",
-      "Photos are skipped.",
+      "5 photos come along.",
+      "1 photo is left out: it is only a web address, which PM never opens from a file, or nothing PM can read.",
     ]) {
       expect(screen.getByText(words), words).toBeTruthy();
     }
@@ -523,22 +526,23 @@ describe("the export dialog", () => {
     await exportDialog();
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await act(async () => {});
-    expect(ipc.exportPeople).toHaveBeenCalledWith({ Ids: [1, 2, 3] }, false);
+    expect(ipc.exportPeople).toHaveBeenCalledWith({ Ids: [1, 2, 3] }, false, true);
     expect(screen.getByText("Exported 3 people.")).toBeTruthy();
     expect(screen.getByText("The file:")).toBeTruthy();
     expect(screen.getByText("/home/x/people.vcf")).toBeTruthy();
   });
 
-  it("with the timeline ticked asks for it and names both files", async () => {
+  it("with the timeline ticked and the photos not, asks for that and names both files", async () => {
     ipc.exportPeople.mockResolvedValue({
       people: 3,
       files: ["/home/x/people.vcf", "/home/x/people-timeline.csv"],
     });
     await exportDialog();
     fireEvent.click(screen.getByRole("checkbox", { name: /Include the timeline/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Include photos" }));
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await act(async () => {});
-    expect(ipc.exportPeople).toHaveBeenCalledWith({ Ids: [1, 2, 3] }, true);
+    expect(ipc.exportPeople).toHaveBeenCalledWith({ Ids: [1, 2, 3] }, true, false);
     expect(screen.getByText("The files:")).toBeTruthy();
     expect(screen.getByText("/home/x/people-timeline.csv")).toBeTruthy();
   });
@@ -628,7 +632,7 @@ describe("in the People tab", () => {
     expect(screen.getByRole("dialog", { name: "Export 3 people" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await act(async () => {});
-    expect(ipc.exportPeople).toHaveBeenCalledWith("All", false);
+    expect(ipc.exportPeople).toHaveBeenCalledWith("All", false, true);
   });
 
   it("counts the header's export itself when the list could not be read", async () => {
@@ -658,7 +662,7 @@ describe("in the People tab", () => {
     expect(mine.checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await act(async () => {});
-    expect(ipc.exportPeople).toHaveBeenLastCalledWith({ Label: 1 }, false);
+    expect(ipc.exportPeople).toHaveBeenLastCalledWith({ Label: 1 }, false, true);
 
     // Everyone is the other choice; its count is read when the dialog opens.
     fireEvent.click(screen.getByRole("radio", { name: /Everyone/ }));
@@ -666,7 +670,7 @@ describe("in the People tab", () => {
     expect(screen.getByRole("dialog", { name: "Export 3 people" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await act(async () => {});
-    expect(ipc.exportPeople).toHaveBeenLastCalledWith("All", false);
+    expect(ipc.exportPeople).toHaveBeenLastCalledWith("All", false, true);
   });
 
   it("has no Export… in the Trash view", async () => {
@@ -690,7 +694,7 @@ describe("in the People tab", () => {
     expect(screen.getByRole("dialog", { name: "Export 2 people" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await act(async () => {});
-    expect(ipc.exportPeople).toHaveBeenCalledWith({ Ids: [1, 3] }, false);
+    expect(ipc.exportPeople).toHaveBeenCalledWith({ Ids: [1, 3] }, false, true);
   });
 
   it("offers Export… in a ticked row's menu, for the ticked people, and not on an unticked row", async () => {
@@ -708,7 +712,7 @@ describe("in the People tab", () => {
     expect(screen.getByRole("dialog", { name: "Export 2 people" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await act(async () => {});
-    expect(ipc.exportPeople).toHaveBeenCalledWith({ Ids: [1, 2] }, false);
+    expect(ipc.exportPeople).toHaveBeenCalledWith({ Ids: [1, 2] }, false, true);
   });
 });
 
